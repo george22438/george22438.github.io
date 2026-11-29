@@ -2640,7 +2640,17 @@ footer p { color: var(--muted); font-size: 0.8rem; }
 }
 
 /* ---------- Next Card homepage banner ---------- */
+/* Color tokens on .ncb: swap these hexes to restyle the bar. Gold is the published default. */
 .ncb {
+  --ncb-bg: #F5B301;
+  --ncb-fg: #111111;
+  --ncb-cta-bg: #111111;
+  --ncb-cta-fg: #F5B301;
+  --ncb-kicker-bg: #111111;
+  --ncb-kicker-fg: #F5B301;
+  --ncb-border: #111111;
+  /* Deep red (not site --red #e10600) so labels pass WCAG AA on gold */
+  --ncb-label: #7A0000;
   display: flex;
   align-items: center;
   gap: 0.8rem;
@@ -2649,27 +2659,26 @@ footer p { color: var(--muted); font-size: 0.8rem; }
   max-height: 80px;
   margin: 1.15rem 0 1.4rem;
   padding: 0 0.85rem 0 0.7rem;
-  background:
-    linear-gradient(90deg, rgba(225, 6, 0, 0.16) 0%, rgba(20, 20, 22, 0.2) 42%, rgba(225, 6, 0, 0.1) 100%),
-    var(--card);
-  border: 1px solid #3a1c1c;
+  background: var(--ncb-bg);
+  border: 2px solid var(--ncb-border);
   border-radius: 6px;
+  box-shadow: 0 2px 0 #000, 0 6px 18px rgba(0, 0, 0, 0.35);
   overflow: hidden;
   text-decoration: none;
-  color: inherit;
+  color: var(--ncb-fg);
 }
 .ncb:hover,
 .ncb:focus-visible {
-  border-color: var(--red);
+  box-shadow: 0 2px 0 #000, 0 8px 22px rgba(0, 0, 0, 0.45);
 }
 .ncb:focus-visible {
-  outline: 2px solid var(--red);
-  outline-offset: 2px;
+  outline: 2px solid var(--ncb-fg);
+  outline-offset: 3px;
 }
 .ncb-kicker {
   flex: 0 0 auto;
-  background: var(--red);
-  color: #fff;
+  background: var(--ncb-kicker-bg);
+  color: var(--ncb-kicker-fg);
   font-size: 0.62rem;
   font-weight: 700;
   letter-spacing: 0.1em;
@@ -2704,11 +2713,16 @@ footer p { color: var(--muted); font-size: 0.8rem; }
   font-size: 0.95rem;
   font-weight: 600;
   letter-spacing: 0.01em;
-  color: #f4f4f5;
+  color: var(--ncb-fg);
+}
+.ncb-label {
+  color: var(--ncb-label);
+  font-weight: 800;
 }
 .ncb-dot {
-  color: var(--red);
+  color: var(--ncb-fg);
   font-weight: 700;
+  opacity: 0.55;
 }
 .ncb-static {
   display: none;
@@ -2716,7 +2730,7 @@ footer p { color: var(--muted); font-size: 0.8rem; }
   min-width: 0;
   font-size: 0.92rem;
   font-weight: 600;
-  color: #f4f4f5;
+  color: var(--ncb-fg);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -2726,8 +2740,8 @@ footer p { color: var(--muted); font-size: 0.8rem; }
   display: inline-flex;
   align-items: center;
   gap: 0.3rem;
-  background: var(--red);
-  color: #fff;
+  background: var(--ncb-cta-bg);
+  color: var(--ncb-cta-fg);
   font-size: 0.75rem;
   font-weight: 700;
   letter-spacing: 0.02em;
@@ -2742,13 +2756,12 @@ footer p { color: var(--muted); font-size: 0.8rem; }
 .ncb-arrow { font-size: 0.95em; }
 .ncb:hover .ncb-cta,
 .ncb:focus-visible .ncb-cta {
-  filter: brightness(1.08);
+  background: #000000;
 }
 
 @media (min-width: 641px) {
   .ncb-cta { white-space: nowrap; max-width: none; }
 }
-
 
 @keyframes ncb-scroll {
   from { transform: translateX(0); }
