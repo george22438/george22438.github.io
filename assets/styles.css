@@ -2447,3 +2447,13 @@ footer p { color: var(--muted); font-size: 0.8rem; }
     padding-top: calc(56.25vw - 1rem);
   }
 }
+
+
+/* In-article update pointer */
+.prose .update-note {
+  border-left: 3px solid var(--red);
+  padding: 0.85rem 1rem;
+  margin-bottom: 1.5rem;
+  background: rgba(225, 6, 0, 0.08);
+}
+.prose .update-note p { margin-bottom: 0; }
