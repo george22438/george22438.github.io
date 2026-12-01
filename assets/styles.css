@@ -2807,3 +2807,27 @@ footer p { color: var(--muted); font-size: 0.8rem; }
   .ncb-cta-short { display: inline; }
   .ncb-static { font-size: 0.8rem; }
 }
+
+/* ---------------------------------------------------------------
+   TikTok Snippets (/tiktok-snippets/)
+   --------------------------------------------------------------- */
+.tts-index-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.75rem; margin-bottom: 1rem; }
+.tts-index-bar .list-meta { margin: 0; }
+.tts-follow {
+  display: inline-flex; align-items: center; gap: 0.4rem;
+  background: var(--red); color: #fff; font-weight: 700; font-size: 0.8rem;
+  letter-spacing: 0.06em; text-transform: uppercase; padding: 0.55rem 0.9rem; border-radius: 3px;
+  border: 1px solid var(--red); transition: background 0.15s, color 0.15s;
+}
+.tts-follow:hover { background: transparent; color: var(--red); }
+.tts-card .card-img { height: 190px; }
+.tts-card .tts-date { margin: 0 0 0.4rem; color: var(--gold); font-size: 0.72rem; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; }
+.tts-card .card-body p { -webkit-line-clamp: 3; }
+.tts-dek { color: var(--muted); font-size: 1.08rem; line-height: 1.5; max-width: 62ch; margin: 0.4rem 0 0.9rem; }
+.tts-watch { margin: 1.75rem 0 0.5rem; }
+.tts-sources { margin: 1.5rem 0 0.5rem; padding: 1rem 1.1rem; border: 1px solid var(--border); border-left: 3px solid var(--red); background: var(--surface); border-radius: 3px; }
+.tts-sources h3 { font-family: "Bebas Neue", Impact, sans-serif; font-size: 1.35rem; letter-spacing: 0.04em; margin-bottom: 0.4rem; }
+.tts-sources ul { margin: 0; padding-left: 1.1rem; }
+.tts-sources li { font-size: 0.85rem; margin: 0.2rem 0; }
+.tts-sources a { color: var(--muted); text-decoration: underline; text-underline-offset: 2px; }
+.tts-sources a:hover { color: var(--red); }
