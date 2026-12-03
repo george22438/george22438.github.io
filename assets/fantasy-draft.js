@@ -1733,7 +1733,7 @@
       "<h3>Pick history</h3>" +
       renderLog(d) +
       '<div class="fd-join-actions">' +
-      '<a class="fd-btn primary" href="/fantasy/">Back to fantasy standings</a>' +
+      '<a class="fd-btn primary" href="/fantasy/vegas-122/">Back to fantasy standings</a>' +
       "</div></section>"
     );
   }
