@@ -294,6 +294,9 @@ section { padding: 0.5rem 0 2.5rem; }
 .card-img.ufc {
   background: linear-gradient(135deg, #2a1212 0%, #1a1a1e 60%);
 }
+.card-img.tiktok-snippet {
+  background: linear-gradient(135deg, #3a1010 0%, #1a1a1e 65%);
+}
 .card-img img {
   width: 100%;
   height: 100%;
