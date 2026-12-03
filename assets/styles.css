@@ -2431,6 +2431,24 @@ footer p { color: var(--muted); font-size: 0.8rem; }
 .lb-table th:last-child, .lb-table td:last-child { position: sticky; right: 0; background: var(--card); box-shadow: -1px 0 0 var(--border); z-index: 1; }
 .lb-table th:last-child { background: var(--surface); z-index: 2; }
 
+/* TikTok Snippet featured hero: darker overlay, title in the center
+   safe zone, crop pinned left so the lit octagon stays in frame. */
+.hero-main.hero-main--snippet {
+  background-position: left center;
+  background-image:
+    linear-gradient(160deg, rgba(225,6,0,0.16) 0%, transparent 42%),
+    linear-gradient(to top, rgba(8,8,10,0.97) 0%, rgba(8,8,10,0.90) 36%, rgba(8,8,10,0.78) 54%, rgba(8,8,10,0.62) 72%, rgba(8,8,10,0.50) 100%),
+    var(--hero-image, radial-gradient(ellipse at 30% 40%, #3a1010 0%, #121214 70%));
+  justify-content: center;
+  padding: 2.35rem 2.15rem;
+}
+.hero-main.hero-main--snippet h1 {
+  max-width: 18ch;
+}
+.hero-main.hero-main--snippet p {
+  max-width: 36ch;
+}
+
 /* Per-post: center the homepage Featured crop (Hokit Fresno State flag + gloves) */
 .hero-main.hero-main--center {
   background-position: center center;
