@@ -72,6 +72,7 @@
       bar.innerHTML = '<p class="pk-fine">Want on the board? <a href="/pickem/">Pick a username and make your picks →</a></p>';
       return;
     }
+    if (document.getElementById("pk-join")) return; // keep what the visitor is typing
     bar.innerHTML =
       '<form class="pk-join" id="pk-join" autocomplete="off" novalidate>' +
       '<label for="pk-name"><strong>Pick a username to play</strong> <span>3–20 letters, numbers or underscores. No sign-up, no email.</span></label>' +
