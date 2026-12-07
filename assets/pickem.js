@@ -130,7 +130,32 @@
       (on ? '<span class="pk-f-check" aria-hidden="true">✓ Your pick</span>' : "") +
       '</button>';
   }
-  function parsePick(v) { var p = String(v || "").split(":"); return { w: p[0] === "A" || p[0] === "B" ? p[0] : null, m: p[1] || null }; }
+  function parsePick(v) {
+    var p = String(v || "").split(":");
+    var r = p[2] && /^\d{1,2}$/.test(p[2]) ? parseInt(p[2], 10) : null;
+    return { w: p[0] === "A" || p[0] === "B" ? p[0] : null, m: p[1] || null, r: r };
+  }
+  function formatPick(p) {
+    if (!p || !p.w) return null;
+    var v = p.w;
+    if (p.m) v += ":" + p.m;
+    if (p.m && p.m !== "DEC" && p.r) v += ":" + p.r;
+    return v;
+  }
+  function fmtPts(n) { n = Number(n) || 0; return n < 0 ? "\u2212" + Math.abs(n) : String(n); }
+  // Same tiers as pickem-backend/shared.js (server-side scorer).
+  function scorePick(pickValue, result) {
+    var p = parsePick(pickValue);
+    if (!result || !p.w || (result.winner !== "A" && result.winner !== "B")) return { points: 0, winner: false };
+    if (p.w !== result.winner) return { points: -1, winner: false };
+    var method = !!p.m && p.m === result.method;
+    if (method && result.method !== "DEC" && p.r && Number(result.round) === p.r) return { points: 10, winner: true };
+    if (method) return { points: 5, winner: true };
+    return { points: 1, winner: true };
+  }
+  function pickLabel(p) {
+    return (p.m ? " · " + (METHOD_LABEL[p.m] || p.m) : "") + (p.m && p.m !== "DEC" && p.r ? " · Rd " + p.r : "");
+  }
 
   function boutHtml(card, bout, locked) {
     var pick = parsePick((picksByCard[card.id] || {})[bout.id]);
@@ -140,8 +165,8 @@
     if (result) {
       var wName = result.winner === "A" ? bout.a.name : result.winner === "B" ? bout.b.name : null;
       var mark = "";
-      if (pick.w && wName) mark = pick.w === result.winner ? (pick.m && pick.m === result.method ? " pk-res-good\">+2" : " pk-res-good\">+1") : " pk-res-bad\">0";
-      resultHtml = '<p class="pk-result">Result: ' + (wName ? esc(wName) + " by " + esc(METHOD_LABEL[result.method] || result.method) : esc(String(result.winner).toUpperCase())) +
+      if (pick.w && wName) { var sc0 = scorePick(formatPick(pick), result); mark = (sc0.points > 0 ? " pk-res-good\">+" : sc0.points < 0 ? " pk-res-bad\">\u2212" : " pk-res\">") + Math.abs(sc0.points); }
+      resultHtml = '<p class="pk-result">Result: ' + (wName ? esc(wName) + " by " + esc(METHOD_LABEL[result.method] || result.method) + (result.round && result.method !== "DEC" ? ", round " + esc(result.round) : "") : esc(String(result.winner).toUpperCase())) +
         (mark ? ' <span class="pk-res' + mark + "</span>" : "") + "</p>";
     }
     var profiles = [bout.a, bout.b].filter(function (f) { return f.url; }).map(function (f) {
@@ -150,14 +175,27 @@
     return '<article class="pk-bout' + (bout.label === "Main Event" || bout.label === "Co-Main Event" ? " pk-bout-feature" : "") + '">' +
       '<div class="pk-bout-top">' + (bout.label ? '<span class="pk-label">' + esc(bout.label) + "</span>" : "") + '<span class="pk-wc">' + esc(bout.weightClass) + "</span></div>" +
       '<div class="pk-row">' + fighterTile(card, bout, "A", pick, locked) + '<span class="pk-vs" aria-hidden="true">VS</span>' + fighterTile(card, bout, "B", pick, locked) + "</div>" +
-      '<div class="pk-methods" role="group" aria-label="Method (optional)"><span class="pk-m-label">Method <em>(optional, +1)</em></span>' +
+      '<div class="pk-methods" role="group" aria-label="Method (optional)"><span class="pk-m-label">Method <em>(optional)</em></span>' +
       methods.map(function (m) {
         var on = pick.m === m;
         return '<button type="button" class="pk-m' + (on ? " is-on" : "") + '" data-card="' + esc(card.id) + '" data-bout="' + esc(bout.id) + '" data-method="' + m + '" aria-pressed="' + (on ? "true" : "false") + '"' + (locked || !pick.w ? " disabled" : "") + ">" + METHOD_LABEL[m] + "</button>";
       }).join("") + "</div>" +
+      roundPickerHtml(card, bout, pick, locked) +
       resultHtml +
       (profiles.length ? '<p class="pk-profiles">Fighter pages: ' + profiles.join(" · ") + "</p>" : "") +
       "</article>";
+  }
+
+  function roundPickerHtml(card, bout, pick, locked) {
+    if (!pick.w || (pick.m !== "KO" && pick.m !== "SUB")) return "";
+    var n = parseInt(bout.scheduledRounds, 10);
+    if (!n || n < 1) return "";
+    var btns = "";
+    for (var i = 1; i <= n; i++) {
+      var on = pick.r === i;
+      btns += '<button type="button" class="pk-r' + (on ? " is-on" : "") + '" data-card="' + esc(card.id) + '" data-bout="' + esc(bout.id) + '" data-round="' + i + '" aria-pressed="' + (on ? "true" : "false") + '" aria-label="Round ' + i + '"' + (locked ? " disabled" : "") + ">" + i + "</button>";
+    }
+    return '<div class="pk-rounds" role="group" aria-label="Round of the finish (optional)"><span class="pk-m-label">Round <em>(optional · ' + n + ' scheduled)</em></span><div class="pk-round-btns">' + btns + "</div></div>";
   }
 
   function cardHtml(card) {
@@ -266,11 +304,16 @@
     if (btn.hasAttribute("data-side")) {
       var side = btn.getAttribute("data-side");
       if (cur.w === side) delete picks[boutId];
-      else picks[boutId] = side + (cur.m ? ":" + cur.m : "");
+      else picks[boutId] = formatPick({ w: side, m: cur.m, r: cur.r });
+    } else if (btn.hasAttribute("data-round")) {
+      if (!cur.w || (cur.m !== "KO" && cur.m !== "SUB")) return;
+      var r = parseInt(btn.getAttribute("data-round"), 10);
+      picks[boutId] = formatPick({ w: cur.w, m: cur.m, r: cur.r === r ? null : r });
     } else {
       var m = btn.getAttribute("data-method");
       if (!cur.w) return;
-      picks[boutId] = cur.w + (cur.m === m ? "" : ":" + m);
+      var nm = cur.m === m ? null : m;
+      picks[boutId] = formatPick({ w: cur.w, m: nm, r: nm && nm !== "DEC" ? cur.r : null });
     }
     var y = window.scrollY;
     // Re-render only this card so the rest of the page keeps its state.
@@ -372,13 +415,12 @@
           var rr = res[b.id], mark = "";
           if (c.status === "final" && rr) {
             if (rr.winner !== "A" && rr.winner !== "B") mark = '<span class="pk-res">void</span>';
-            else if (rr.winner === p.w) mark = '<span class="pk-res pk-res-good">' + (p.m && p.m === rr.method ? "+2" : "+1") + "</span>";
-            else mark = '<span class="pk-res pk-res-bad">0</span>';
+            else { var hs = scorePick(formatPick(p), rr); mark = '<span class="pk-res ' + (hs.points > 0 ? "pk-res-good" : "pk-res-bad") + '">' + fmtPts(hs.points) + "</span>"; }
           }
-          return "<li><span>" + esc(who) + (p.m ? " · " + esc(METHOD_LABEL[p.m] || p.m) : "") + '</span><span class="pk-h-vs">over ' + esc(p.w === "A" ? b.b : b.a) + "</span>" + mark + "</li>";
+          return "<li><span>" + esc(who) + esc(pickLabel(p)) + '</span><span class="pk-h-vs">over ' + esc(p.w === "A" ? b.b : b.a) + "</span>" + mark + "</li>";
         }).join("");
         var status = c.status === "final"
-          ? (r.entry ? "<strong>" + r.entry.points + " pts</strong> · rank #" + r.entry.rank + " of " + r.entry.of : "Scored")
+          ? (r.entry ? "<strong>" + fmtPts(r.entry.points) + " pts</strong> · rank #" + r.entry.rank + " of " + r.entry.of : "Scored")
           : (Date.now() >= c.lockAt.toMillis() ? "Locked · waiting on results" : "Open · picks can still change");
         return '<details class="pk-h"' + (c.status === "final" ? "" : " open") + '><summary><span>' + esc(c.name) + '</span><span class="pk-h-status">' + status + "</span></summary><ul>" + items + "</ul></details>";
       }).join("");
@@ -433,7 +475,7 @@
       var rows = d.top.map(function (r) {
         var me = mine && String(r.name).toLowerCase() === mine;
         if (me) inTop = true;
-        return '<tr class="' + (me ? "is-me" : "") + '"><td class="pk-rank">' + r.rank + '</td><td class="pk-name">' + esc(r.name) + (me ? ' <span class="pk-me">You</span>' : "") + '</td><td class="pk-num">' + r.winners + '</td><td class="pk-num">' + r.methods + '</td><td class="pk-pts">' + r.points + "</td></tr>";
+        return '<tr class="' + (me ? "is-me" : "") + '"><td class="pk-rank">' + r.rank + '</td><td class="pk-name">' + esc(r.name) + (me ? ' <span class="pk-me">You</span>' : "") + '</td><td class="pk-num">' + r.winners + '</td><td class="pk-num">' + r.methods + '</td><td class="pk-pts' + (r.points < 0 ? " is-neg" : "") + '">' + fmtPts(r.points) + "</td></tr>";
       }).join("");
       box.innerHTML = '<p class="pk-fine">' + d.players + " player" + (d.players === 1 ? "" : "s") + (id === "alltime" ? " across " + (d.cardsScored || 1) + " scored card" + ((d.cardsScored || 1) === 1 ? "" : "s") : "") + ". Top 25 shown.</p>" +
         '<div class="pk-table-wrap"><table class="pk-table"><thead><tr><th>#</th><th>Player</th><th class="pk-num" title="Correct winners">Wins</th><th class="pk-num" title="Correct methods">Method</th><th class="pk-pts">Pts</th></tr></thead><tbody>' + rows + '</tbody><tbody id="pk-myrow"></tbody></table></div>';
@@ -443,7 +485,7 @@
           if (!t || currentBoard !== id) return;
           if (es.exists) {
             var r = es.data();
-            t.innerHTML = '<tr class="pk-gap"><td colspan="5">…</td></tr><tr class="is-me"><td class="pk-rank">' + r.rank + '</td><td class="pk-name">' + esc(r.name) + ' <span class="pk-me">You</span></td><td class="pk-num">' + r.winners + '</td><td class="pk-num">' + r.methods + '</td><td class="pk-pts">' + r.points + "</td></tr>";
+            t.innerHTML = '<tr class="pk-gap"><td colspan="5">…</td></tr><tr class="is-me"><td class="pk-rank">' + r.rank + '</td><td class="pk-name">' + esc(r.name) + ' <span class="pk-me">You</span></td><td class="pk-num">' + r.winners + '</td><td class="pk-num">' + r.methods + '</td><td class="pk-pts' + (r.points < 0 ? " is-neg" : "") + '">' + fmtPts(r.points) + "</td></tr>";
           } else {
             t.innerHTML = '<tr class="pk-gap"><td colspan="5">You\'re not on this board yet.</td></tr>';
           }

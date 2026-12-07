@@ -3392,3 +3392,26 @@ footer p { color: var(--muted); font-size: 0.8rem; }
 .pk-back-all a:hover { color: var(--text); }
 .pk-card { scroll-margin-top: 0.75rem; }
 .pk-card:focus { outline: none; }
+
+/* ---------- Pick'em: round picker + tiered scoring explainer ---------- */
+.pk-rounds { margin-top: 0.5rem; display: flex; flex-wrap: wrap; align-items: center; gap: 0.35rem 0.5rem; }
+.pk-round-btns { display: flex; flex-wrap: wrap; gap: 0.3rem; }
+.pk-r { min-width: 36px; height: 36px; padding: 0 0.4rem; background: transparent; color: var(--text); border: 1px solid var(--border); border-radius: 8px; font: inherit; font-size: 0.85rem; font-weight: 700; cursor: pointer; }
+.pk-r.is-on { background: var(--gold); border-color: var(--gold); color: #111; }
+.pk-r:disabled { opacity: 0.45; cursor: default; }
+.pk-r:focus-visible, .pk-m:focus-visible, .pk-f:focus-visible, .pk-save-btn:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+.pk-scoring { flex: 1 1 100%; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 0.8rem 0.85rem; }
+.pk-scoring-title { font-family: "Bebas Neue", Impact, sans-serif; font-size: 1.25rem; letter-spacing: 0.05em; margin-bottom: 0.5rem; }
+.pk-scoring-title span { color: var(--muted); font-family: Inter, system-ui, sans-serif; font-size: 0.78rem; letter-spacing: 0; }
+.pk-score-grid { list-style: none; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 0.35rem; }
+.pk-score-grid li { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 0.15rem; background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 0.45rem 0.2rem; }
+.pk-score-grid strong { font-family: "Bebas Neue", Impact, sans-serif; font-size: 1.6rem; line-height: 1; }
+.pk-score-grid span { font-size: 0.66rem; color: var(--muted); line-height: 1.2; }
+.pk-tier-10 strong { color: var(--gold); }
+.pk-tier-5 strong { color: #f4f4f5; }
+.pk-tier-1 strong { color: #d4d4d8; }
+.pk-tier-neg strong { color: #f87171; }
+.pk-tier-0 strong { color: var(--muted); }
+.pk-scoring-note { color: var(--muted); font-size: 0.8rem; margin-top: 0.55rem; }
+.pk-scoring-note strong { color: #f87171; }
+.pk-pts.is-neg { color: #f87171; }
