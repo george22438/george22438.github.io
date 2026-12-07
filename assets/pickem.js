@@ -131,22 +131,34 @@
       (on ? '<span class="pk-f-check" aria-hidden="true">\u2713 Your pick</span>' : "") +
       '</button>';
   }
-  // Compact fighter info under the name: "38 \u00b7 36-2-1 \u00b7 \u2212160" (age \u00b7 pro record \u00b7 BetOnline line).
+  // Fighter info under the name: the BetOnline moneyline on its own line (bigger, bold, red fav / green dog),
+  // then a smaller muted line "Age 38 (36-2-1)". A 0-draw record drops the draw: 37-11-0 -> "(37-11)".
+  // Missing age -> only the record; missing record -> only "Age 34"; both missing -> no second line.
   function lineText(l) { return String(l).replace(/^-/, "\u2212"); }
+  function recordText(rec) {
+    if (!rec) return "";
+    var rp = String(rec).split("-");
+    if (rp.length === 3 && rp[2] === "0") rp = rp.slice(0, 2);
+    return rp.join("-");
+  }
+  function ageRecordText(f) {
+    var rec = recordText(f.record);
+    var age = f.age != null ? "Age " + f.age : "";
+    if (age && rec) return age + " (" + rec + ")";
+    if (age) return age;
+    if (rec) return "(" + rec + ")";
+    return "";
+  }
   function fighterInfoHtml(f) {
-    var sep = '<span class="pk-fi-sep"> \u00b7 </span>';
-    var top = '<span class="pk-fi">' + (f.age != null ? esc(f.age) : "Age \u2014") + "</span>" + sep +
-      // Keep the age \u00b7 record \u00b7 line order even when a record isn't verified, so a line never reads as a record.
-      (f.record ? '<span class="pk-fi">' + esc(f.record) + "</span>" : '<span class="pk-fi pk-fi-missing">\u2014</span>');
-    var line = '<span class="pk-fi pk-f-line">' + (f.line ? esc(lineText(f.line)) : "Line TBD") + "</span>";
-    // Two nowrap groups; if the row is too narrow the line group (with its separator) moves to a second line.
-    return '<span class="pk-fi-grp">' + top + '</span><span class="pk-fi-grp pk-fi-grp-line">' + sep + line + "</span>";
+    var ar = ageRecordText(f);
+    return '<span class="pk-f-line">' + (f.line ? esc(lineText(f.line)) : "Line TBD") + "</span>" +
+      (ar ? '<span class="pk-f-sub">' + esc(ar) + "</span>" : "");
   }
   function fighterInfoLabel(f, t) {
-    var bits = [f.age != null ? "age " + f.age : "age unknown"];
-    if (f.record) { var rp = f.record.split("-"); bits.push("record " + rp[0] + " wins, " + rp[1] + " losses" + (rp.length > 2 ? ", " + rp[2] + (rp[2] === "1" ? " draw" : " draws") : "")); }
-    else bits.push("record not listed");
-    bits.push(f.line ? "BetOnline " + (f.line.charAt(0) === "-" ? "minus " + f.line.slice(1) : "plus " + f.line.replace(/^\+/, "")) + (t === "fav" ? ", favorite" : t === "dog" ? ", underdog" : "") : "line TBD");
+    var bits = [f.line ? "BetOnline " + (f.line.charAt(0) === "-" ? "minus " + f.line.slice(1) : "plus " + f.line.replace(/^\+/, "")) + (t === "fav" ? ", favorite" : t === "dog" ? ", underdog" : "") : "line TBD"];
+    if (f.age != null) bits.push("age " + f.age);
+    var rec = recordText(f.record);
+    if (rec) { var rp = rec.split("-"); bits.push("record " + rp[0] + " wins, " + rp[1] + " losses" + (rp.length > 2 ? ", " + rp[2] + (rp[2] === "1" ? " draw" : " draws") : "")); }
     return bits.join(", ");
   }
   function parsePick(v) {
@@ -231,7 +243,7 @@
       '<h2>' + esc(card.name) + "</h2>" +
       '<p class="pk-when">' + esc(card.dateLabel) + (card.venue ? " · " + esc(card.venue) : "") + "</p>" +
       '<p class="pk-lock ' + (locked ? "is-locked" : "") + '">' + (locked ? "🔒 Picks locked " : "Picks lock ") + esc(fmtLock(new Date(lockMs(card)).toISOString())) + "</p>" +
-      '<p class="pk-odds">' + (card.oddsLabel ? esc(card.oddsLabel) + '. ' : 'BetOnline lines not posted yet. ') + '<span class="pk-fav-key">Red = favorite</span> · <span class="pk-dog-key">Green = underdog</span>. Under each fighter: age \u00b7 pro record (W-L-D) \u00b7 BetOnline moneyline.</p>' +
+      '<p class="pk-odds">' + (card.oddsLabel ? esc(card.oddsLabel) + '. ' : 'BetOnline lines not posted yet. ') + '<span class="pk-fav-key">Red = favorite</span> · <span class="pk-dog-key">Green = underdog</span>. Under each fighter: BetOnline moneyline, then age and pro record.</p>' +
       (player ? '<div class="pk-progress"><span><strong id="pk-count-' + esc(card.id) + '">' + count + "</strong> of " + card.bouts.length + ' picked</span><span class="pk-save-group"><span class="pk-status" id="pk-save-' + esc(card.id) + '" role="status" aria-live="polite">' + esc(saveLabel(card.id)) + '</span>' +
         (locked ? "" : '<button type="button" class="pk-save-btn" data-save="' + esc(card.id) + '">Save picks</button>') + '</span></div>' +
         '<p class="pk-fine pk-partial-note">Pick as many or as few fights as you want. Picks save automatically, and you can come back to add more before lock.</p>' : '<p class="pk-fine">Pick a username above to unlock picks.</p>') +
