@@ -2,7 +2,7 @@
   "id": "/",
   "name": "The Garcia Report",
   "short_name": "Garcia Report",
-  "description": "Boxing & MMA coverage, analysis and interviews by George Garcia.",
+  "description": "Boxing and MMA coverage, fight analysis, interviews, and picks from Fresno and beyond.",
   "start_url": "/?source=pwa",
   "scope": "/",
   "display": "standalone",

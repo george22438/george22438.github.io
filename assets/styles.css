@@ -582,6 +582,31 @@ footer p { color: var(--muted); font-size: 0.8rem; }
   margin: 0.5rem 0 1rem;
 }
 .error-page p { color: var(--muted); margin-bottom: 1.5rem; }
+.error-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.65rem;
+  justify-content: center;
+  max-width: 36rem;
+  margin: 0 auto 1.75rem;
+}
+.error-links a {
+  display: inline-block;
+  border: 1px solid var(--border);
+  background: var(--card);
+  color: #f4f4f5;
+  padding: 0.5rem 0.85rem;
+  text-decoration: none;
+  font-size: 0.78rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.error-links a:hover,
+.error-links a:focus-visible {
+  border-color: var(--red);
+  color: #fff;
+}
 
 .list-meta {
   color: var(--muted);

@@ -4,4 +4,12 @@
 /category/boxing/* /boxing/ 301
 /category/interviews/* /interviews/ 301
 /g / 301
+/feed /feed.xml 301
+/feed/ /feed.xml 301
+/rss /feed.xml 301
+/rss.xml /feed.xml 301
+/comments/feed /feed.xml 301
+/tiktok /tiktok-snippets/ 301
+/next-ufc-card /next-card/ 301
+/next-boxing /next-boxing-card/ 301
 /404 /404.html 404
