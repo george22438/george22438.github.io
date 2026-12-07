@@ -3415,3 +3415,19 @@ footer p { color: var(--muted); font-size: 0.8rem; }
 .pk-scoring-note { color: var(--muted); font-size: 0.8rem; margin-top: 0.55rem; }
 .pk-scoring-note strong { color: #f87171; }
 .pk-pts.is-neg { color: #f87171; }
+
+/* ---------- Pick'em: mirrored rewards / penalties explainer ---------- */
+.pk-score-table { border: 1px solid var(--border); border-radius: 10px; overflow: hidden; }
+.pk-score-row { display: grid; grid-template-columns: minmax(0, 1.6fr) 1fr 1fr; align-items: center; background: var(--card); border-top: 1px solid var(--border); }
+.pk-score-row:first-child { border-top: 0; }
+.pk-score-row > span { padding: 0.45rem 0.5rem; text-align: center; }
+.pk-score-row > span:first-child { text-align: left; font-size: 0.82rem; font-weight: 600; }
+.pk-score-head { background: var(--surface); }
+.pk-score-head > span { font-size: 0.66rem; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); font-weight: 700; }
+.pk-score-row .pk-pos, .pk-score-row .pk-neg, .pk-score-row .pk-zero { font-family: "Bebas Neue", Impact, sans-serif; font-size: 1.45rem; line-height: 1; }
+.pk-score-row .pk-big { font-size: 1.7rem; }
+.pk-pos { color: #22c55e; }
+.pk-neg { color: #f87171; }
+.pk-zero { color: var(--muted); }
+.pk-score-zero > span:first-child { color: var(--muted); }
+.pk-scoring-note strong.pk-risk { color: var(--gold); }

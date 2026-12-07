@@ -24,7 +24,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="../../assets/styles.css?v=7db654b8ac" />
+  <link rel="stylesheet" href="../../assets/styles.css?v=83e212539b" />
   <link rel="icon" type="image/png" sizes="64x64" href="/assets/favicon.png?v=3" />
   <link rel="icon" type="image/png" sizes="32x32" href="/assets/favicon-32.png?v=3" />
   <link rel="apple-touch-icon" href="/assets/apple-touch-icon.png?v=3" />
@@ -82,14 +82,14 @@
       <p class="pk-lede">The best fight pickers on the site. All-time standings plus a board for every card.</p>
       <div class="pk-scoring">
         <p class="pk-scoring-title">How scoring works <span>(per fight)</span></p>
-        <ul class="pk-score-grid">
-          <li class="pk-tier-10"><strong>10</strong><span>Winner + method + round</span></li>
-          <li class="pk-tier-5"><strong>5</strong><span>Winner + method</span></li>
-          <li class="pk-tier-1"><strong>1</strong><span>Winner only</span></li>
-          <li class="pk-tier-neg"><strong>−1</strong><span>Wrong winner</span></li>
-          <li class="pk-tier-0"><strong>0</strong><span>No pick</span></li>
-        </ul>
-        <p class="pk-scoring-note">Tiers don't stack. Pick a winner, add the method if you like (KO/TKO, Submission or Decision), and for a finish add the round. Decision picks have no round. <strong>Wrong picks cost a point</strong>, so only pick the fights you're confident in. Picks lock when each card starts.</p>
+        <div class="pk-score-table" role="table" aria-label="Pick'em scoring per fight">
+          <div class="pk-score-row pk-score-head" role="row"><span role="columnheader">What you picked</span><span role="columnheader">Right winner</span><span role="columnheader">Wrong winner</span></div>
+          <div class="pk-score-row" role="row"><span role="cell">Winner + method + round</span><span role="cell" class="pk-pos pk-big">+10</span><span role="cell" class="pk-neg pk-big">−10</span></div>
+          <div class="pk-score-row" role="row"><span role="cell">Winner + method</span><span role="cell" class="pk-pos">+5</span><span role="cell" class="pk-neg">−5</span></div>
+          <div class="pk-score-row" role="row"><span role="cell">Winner only</span><span role="cell" class="pk-pos">+1</span><span role="cell" class="pk-neg">−1</span></div>
+          <div class="pk-score-row pk-score-zero" role="row"><span role="cell">No pick</span><span role="cell" class="pk-zero">0</span><span role="cell" class="pk-zero">0</span></div>
+        </div>
+        <p class="pk-scoring-note"><strong class="pk-risk">Adding a method or round raises both the reward and the risk.</strong> Tiers don't stack. Pick a winner, add the method if you like (KO/TKO, Submission or Decision), and for a finish add the round. Decision picks have no round. Skip the fights you're not confident in: no pick is 0. Picks lock when each card starts.</p>
       </div>
       <div class="pk-subnav"><a href="/pickem/">Make picks</a><a href="/pickem/leaderboard/" aria-current="page">Leaderboard</a></div>
     </header>
@@ -145,7 +145,7 @@
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js" defer></script>
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js" defer></script>
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js" defer></script>
-  <script src="/assets/pickem.js?v=913689d479" defer></script>
+  <script src="/assets/pickem.js?v=735ab86df5" defer></script>
 
   <script data-goatcounter="https://thegarciareport.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
 </body>

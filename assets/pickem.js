@@ -147,7 +147,7 @@
   function scorePick(pickValue, result) {
     var p = parsePick(pickValue);
     if (!result || !p.w || (result.winner !== "A" && result.winner !== "B")) return { points: 0, winner: false };
-    if (p.w !== result.winner) return { points: -1, winner: false };
+    if (p.w !== result.winner) return { points: -(p.m && p.m !== "DEC" && p.r ? 10 : p.m ? 5 : 1), winner: false };
     var method = !!p.m && p.m === result.method;
     if (method && result.method !== "DEC" && p.r && Number(result.round) === p.r) return { points: 10, winner: true };
     if (method) return { points: 5, winner: true };
