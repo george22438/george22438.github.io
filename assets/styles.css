@@ -2757,7 +2757,8 @@ footer p { color: var(--muted); font-size: 0.8rem; }
   flex-wrap: wrap;
 }
 .nc-fighter-b .nc-fighter-meta { justify-content: flex-end; }
-.nc-age {
+.nc-age,
+.nc-record {
   font-size: 0.82rem;
   color: var(--muted);
 }
@@ -2793,7 +2794,8 @@ footer p { color: var(--muted); font-size: 0.8rem; }
   .nc-row { gap: 0.55rem 0.45rem; }
   .nc-name { font-size: 1.28rem; }
   .nc-line { font-size: 0.82rem; padding: 0.14rem 0.42rem; }
-  .nc-age { font-size: 0.75rem; }
+  .nc-age,
+  .nc-record { font-size: 0.75rem; }
   .nc-vs { font-size: 0.8rem; }
 }
 
@@ -2911,6 +2913,7 @@ footer p { color: var(--muted); font-size: 0.8rem; }
   text-align: center;
 }
 .ncb-cta-short { display: none; }
+.ncb-kicker-short { display: none; }
 .ncb-arrow { font-size: 0.95em; }
 .ncb:hover .ncb-cta,
 .ncb:focus-visible .ncb-cta {
@@ -2963,7 +2966,72 @@ footer p { color: var(--muted); font-size: 0.8rem; }
   }
   .ncb-cta-full { display: none; }
   .ncb-cta-short { display: inline; }
+  .ncb-kicker-full { display: none; }
+  .ncb-kicker-short { display: inline; }
   .ncb-static { font-size: 0.8rem; }
+}
+
+/* Stacked UFC + boxing homepage banners */
+.ncb + .ncb {
+  margin-top: -0.45rem;
+}
+
+/* White boxing banner: black lettering, dark-red accent */
+.ncb-boxing {
+  --ncb-bg: #FFFFFF;
+  --ncb-fg: #111111;
+  --ncb-cta-bg: #111111;
+  --ncb-cta-fg: #FFFFFF;
+  --ncb-kicker-bg: #7A0000;
+  --ncb-kicker-fg: #FFFFFF;
+  --ncb-border: #111111;
+  --ncb-label: #7A0000;
+  box-shadow: 0 2px 0 #7A0000, 0 6px 18px rgba(0, 0, 0, 0.35);
+}
+.ncb-boxing:hover,
+.ncb-boxing:focus-visible {
+  box-shadow: 0 2px 0 #7A0000, 0 8px 22px rgba(0, 0, 0, 0.45);
+}
+.ncb-boxing:hover .ncb-cta,
+.ncb-boxing:focus-visible .ncb-cta {
+  background: #7A0000;
+  color: #FFFFFF;
+}
+
+/* Boxing full-card breakdown */
+.nc-breakdown {
+  margin-top: 1.6rem;
+}
+.nc-breakdown-bout {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--red);
+  border-radius: 6px;
+  padding: 1.05rem 1.15rem 1.15rem;
+  margin-bottom: 0.7rem;
+}
+.nc-breakdown-bout h4 {
+  font-family: "Bebas Neue", Impact, sans-serif;
+  font-size: 1.35rem;
+  letter-spacing: 0.04em;
+  margin: 0 0 0.55rem;
+}
+.nc-breakdown-bout p {
+  color: #d4d4d8;
+  font-size: 0.95rem;
+  line-height: 1.55;
+  margin: 0 0 0.65rem;
+}
+.nc-breakdown-bout p:last-child { margin-bottom: 0; }
+.nc-boxing .nc-kicker {
+  background: #FFFFFF;
+  color: #111111;
+  border: 1px solid #111111;
+  box-shadow: 2px 0 0 #7A0000;
+}
+
+@media (max-width: 640px) {
+  .ncb + .ncb { margin-top: -0.35rem; }
 }
 
 /* ---------------------------------------------------------------
