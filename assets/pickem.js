@@ -20,6 +20,9 @@
   var picksByCard = {}; // cardId -> {boutId: "A:KO"}
   var cardDocs = {}; // cardId -> live Firestore card doc data
   var saveTimers = {};
+  var saveState = {}; // cardId -> "dirty" | "saving" | "saved" | "error" | "locked"
+  var selectedCard = null; // card shown alone (from ?card= / #card), null = all cards
+  var inflight = {};
 
   function esc(s) {
     return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) {
@@ -102,6 +105,7 @@
       });
     }).then(function () {
       player = { name: name };
+      picksReady = true; // brand-new player: nothing saved yet
       try { localStorage.setItem(LS_NAME, name); } catch (e2) {}
       renderPlayerBar();
       renderAll();
@@ -163,7 +167,7 @@
     var main = card.bouts.filter(function (b) { return b.card === "main"; });
     var pre = card.bouts.filter(function (b) { return b.card !== "main"; });
     var group = function (title, list) {
-      return list.length ? '<h3 class="pk-group">' + esc(title) + "</h3>" + list.map(function (b) { return boutHtml(card, b, locked || !player); }).join("") : "";
+      return list.length ? '<h3 class="pk-group">' + esc(title) + "</h3>" + list.map(function (b) { return boutHtml(card, b, locked); }).join("") : "";
     };
     return '<section class="pk-card pk-card-' + esc(card.kind) + '" id="card-' + esc(card.id) + '">' +
       '<header class="pk-card-head"><p class="pk-kicker">' + (card.kind === "boxing" ? "Boxing" : "UFC") + "</p>" +
@@ -171,19 +175,89 @@
       '<p class="pk-when">' + esc(card.dateLabel) + (card.venue ? " · " + esc(card.venue) : "") + "</p>" +
       '<p class="pk-lock ' + (locked ? "is-locked" : "") + '">' + (locked ? "🔒 Picks locked " : "Picks lock ") + esc(fmtLock(new Date(lockMs(card)).toISOString())) + "</p>" +
       (card.oddsLabel ? '<p class="pk-odds">' + esc(card.oddsLabel) + '. <span class="pk-fav-key">Red = favorite</span> · <span class="pk-dog-key">Green = underdog</span></p>' : '<p class="pk-odds">BetOnline lines not posted yet.</p>') +
-      (player ? '<div class="pk-progress"><span><strong id="pk-count-' + esc(card.id) + '">' + count + "</strong> of " + card.bouts.length + ' picked</span><span class="pk-status" id="pk-save-' + esc(card.id) + '" role="status" aria-live="polite"></span></div>' : '<p class="pk-fine">Pick a username above to unlock picks.</p>') +
+      (player ? '<div class="pk-progress"><span><strong id="pk-count-' + esc(card.id) + '">' + count + "</strong> of " + card.bouts.length + ' picked</span><span class="pk-save-group"><span class="pk-status" id="pk-save-' + esc(card.id) + '" role="status" aria-live="polite">' + esc(saveLabel(card.id)) + '</span>' +
+        (locked ? "" : '<button type="button" class="pk-save-btn" data-save="' + esc(card.id) + '">Save picks</button>') + '</span></div>' +
+        '<p class="pk-fine pk-partial-note">Pick as many or as few fights as you want. Picks save automatically, and you can come back to add more before lock.</p>' : '<p class="pk-fine">Pick a username above to unlock picks.</p>') +
       "</header>" + group("Main Card", main) + group("Prelims", pre) + "</section>";
+  }
+
+  function saveLabel(cardId) {
+    var st = saveState[cardId];
+    return st === "dirty" ? "Unsaved changes" : st === "saving" ? "Saving…" : st === "saved" ? "All picks saved ✓" : st === "locked" ? "Picks are locked for this card." : st === "error" ? "Not saved — check your connection and tap Save picks." : "";
+  }
+  function showSave(cardId) {
+    var st = saveState[cardId];
+    setStatus("pk-save-" + cardId, saveLabel(cardId), st === "saved" ? "ok" : (st === "error" || st === "locked") ? "err" : "");
+  }
+  function updateTiles() {
+    Array.prototype.forEach.call(document.querySelectorAll("[data-card]"), function (a) {
+      if (!a.classList.contains("pk-tile")) return;
+      var id = a.getAttribute("data-card");
+      a.setAttribute("aria-current", selectedCard === id ? "true" : "false");
+    });
+    Array.prototype.forEach.call(document.querySelectorAll("[data-count-for]"), function (el) {
+      var id = el.getAttribute("data-count-for");
+      var card = SEED.cards.filter(function (c) { return c.id === id; })[0];
+      if (!card || !player) { el.hidden = true; return; }
+      var n = card.bouts.filter(function (b) { return parsePick((picksByCard[id] || {})[b.id]).w; }).length;
+      el.hidden = false;
+      el.textContent = n ? "Your picks: " + n + " of " + card.bouts.length : "No picks yet";
+    });
+  }
+
+  // ---------- card picker (tiles, ?card=, #hash)
+  function cardFromLocation() {
+    var q = new URLSearchParams(location.search).get("card");
+    var h = decodeURIComponent((location.hash || "").replace(/^#/, "")).replace(/^card-/, "");
+    var want = q || h;
+    return want && SEED.cards.some(function (c) { return c.id === want; }) ? want : null;
+  }
+  function selectCard(id, push, scroll) {
+    flushSaves();
+    selectedCard = id;
+    if (push) {
+      var url = id ? location.pathname + "?card=" + encodeURIComponent(id) : location.pathname;
+      try { history.pushState({ card: id }, "", url); } catch (e) {}
+    }
+    renderPicks();
+    if (scroll) {
+      var target = id ? document.getElementById("card-" + id) : document.getElementById("pk-picker");
+      if (target) {
+        if (!target.hasAttribute("tabindex")) target.setAttribute("tabindex", "-1");
+        target.scrollIntoView({ behavior: "smooth", block: "start" });
+        try { target.focus({ preventScroll: true }); } catch (e) {}
+      }
+    }
+  }
+  function onPickerClick(e) {
+    var a = e.target.closest("a[data-card]");
+    if (!a || e.metaKey || e.ctrlKey || e.shiftKey || e.button) return;
+    e.preventDefault();
+    var id = a.getAttribute("data-card");
+    selectCard(id === "all" ? null : id, true, true);
   }
 
   function renderPicks() {
     var wrap = document.getElementById("pk-cards");
     if (!wrap) return;
-    wrap.innerHTML = SEED.cards.map(cardHtml).join("");
+    var list = selectedCard ? SEED.cards.filter(function (c) { return c.id === selectedCard; }) : SEED.cards;
+    wrap.innerHTML = (selectedCard ? '<p class="pk-back-all"><a href="/pickem/" data-card="all">← All cards</a></p>' : "") + list.map(cardHtml).join("");
+    updateTiles();
   }
 
   function onPickClick(e) {
+    var back = e.target.closest("a[data-card]");
+    if (back) return onPickerClick(e);
+    var saveBtn = e.target.closest("button[data-save]");
+    if (saveBtn) {
+      var sc = SEED.cards.filter(function (c) { return c.id === saveBtn.getAttribute("data-save"); })[0];
+      if (sc) { clearTimeout(saveTimers[sc.id]); savePicks(sc); }
+      return;
+    }
     var btn = e.target.closest("button[data-bout]");
-    if (!btn || btn.disabled || !player || !uid) return;
+    if (!btn || btn.disabled) return;
+    if (!player || !uid) { var pb = document.getElementById("pk-name"); if (pb) { pb.focus(); pb.scrollIntoView({ block: "center", behavior: "smooth" }); } return; }
+    if (!picksReady) { setStatus("pk-save-" + btn.getAttribute("data-card"), "Loading your saved picks…"); return; }
     var cardId = btn.getAttribute("data-card"), boutId = btn.getAttribute("data-bout");
     var card = SEED.cards.filter(function (c) { return c.id === cardId; })[0];
     if (!card || isLocked(card)) return;
@@ -199,39 +273,68 @@
       picks[boutId] = cur.w + (cur.m === m ? "" : ":" + m);
     }
     var y = window.scrollY;
-    renderPicks();
+    // Re-render only this card so the rest of the page keeps its state.
+    var sec = document.getElementById("card-" + card.id);
+    if (sec) sec.outerHTML = cardHtml(card);
+    updateTiles();
     window.scrollTo(0, y);
     queueSave(card);
   }
 
   function queueSave(card) {
-    setStatus("pk-save-" + card.id, "Saving…");
+    saveState[card.id] = "dirty";
+    showSave(card.id);
     clearTimeout(saveTimers[card.id]);
     saveTimers[card.id] = setTimeout(function () { savePicks(card); }, 700);
   }
+
+  // Send any debounced saves right away (leaving the page, switching cards).
+  function flushSaves() {
+    SEED.cards.forEach(function (c) {
+      if (saveState[c.id] === "dirty" || saveState[c.id] === "error") {
+        clearTimeout(saveTimers[c.id]);
+        savePicks(c);
+      }
+    });
+  }
+
+  // Saves for one card run one at a time, so an older write can't land after a newer one.
   function savePicks(card) {
+    saveState[card.id] = "saving";
+    showSave(card.id);
+    var prev = inflight[card.id] || Promise.resolve();
+    inflight[card.id] = prev.catch(function () {}).then(function () { return writePicks(card); });
+    return inflight[card.id];
+  }
+
+  function writePicks(card) {
     var valid = {};
     var raw = picksByCard[card.id] || {};
     card.bouts.forEach(function (b) { if (raw[b.id]) valid[b.id] = raw[b.id]; });
-    db.collection("cards").doc(card.id).collection("picks").doc(uid).set({
+    return db.collection("cards").doc(card.id).collection("picks").doc(uid).set({
       name: player.name,
       picks: valid,
       updatedAt: firebase.firestore.FieldValue.serverTimestamp()
     }).then(function () {
-      setStatus("pk-save-" + card.id, "Saved ✓", "ok");
+      if (saveState[card.id] !== "dirty") saveState[card.id] = "saved";
+      showSave(card.id);
     }).catch(function (err) {
-      if (err && err.code === "permission-denied" && isLocked(card)) setStatus("pk-save-" + card.id, "Picks are locked for this card.", "err");
-      else setStatus("pk-save-" + card.id, "Not saved — check your connection and tap again.", "err");
+      saveState[card.id] = (err && err.code === "permission-denied" && isLocked(card)) ? "locked" : "error";
+      showSave(card.id);
     });
   }
 
+  var picksReady = false;
   function loadMyPicks() {
+    picksReady = false;
     if (!uid || !player) return Promise.resolve();
     return Promise.all(SEED.cards.map(function (c) {
       return db.collection("cards").doc(c.id).collection("picks").doc(uid).get().then(function (s) {
-        if (s.exists) picksByCard[c.id] = (s.data().picks) || {};
-      }).catch(function () {});
-    }));
+        var saved = (s.exists && s.data().picks) || {};
+        // Keep anything tapped while loading on top of what was saved earlier.
+        picksByCard[c.id] = Object.assign({}, saved, picksByCard[c.id] || {});
+      });
+    })).then(function () { picksReady = true; }, function () { picksReady = true; });
   }
   function loadCardDocs() {
     return Promise.all(SEED.cards.map(function (c) {
@@ -367,7 +470,18 @@
     auth = fbApp.auth();
     try { var cached = localStorage.getItem(LS_NAME); if (cached) player = { name: cached, cached: true }; } catch (e) {}
     renderPlayerBar();
-    if (MODE === "picks") { renderPicks(); document.getElementById("pk-cards").addEventListener("click", onPickClick); }
+    if (MODE === "picks") {
+      selectedCard = cardFromLocation();
+      renderPicks();
+      document.getElementById("pk-cards").addEventListener("click", onPickClick);
+      var picker = document.getElementById("pk-picker");
+      if (picker) picker.addEventListener("click", onPickerClick);
+      window.addEventListener("popstate", function () { selectCard(cardFromLocation(), false, false); });
+      window.addEventListener("hashchange", function () { var c = cardFromLocation(); if (c) selectCard(c, false, true); });
+      window.addEventListener("pagehide", flushSaves);
+      document.addEventListener("visibilitychange", function () { if (document.visibilityState === "hidden") flushSaves(); });
+      if (selectedCard) setTimeout(function () { var t = document.getElementById("card-" + selectedCard); if (t) t.scrollIntoView({ block: "start" }); }, 50);
+    }
     auth.onAuthStateChanged(function (user) {
       if (!user) {
         auth.signInAnonymously().catch(function () {

@@ -3349,3 +3349,46 @@ footer p { color: var(--muted); font-size: 0.8rem; }
   .pk-card { padding: 1.25rem 1.2rem; }
   .pk-f-name { font-size: 1.05rem; }
 }
+
+/* ---------- Pick'em card picker (top of /pickem/) ---------- */
+.pk-top { margin: 0 0 0.7rem; }
+.pk-top h1 { font-family: "Bebas Neue", Impact, sans-serif; font-size: clamp(2.2rem, 8vw, 3.2rem); line-height: 0.95; letter-spacing: 0.02em; margin-top: 0.15rem; }
+.pk-picker { margin-bottom: 0.9rem; }
+.pk-picker-title { font-family: "Bebas Neue", Impact, sans-serif; font-size: 1.25rem; letter-spacing: 0.06em; color: var(--muted); margin-bottom: 0.5rem; }
+.pk-tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 0.6rem; }
+.pk-tile {
+  --t-bg: #F5B301; --t-fg: #111111; --t-kicker-bg: #111111; --t-kicker-fg: #F5B301; --t-cta-bg: #111111; --t-cta-fg: #F5B301; --t-accent: #7A0000;
+  display: flex; flex-direction: column; gap: 0.2rem; min-width: 0;
+  padding: 0.75rem 0.7rem 0.7rem;
+  background: var(--t-bg); color: var(--t-fg);
+  border: 2px solid #111111; border-radius: 10px;
+  box-shadow: 0 2px 0 #000, 0 6px 18px rgba(0, 0, 0, 0.35);
+  text-decoration: none;
+  transition: transform .12s, box-shadow .12s;
+}
+.pk-tile-boxing { --t-bg: #FFFFFF; --t-fg: #111111; --t-kicker-bg: #7A0000; --t-kicker-fg: #FFFFFF; --t-cta-bg: #111111; --t-cta-fg: #FFFFFF; }
+.pk-tile:hover { transform: translateY(-1px); box-shadow: 0 3px 0 #000, 0 8px 22px rgba(0, 0, 0, 0.45); }
+.pk-tile:focus-visible { outline: 3px solid var(--red); outline-offset: 3px; }
+.pk-tile[aria-current="true"] { box-shadow: 0 0 0 3px var(--red), 0 3px 0 #000, 0 8px 22px rgba(0, 0, 0, 0.45); }
+.pk-tile-top { display: flex; align-items: center; gap: 0.4rem; margin-bottom: 0.2rem; }
+.pk-tile-icon { width: 26px; height: 26px; flex: 0 0 auto; }
+.pk-tile-kicker { background: var(--t-kicker-bg); color: var(--t-kicker-fg); font-size: 0.62rem; font-weight: 800; letter-spacing: 0.1em; text-transform: uppercase; padding: 0.25rem 0.4rem; line-height: 1; border-radius: 3px; white-space: nowrap; }
+.pk-tile-name { font-family: "Bebas Neue", Impact, sans-serif; font-size: clamp(1.45rem, 6.5vw, 2.1rem); line-height: 0.98; letter-spacing: 0.02em; overflow-wrap: anywhere; }
+.pk-tile-sub { font-weight: 700; font-size: 0.8rem; color: var(--t-accent); }
+.pk-tile-date { font-size: 0.78rem; font-weight: 600; }
+.pk-tile-lock { font-size: 0.72rem; }
+.pk-tile-count { font-size: 0.72rem; font-weight: 700; }
+.pk-tile-cta { align-self: flex-start; margin-top: 0.4rem; background: var(--t-cta-bg); color: var(--t-cta-fg); font-weight: 800; font-size: 0.76rem; padding: 0.35rem 0.6rem; border-radius: 6px; }
+.pk-partial-note { margin-top: 0.55rem; }
+.pk-rules-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.4rem 0.8rem; margin-bottom: 0.9rem; }
+.pk-rules-row .pk-rules { margin: 0; }
+.pk-board-link { color: var(--red); font-weight: 700; font-size: 0.88rem; }
+.pk-save-group { display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; justify-content: flex-end; }
+.pk-save-btn { background: var(--red); color: #fff; border: 0; border-radius: 8px; padding: 0.4rem 0.75rem; font: inherit; font-size: 0.8rem; font-weight: 700; cursor: pointer; }
+.pk-save-btn:hover { background: #ff1a14; }
+.pk-save-btn:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+.pk-back-all { margin: 0 0 0.6rem; font-size: 0.86rem; font-weight: 700; }
+.pk-back-all a { color: var(--muted); }
+.pk-back-all a:hover { color: var(--text); }
+.pk-card { scroll-margin-top: 0.75rem; }
+.pk-card:focus { outline: none; }
