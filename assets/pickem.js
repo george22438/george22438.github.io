@@ -61,58 +61,224 @@
     s.className = "pk-status" + (kind ? " pk-status-" + kind : "");
   }
 
-  // ---------- player bar
+  // ---------- player bar: username + 4-digit PIN
+  // Under the hood each username gets a Firebase Email/Password login with a synthetic address
+  // (pk-<username>@pickem.invalid, a reserved domain nobody receives mail at) and a password derived
+  // from the PIN. Firebase Auth stores only its salted hash and throttles repeated wrong attempts.
+  // New players link it to their anonymous session (same uid); returning players on another device
+  // sign in to it and get the same uid, so their picks and points come back.
+  var PIN_RE = /^\d{4}$/;
+  var joinStep = "name"; // "name" | "signin" | "create"
+  var joinName = "";
+  var pinPromptDismissed = false;
+  var settingPin = false;
+
+  function pinEmail(name) { return "pk-" + name.toLowerCase() + "@pickem.invalid"; }
+  function pinPassword(name, pin) { return "TGR-PK-" + name.toLowerCase() + "-" + pin; }
+  function hasPinProvider(user) {
+    return !!(user && user.providerData && user.providerData.some(function (p) { return p.providerId === "password"; }));
+  }
+  function pinField(id, label) {
+    return '<div class="pk-pin-field"><label for="' + id + '">' + label + '</label>' +
+      '<input id="' + id + '" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="off" placeholder="••••" /></div>';
+  }
+  var PIN_NOTE = '<p class="pk-fine pk-pin-note">Your PIN lets you sign in from any device. No account needed.</p>';
+  var FORGOT_NOTE = '<p class="pk-fine pk-forgot">Forgot PIN? Contact the site and we\'ll help you get back in.</p>';
+
   function renderPlayerBar() {
     var bar = document.getElementById("pk-player");
     if (!bar) return;
     if (player) {
-      bar.innerHTML = '<div class="pk-you"><span class="pk-you-label">Playing as</span> <strong>' + esc(player.name) + '</strong>' +
+      var needsPin = auth && auth.currentUser && !hasPinProvider(auth.currentUser);
+      var html = '<div class="pk-you"><span class="pk-you-label">Playing as</span> <strong>' + esc(player.name) + '</strong>' +
         (MODE === "picks" ? ' <a class="pk-you-link" href="/pickem/leaderboard/">Leaderboard →</a>' : ' <a class="pk-you-link" href="/pickem/">Make your picks →</a>') +
-        '</div><p class="pk-fine">Your username is saved on this device and browser. Clearing site data or switching devices starts a new player.</p>';
+        '</div>';
+      if (needsPin && !pinPromptDismissed) {
+        html += '<form class="pk-join pk-setpin" id="pk-setpin" autocomplete="off" novalidate>' +
+          '<label for="pk-pin"><strong>Set a 4-digit PIN for ' + esc(player.name) + '</strong> <span>So you can sign back in from another phone or browser and keep your picks and points.</span></label>' +
+          '<div class="pk-pin-row">' + pinField("pk-pin", "PIN") + pinField("pk-pin2", "Type PIN again") + '</div>' +
+          '<div class="pk-join-actions"><button type="submit" class="pk-btn">Save PIN</button><button type="button" class="pk-btn-link" id="pk-setpin-later">Later</button></div>' +
+          PIN_NOTE + '<p class="pk-status" id="pk-setpin-status" role="status" aria-live="polite"></p></form>';
+      } else {
+        html += '<p class="pk-fine">You\'re remembered on this device and browser.' + (needsPin ? "" : " On another device, enter the same username and PIN.") + '</p>';
+      }
+      // Don't wipe a PIN the visitor is typing in the set-PIN form.
+      if (document.getElementById("pk-setpin") && needsPin && !pinPromptDismissed) return;
+      if (bar.getAttribute("data-view") === (needsPin && !pinPromptDismissed ? "setpin:" : "you:") + player.name) return;
+      bar.setAttribute("data-view", (needsPin && !pinPromptDismissed ? "setpin:" : "you:") + player.name);
+      bar.innerHTML = html;
+      var sp = document.getElementById("pk-setpin");
+      if (sp) {
+        sp.addEventListener("submit", onSetPin);
+        document.getElementById("pk-setpin-later").addEventListener("click", function () { pinPromptDismissed = true; renderPlayerBar(); });
+      }
       return;
     }
     if (MODE === "board") {
       bar.innerHTML = '<p class="pk-fine">Want on the board? <a href="/pickem/">Pick a username and make your picks →</a></p>';
       return;
     }
-    if (document.getElementById("pk-join")) return; // keep what the visitor is typing
-    bar.innerHTML =
-      '<form class="pk-join" id="pk-join" autocomplete="off" novalidate>' +
-      '<label for="pk-name"><strong>Pick a username to play</strong> <span>3–20 letters, numbers or underscores. No sign-up, no email.</span></label>' +
-      '<div class="pk-join-row"><input id="pk-name" name="username" maxlength="20" inputmode="text" autocapitalize="off" spellcheck="false" placeholder="e.g. FresnoFightFan" required />' +
-      '<button type="submit" class="pk-btn">Start picking</button></div>' +
-      '<p class="pk-status" id="pk-join-status" role="status" aria-live="polite"></p></form>';
+    // Keep what the visitor is typing while auth finishes connecting.
+    if (document.getElementById("pk-join") && bar.getAttribute("data-step") === joinStep) return;
+    bar.setAttribute("data-step", joinStep);
+    if (joinStep === "name") {
+      bar.innerHTML =
+        '<form class="pk-join" id="pk-join" autocomplete="off" novalidate>' +
+        '<label for="pk-name"><strong>Pick a username to play</strong> <span>3–20 letters, numbers or underscores. No sign-up, no email.</span></label>' +
+        '<div class="pk-join-row"><input id="pk-name" name="username" maxlength="20" inputmode="text" autocapitalize="off" spellcheck="false" placeholder="e.g. FresnoFightFan" value="' + esc(joinName) + '" required />' +
+        '<button type="submit" class="pk-btn">Continue</button></div>' +
+        PIN_NOTE + '<p class="pk-status" id="pk-join-status" role="status" aria-live="polite"></p></form>';
+    } else if (joinStep === "signin") {
+      bar.innerHTML =
+        '<form class="pk-join" id="pk-join" autocomplete="off" novalidate>' +
+        '<label for="pk-pin"><strong>Welcome back, ' + esc(joinName) + '</strong> <span>Enter your 4-digit PIN to sign in. Your picks and points come back with you.</span></label>' +
+        '<div class="pk-join-row pk-pin-signin">' + pinField("pk-pin", "PIN") +
+        '<button type="submit" class="pk-btn">Sign in</button></div>' +
+        '<p class="pk-fine"><button type="button" class="pk-btn-link" data-join-back>← Use a different username</button></p>' +
+        FORGOT_NOTE + '<p class="pk-status" id="pk-join-status" role="status" aria-live="polite"></p></form>';
+    } else {
+      bar.innerHTML =
+        '<form class="pk-join" id="pk-join" autocomplete="off" novalidate>' +
+        '<label for="pk-pin"><strong>Create a 4-digit PIN for ' + esc(joinName) + '</strong> <span>You\'ll use it with your username to sign in from any device.</span></label>' +
+        '<div class="pk-pin-row">' + pinField("pk-pin", "PIN") + pinField("pk-pin2", "Type PIN again") + '</div>' +
+        '<div class="pk-join-actions"><button type="submit" class="pk-btn">Start picking</button><button type="button" class="pk-btn-link" data-join-back>← Change username</button></div>' +
+        PIN_NOTE + FORGOT_NOTE + '<p class="pk-status" id="pk-join-status" role="status" aria-live="polite"></p></form>';
+    }
     document.getElementById("pk-join").addEventListener("submit", onJoin);
+    Array.prototype.forEach.call(bar.querySelectorAll("[data-join-back]"), function (btn) {
+      btn.addEventListener("click", function () { joinStep = "name"; renderPlayerBar(); var i = document.getElementById("pk-name"); if (i) i.focus(); });
+    });
+  }
+
+  function readPin(id) {
+    var el = document.getElementById(id);
+    return el ? (el.value || "").trim() : "";
   }
 
   function onJoin(e) {
     e.preventDefault();
+    if (joinStep === "name") return onJoinName();
+    if (joinStep === "signin") return onJoinSignIn();
+    return onJoinCreate();
+  }
+
+  function onJoinName() {
     var input = document.getElementById("pk-name");
     var name = (input.value || "").trim();
     if (!NAME_RE.test(name)) return setStatus("pk-join-status", "Use 3–20 letters, numbers or underscores (no spaces).", "err");
     if (nameBlocked(name)) return setStatus("pk-join-status", "That username isn't allowed. Try another one.", "err");
+    if (!uid && auth && auth.currentUser) uid = auth.currentUser.uid;
     if (!uid) return setStatus("pk-join-status", "Still connecting… try again in a second.", "err");
-    var lower = name.toLowerCase();
-    var unameRef = db.collection("usernames").doc(lower);
-    var playerRef = db.collection("players").doc(uid);
-    var ts = firebase.firestore.FieldValue.serverTimestamp();
+    setStatus("pk-join-status", "Checking…");
+    db.collection("usernames").doc(name.toLowerCase()).get().then(function (snap) {
+      joinName = name;
+      if (!snap.exists) { joinStep = "create"; renderPlayerBar(); focusPin(); return; }
+      if (snap.data().pinSet === true) { joinStep = "signin"; renderPlayerBar(); focusPin(); return; }
+      setStatus("pk-join-status", "That username is taken. If it's yours, open Pick'em on the device where you chose it and set a PIN there.", "err");
+    }).catch(function () {
+      setStatus("pk-join-status", "Couldn't check that username right now. Check your connection and try again.", "err");
+    });
+  }
+  function focusPin() {
+    var touch = window.matchMedia && window.matchMedia("(pointer: coarse)").matches;
+    var i = document.getElementById("pk-pin");
+    if (i && !touch) { try { i.focus({ preventScroll: true }); } catch (e) {} }
+  }
+
+  function friendlyAuthError(err, wrongPinText) {
+    var code = err && err.code;
+    if (code === "auth/invalid-credential" || code === "auth/wrong-password" || code === "auth/user-not-found" || code === "auth/invalid-login-credentials") return wrongPinText;
+    if (code === "auth/too-many-requests") return "Too many tries. Please wait a few minutes and try again.";
+    if (code === "auth/network-request-failed") return "Couldn't connect. Check your connection and try again.";
+    return "Something went wrong. Please try again.";
+  }
+
+  function onJoinSignIn() {
+    var pin = readPin("pk-pin");
+    if (!PIN_RE.test(pin)) return setStatus("pk-join-status", "Enter your 4-digit PIN.", "err");
+    setStatus("pk-join-status", "Signing in…");
+    auth.signInWithEmailAndPassword(pinEmail(joinName), pinPassword(joinName, pin)).then(function (cred) {
+      return db.collection("players").doc(cred.user.uid).get().then(function (s) {
+        if (!s.exists) {
+          // A login with no username behind it (e.g. an abandoned claim): don't pretend it's signed in.
+          return auth.signOut().then(function () { throw new Error("no-player"); });
+        }
+        player = { name: s.data().name };
+        try { localStorage.setItem(LS_NAME, player.name); } catch (e2) {}
+        joinStep = "name"; joinName = "";
+        renderPlayerBar();
+        return loadMyPicks().then(renderAll);
+      });
+    }).catch(function (err) {
+      if (err && err.message === "no-player") return setStatus("pk-join-status", "We couldn't find picks for that username. Try again or contact the site.", "err");
+      setStatus("pk-join-status", friendlyAuthError(err, "That PIN doesn't match this username. Try again."), "err");
+    });
+  }
+
+  function linkPin(name, pin) {
+    var user = auth.currentUser;
+    var cred = firebase.auth.EmailAuthProvider.credential(pinEmail(name), pinPassword(name, pin));
+    if (!user) return Promise.reject(new Error("no-user"));
+    if (hasPinProvider(user)) return Promise.resolve(user);
+    return user.linkWithCredential(cred).then(function (res) { return res.user; });
+  }
+
+  function onJoinCreate() {
+    var pin = readPin("pk-pin"), pin2 = readPin("pk-pin2");
+    if (!PIN_RE.test(pin)) return setStatus("pk-join-status", "Your PIN must be 4 digits.", "err");
+    if (pin !== pin2) return setStatus("pk-join-status", "Those PINs don't match. Type the same PIN twice.", "err");
+    var name = joinName, lower = name.toLowerCase();
     setStatus("pk-join-status", "Saving…");
-    db.runTransaction(function (tx) {
-      return tx.get(unameRef).then(function (snap) {
-        if (snap.exists) throw new Error("taken");
-        tx.set(unameRef, { uid: uid, createdAt: ts });
-        tx.set(playerRef, { name: name, nameLower: lower, createdAt: ts });
+    linkPin(name, pin).then(function (user) {
+      uid = user.uid;
+      var unameRef = db.collection("usernames").doc(lower);
+      var playerRef = db.collection("players").doc(uid);
+      var ts = firebase.firestore.FieldValue.serverTimestamp();
+      return db.runTransaction(function (tx) {
+        return tx.get(unameRef).then(function (snap) {
+          if (snap.exists) throw new Error("taken");
+          tx.set(unameRef, { uid: uid, createdAt: ts, pinSet: true });
+          tx.set(playerRef, { name: name, nameLower: lower, createdAt: ts });
+        });
       });
     }).then(function () {
       player = { name: name };
       picksReady = true; // brand-new player: nothing saved yet
       try { localStorage.setItem(LS_NAME, name); } catch (e2) {}
+      joinStep = "name"; joinName = "";
       renderPlayerBar();
       renderAll();
     }).catch(function (err) {
-      if (err && err.message === "taken") setStatus("pk-join-status", "That username is taken. Try another one.", "err");
-      else if (err && err.code === "permission-denied") setStatus("pk-join-status", "That username isn't allowed or is taken. Try another one.", "err");
-      else setStatus("pk-join-status", "Couldn't save right now. Check your connection and try again.", "err");
+      var code = err && err.code;
+      if ((err && err.message === "taken") || code === "auth/credential-already-in-use" || code === "auth/email-already-in-use" || code === "auth/provider-already-linked") {
+        setStatus("pk-join-status", "That username is taken. Go back and try another one.", "err");
+      } else if (code === "permission-denied") setStatus("pk-join-status", "That username isn't allowed or is taken. Go back and try another one.", "err");
+      else setStatus("pk-join-status", friendlyAuthError(err, "Couldn't save right now. Please try again."), "err");
+    });
+  }
+
+  // Existing username from before PINs, on the device that owns it: link a PIN to the same uid.
+  function onSetPin(e) {
+    e.preventDefault();
+    if (settingPin) return;
+    var pin = readPin("pk-pin"), pin2 = readPin("pk-pin2");
+    if (!PIN_RE.test(pin)) return setStatus("pk-setpin-status", "Your PIN must be 4 digits.", "err");
+    if (pin !== pin2) return setStatus("pk-setpin-status", "Those PINs don't match. Type the same PIN twice.", "err");
+    settingPin = true;
+    setStatus("pk-setpin-status", "Saving…");
+    var name = player.name;
+    linkPin(name, pin).then(function () {
+      return db.collection("usernames").doc(name.toLowerCase()).update({ pinSet: true }).catch(function () {});
+    }).then(function () {
+      settingPin = false;
+      var bar = document.getElementById("pk-player");
+      if (bar) bar.removeAttribute("data-view");
+      renderPlayerBar();
+    }).catch(function (err) {
+      settingPin = false;
+      var code = err && err.code;
+      if (code === "auth/credential-already-in-use" || code === "auth/email-already-in-use") setStatus("pk-setpin-status", "Couldn't set a PIN for this username. Contact the site for help.", "err");
+      else setStatus("pk-setpin-status", friendlyAuthError(err, "Couldn't save your PIN. Please try again."), "err");
     });
   }
 
@@ -290,12 +456,46 @@
     }
     renderPicks();
     if (scroll) {
-      var target = id ? document.getElementById("card-" + id) : document.getElementById("pk-picker");
-      if (target) {
-        if (!target.hasAttribute("tabindex")) target.setAttribute("tabindex", "-1");
-        target.scrollIntoView({ behavior: "smooth", block: "start" });
-        try { target.focus({ preventScroll: true }); } catch (e) {}
+      if (id) landOnPlayer(true);
+      else {
+        var target = document.getElementById("pk-picker");
+        if (target) {
+          if (!target.hasAttribute("tabindex")) target.setAttribute("tabindex", "-1");
+          // Back to the picker: only scroll if the tiles aren't already fully in view below the header.
+          var pr = target.getBoundingClientRect();
+          var inView = pr.top >= headerOffset() - 12 && pr.bottom <= window.innerHeight;
+          if (!inView) scrollToEl(target, true);
+          try { target.focus({ preventScroll: true }); } catch (e) {}
+        }
       }
+    }
+  }
+  // Height of the sticky site header, so a scroll target never hides under it.
+  function headerOffset() {
+    var h = document.querySelector("header.site-header");
+    var pos = h ? getComputedStyle(h).position : "";
+    return (h && (pos === "sticky" || pos === "fixed") ? h.getBoundingClientRect().height : 0) + 12;
+  }
+  function scrollToEl(el, smooth) {
+    var off = headerOffset();
+    document.documentElement.style.setProperty("--pk-scroll-top", off + "px");
+    var y = el.getBoundingClientRect().top + window.scrollY - off;
+    window.scrollTo({ top: Math.max(0, y), behavior: smooth ? "smooth" : "auto" });
+  }
+  // After picking a card (tile tap, ?card=, #cardId): land on the username section at the top of
+  // that card. No saved name -> the name box with its label (focus it on desktop only, so phones
+  // don't pop the keyboard). Saved name -> the "Playing as" bar with the picks just below.
+  function landOnPlayer(smooth) {
+    var bar = document.getElementById("pk-player");
+    if (!bar) return;
+    var join = document.getElementById("pk-join");
+    scrollToEl(join || bar, smooth);
+    var input = document.getElementById("pk-name");
+    var touch = window.matchMedia && window.matchMedia("(pointer: coarse)").matches;
+    if (join && input && !touch) { try { input.focus({ preventScroll: true }); } catch (e) {} }
+    else {
+      if (!bar.hasAttribute("tabindex")) bar.setAttribute("tabindex", "-1");
+      try { bar.focus({ preventScroll: true }); } catch (e) {}
     }
   }
   function onPickerClick(e) {
@@ -553,7 +753,10 @@
       window.addEventListener("hashchange", function () { var c = cardFromLocation(); if (c) selectCard(c, false, true); });
       window.addEventListener("pagehide", flushSaves);
       document.addEventListener("visibilitychange", function () { if (document.visibilityState === "hidden") flushSaves(); });
-      if (selectedCard) setTimeout(function () { var t = document.getElementById("card-" + selectedCard); if (t) t.scrollIntoView({ block: "start" }); }, 50);
+      if (selectedCard) {
+        try { if ("scrollRestoration" in history) history.scrollRestoration = "manual"; } catch (e) {}
+        setTimeout(function () { landOnPlayer(false); }, 50);
+      }
     }
     auth.onAuthStateChanged(function (user) {
       if (!user) {

@@ -3249,7 +3249,9 @@ footer p { color: var(--muted); font-size: 0.8rem; }
 .pk-subnav { display: flex; gap: 0.4rem; }
 .pk-subnav a { flex: 1; text-align: center; padding: 0.6rem 0.5rem; border-radius: 10px; border: 1px solid var(--border); background: var(--surface); font-weight: 700; font-size: 0.88rem; }
 .pk-subnav a[aria-current="page"] { background: var(--red); border-color: var(--red); color: #fff; }
-.pk-player { margin-bottom: 1rem; }
+.pk-player { margin-bottom: 1rem; scroll-margin-top: var(--pk-scroll-top, 182px); }
+.pk-player:focus, .pk-player:focus-visible { outline: none; }
+.pk-join { scroll-margin-top: var(--pk-scroll-top, 182px); }
 .pk-you { display: flex; flex-wrap: wrap; align-items: center; gap: 0.35rem 0.6rem; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 0.75rem 0.9rem; }
 .pk-you-label { color: var(--muted); font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.08em; }
 .pk-you strong { font-size: 1.05rem; }
@@ -3440,3 +3442,18 @@ footer p { color: var(--muted); font-size: 0.8rem; }
 .pk-zero { color: var(--muted); }
 .pk-score-zero > span:first-child { color: var(--muted); }
 .pk-scoring-note strong.pk-risk { color: var(--gold); }
+
+/* ---------- Pick'em: username + PIN ---------- */
+.pk-pin-row { display: grid; grid-template-columns: 1fr 1fr; gap: 0.6rem; }
+.pk-pin-field { display: flex; flex-direction: column; gap: 0.25rem; min-width: 0; }
+.pk-pin-field label { margin: 0; font-size: 0.78rem; color: var(--muted); font-weight: 600; }
+.pk-pin-field input { width: 100%; box-sizing: border-box; background: var(--bg); color: var(--text); border: 1px solid var(--border); border-radius: 10px; padding: 0.7rem 0.6rem; font: inherit; font-size: 1.25rem; letter-spacing: 0.35em; text-align: center; }
+.pk-pin-field input:focus { outline: 2px solid var(--red); outline-offset: 1px; }
+.pk-pin-signin { align-items: flex-end; margin-top: 0.2rem; }
+.pk-pin-signin .pk-pin-field { flex: 1; }
+.pk-join-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem 1rem; margin-top: 0.8rem; }
+.pk-btn-link { background: none; border: 0; padding: 0.3rem 0; color: #d4d4d8; font: inherit; font-size: 0.82rem; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
+.pk-btn-link:hover { color: var(--red); }
+.pk-pin-note { margin-top: 0.7rem; }
+.pk-forgot { margin-top: 0.3rem; }
+.pk-setpin { margin-top: 0.7rem; }
