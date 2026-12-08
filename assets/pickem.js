@@ -44,6 +44,23 @@
     var live = cardDocs[card.id];
     return Date.now() >= lockMs(card) || (live && live.status && live.status !== "open");
   }
+
+  // A page left open across the lock moment should switch to "Picks locked" and
+  // disable its buttons without a reload. Firestore rules reject late writes either way.
+  var lockTimers = {};
+  function scheduleLockRefresh(card) {
+    clearTimeout(lockTimers[card.id]);
+    if (isLocked(card)) return;
+    var wait = lockMs(card) - Date.now();
+    if (!isFinite(wait)) return;
+    // setTimeout tops out around 24.8 days; re-arm in chunks for far-off cards.
+    if (wait > 2147483000) { lockTimers[card.id] = setTimeout(function () { scheduleLockRefresh(card); }, 2147483000); return; }
+    lockTimers[card.id] = setTimeout(function () {
+      var sec = document.getElementById("card-" + card.id);
+      if (sec && isLocked(card)) { var y = window.scrollY; sec.outerHTML = cardHtml(card); window.scrollTo(0, y); }
+      else scheduleLockRefresh(card);
+    }, Math.max(0, wait) + 1000);
+  }
   function lineVal(l) { return l == null ? null : parseInt(l, 10); }
   function tone(mine, other) {
     var a = lineVal(mine), b = lineVal(other);
@@ -397,6 +414,7 @@
 
   function cardHtml(card) {
     var locked = isLocked(card);
+    scheduleLockRefresh(card);
     var picks = picksByCard[card.id] || {};
     var count = card.bouts.filter(function (b) { return parsePick(picks[b.id]).w; }).length;
     var main = card.bouts.filter(function (b) { return b.card === "main"; });
