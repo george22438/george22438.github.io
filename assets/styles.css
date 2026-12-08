@@ -3261,6 +3261,7 @@ footer p { color: var(--muted); font-size: 0.8rem; }
 .pk-join { background: var(--surface); border: 1px solid var(--red-dim); border-radius: 12px; padding: 1rem; }
 .pk-join label { display: block; margin-bottom: 0.6rem; }
 .pk-join label span { display: block; color: var(--muted); font-size: 0.82rem; font-weight: 400; margin-top: 0.15rem; }
+.pk-join label span.pk-hook { color: var(--text); font-size: 0.92rem; line-height: 1.35; margin: 0.25rem 0 0.35rem; }
 .pk-join-row { display: flex; gap: 0.5rem; }
 .pk-join input { flex: 1; min-width: 0; background: var(--bg); color: var(--text); border: 1px solid var(--border); border-radius: 10px; padding: 0.75rem 0.85rem; font: inherit; font-size: 1rem; }
 .pk-join input:focus { outline: 2px solid var(--red); outline-offset: 1px; }

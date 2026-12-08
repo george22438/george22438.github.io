@@ -124,8 +124,8 @@
     if (joinStep === "name") {
       bar.innerHTML =
         '<form class="pk-join" id="pk-join" autocomplete="off" novalidate>' +
-        '<label for="pk-name"><strong>Pick a username to play</strong> <span>3–20 letters, numbers or underscores. No sign-up, no email.</span></label>' +
-        '<div class="pk-join-row"><input id="pk-name" name="username" maxlength="20" inputmode="text" autocapitalize="off" spellcheck="false" placeholder="e.g. FresnoFightFan" value="' + esc(joinName) + '" required />' +
+        '<label for="pk-name"><strong>Pick a username to show off</strong> <span class="pk-hook">Earn your hard-earned bragging rights over everyone else in the community.</span> <span>3–20 letters, numbers or underscores. No sign-up, no email.</span></label>' +
+        '<div class="pk-join-row"><input id="pk-name" name="username" maxlength="20" inputmode="text" autocapitalize="off" spellcheck="false" placeholder="e.g. FightFan" value="' + esc(joinName) + '" required />' +
         '<button type="submit" class="pk-btn">Continue</button></div>' +
         PIN_NOTE + '<p class="pk-status" id="pk-join-status" role="status" aria-live="polite"></p></form>';
     } else if (joinStep === "signin") {
