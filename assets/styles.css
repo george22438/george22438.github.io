@@ -3458,3 +3458,4 @@ footer p { color: var(--muted); font-size: 0.8rem; }
 .pk-pin-note { margin-top: 0.7rem; }
 .pk-forgot { margin-top: 0.3rem; }
 .pk-setpin { margin-top: 0.7rem; }
+.pk-pin-note .pk-people { color: var(--gold); font-weight: 800; font-style: italic; }

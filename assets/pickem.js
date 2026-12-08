@@ -82,7 +82,7 @@
     return '<div class="pk-pin-field"><label for="' + id + '">' + label + '</label>' +
       '<input id="' + id + '" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="off" placeholder="••••" /></div>';
   }
-  var PIN_NOTE = '<p class="pk-fine pk-pin-note">Your PIN lets you sign in from any device. No account needed.</p>';
+  var PIN_NOTE = '<p class="pk-fine pk-pin-note">Your PIN lets you sign in from any device. No account, email, or anything else that wastes your time in an unnecessary fashion needed. <strong class="pk-people"><em>(Built by the people, for the people.)</em></strong></p>';
   var FORGOT_NOTE = '<p class="pk-fine pk-forgot">Forgot PIN? Contact the site and we\'ll help you get back in.</p>';
 
   function renderPlayerBar() {
