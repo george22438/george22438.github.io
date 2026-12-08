@@ -3483,3 +3483,27 @@ footer p { color: var(--muted); font-size: 0.8rem; }
   .pk-promo-copy { text-align: left; }
   .pk-promo-copy p { max-width: 60ch; }
 }
+
+/* ---------- Header tribute: American flag + remembrance line ---------- */
+.header-tribute { flex: 0 0 auto; display: flex; flex-direction: column; align-items: center; gap: 0.3rem; width: max-content; text-align: center; }
+.tribute-stack { display: flex; flex-direction: column; align-items: center; gap: 0.3rem; text-align: center; }
+.tribute-flag { display: block; width: 68px; height: 36px; border-radius: 3px; filter: drop-shadow(0 3px 6px rgba(0,0,0,0.55)) drop-shadow(0 0 10px rgba(255,255,255,0.06)); transform-origin: left center; }
+.tribute-wave { animation: tgr-flag-wave 7s ease-in-out infinite; }
+@keyframes tgr-flag-wave { 0% { transform: translateX(0); } 50% { transform: translateX(247px); } 100% { transform: translateX(0); } }
+.tribute-text { margin: 0; display: flex; flex-direction: column; align-items: center; gap: 0.05rem; font-family: Georgia, "Times New Roman", serif; font-size: 10.5px; line-height: 1.25; color: #d8c48a; }
+.tribute-text span { display: block; white-space: nowrap; }
+.tribute-name { font-style: italic; font-size: 1.05em; }
+.tribute-dates, .tribute-service { font-variant-caps: all-small-caps; text-transform: uppercase; letter-spacing: 0.07em; font-size: 0.95em; }
+@media (prefers-reduced-motion: reduce) {
+  .tribute-wave { animation: none; }
+  .tribute-flag g[filter] { filter: none; }
+}
+/* Every width: the header row (logo, nav, Subscribe) is already full on common desktops, so the
+   tribute gets its own slim row inside the header, in the right corner, flag above the memorial. */
+.header-inner { flex-wrap: wrap; row-gap: 0.35rem; }
+.header-tribute { flex: 0 0 100%; display: flex; flex-direction: row; justify-content: flex-end; padding-top: 0.45rem; border-top: 1px solid rgba(216, 196, 138, 0.14); }
+@media (max-width: 800px) {
+  .tribute-flag { width: 57px; height: 30px; }
+  .tribute-text { font-size: 10px; }
+  .header-tribute { padding-top: 0.4rem; }
+}
