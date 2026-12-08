@@ -3484,26 +3484,95 @@ footer p { color: var(--muted); font-size: 0.8rem; }
   .pk-promo-copy p { max-width: 60ch; }
 }
 
-/* ---------- Header tribute: American flag + remembrance line ---------- */
-.header-tribute { flex: 0 0 auto; display: flex; flex-direction: column; align-items: center; gap: 0.3rem; width: max-content; text-align: center; }
-.tribute-stack { display: flex; flex-direction: column; align-items: center; gap: 0.3rem; text-align: center; }
-.tribute-flag { display: block; width: 68px; height: 36px; border-radius: 3px; filter: drop-shadow(0 3px 6px rgba(0,0,0,0.55)) drop-shadow(0 0 10px rgba(255,255,255,0.06)); transform-origin: left center; }
+/* ---------- Header tribute: American flag + memorial fine print (right column, above Subscribe) ---------- */
+.header-inner {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  grid-template-areas:
+    "brand nav aside"
+    "navline navline navline";
+  align-items: start;
+  column-gap: 1rem;
+  row-gap: 0.4rem;
+}
+.header-brand { grid-area: brand; }
+#site-nav { grid-area: nav; align-self: center; justify-self: center; }
+.header-aside { grid-area: aside; display: flex; flex-direction: column; align-items: center; gap: 0.45rem; }
+.header-aside .cta { align-self: center; }
+.header-tribute { display: flex; flex-direction: column; align-items: center; }
+.tribute-stack { display: flex; flex-direction: column; align-items: center; gap: 0.25rem; text-align: center; }
+.tribute-flag { display: block; width: 64px; height: 34px; border-radius: 3px; filter: drop-shadow(0 3px 6px rgba(0,0,0,0.55)) drop-shadow(0 0 10px rgba(255,255,255,0.06)); transform-origin: left center; }
 .tribute-wave { animation: tgr-flag-wave 7s ease-in-out infinite; }
 @keyframes tgr-flag-wave { 0% { transform: translateX(0); } 50% { transform: translateX(247px); } 100% { transform: translateX(0); } }
-.tribute-text { margin: 0; display: flex; flex-direction: column; align-items: center; gap: 0.05rem; font-family: Georgia, "Times New Roman", serif; font-size: 10.5px; line-height: 1.25; color: #d8c48a; }
+.tribute-text { margin: 0; display: flex; flex-direction: column; align-items: center; gap: 0.02rem; font-family: Georgia, "Times New Roman", serif; font-size: 10.5px; line-height: 1.22; color: #d8c48a; }
 .tribute-text span { display: block; white-space: nowrap; }
+.tribute-honor { font-style: italic; font-size: 0.92em; color: #c9b67c; opacity: 0.9; }
 .tribute-name { font-style: italic; font-size: 1.05em; }
-.tribute-dates, .tribute-service { font-variant-caps: all-small-caps; text-transform: uppercase; letter-spacing: 0.07em; font-size: 0.95em; }
+.tribute-dates, .tribute-service { font-variant-caps: all-small-caps; text-transform: uppercase; letter-spacing: 0.06em; font-size: 0.95em; }
 @media (prefers-reduced-motion: reduce) {
   .tribute-wave { animation: none; }
   .tribute-flag g[filter] { filter: none; }
 }
-/* Every width: the header row (logo, nav, Subscribe) is already full on common desktops, so the
-   tribute gets its own slim row inside the header, in the right corner, flag above the memorial. */
-.header-inner { flex-wrap: wrap; row-gap: 0.35rem; }
-.header-tribute { flex: 0 0 100%; display: flex; flex-direction: row; justify-content: flex-end; padding-top: 0.45rem; border-top: 1px solid rgba(216, 196, 138, 0.14); }
+/* Desktop: nav links on their own centered row under the logo / tribute row */
+@media (min-width: 961px) {
+  .header-inner { grid-template-areas: "brand . aside" "nav nav nav"; }
+  #site-nav { justify-self: start; }
+  .header-aside .cta { margin-top: 0.1rem; }
+}
+/* Tablet + mobile: Menu button replaces the nav; Menu + Subscribe share the second row */
+@media (max-width: 960px) {
+  .header-inner {
+    grid-template-columns: 1fr auto;
+    grid-template-areas:
+      "brand aside"
+      "menu aside";
+    column-gap: 0.75rem;
+    row-gap: 0.5rem;
+  }
+  .menu-toggle { grid-area: menu; justify-self: start; align-self: start; }
+  .header-aside { justify-content: flex-start; }
+  .header-aside .cta { margin-top: auto; }
+  /* absolute dropdown: stretch across the whole header, not just a centered grid column */
+  #site-nav { grid-area: auto; justify-self: stretch; align-self: start; width: auto; }
+}
+
+/* Desktop polish: pull the nav row up beside the Subscribe button (Subscribe stays right, under the flag) */
+@media (min-width: 961px) {
+  .header-inner {
+    grid-template-areas:
+      "brand aside"
+      "nav aside";
+    row-gap: 0.2rem;
+  }
+  .header-aside { justify-content: flex-start; }
+  .header-aside .cta { margin-top: auto; }
+  #site-nav { align-self: end; padding-bottom: 0.15rem; }
+}
+
 @media (max-width: 800px) {
-  .tribute-flag { width: 57px; height: 30px; }
-  .tribute-text { font-size: 10px; }
-  .header-tribute { padding-top: 0.4rem; }
+  .tribute-flag { width: 53px; height: 28px; }
+  .tribute-text { font-size: 9.5px; }
+  .tribute-stack { gap: 0.2rem; }
+}
+@media (max-width: 359px) {
+  .tribute-flag { width: 46px; height: 24px; }
+  .tribute-text { font-size: 8.8px; }
+  .tribute-dates, .tribute-service { letter-spacing: 0.03em; }
+}
+/* Phones: shrink the logo and tighten the gutters so the tribute fits in the top-right corner */
+@media (max-width: 500px) {
+  header.site-header .wrap.header-inner { padding-left: 0.75rem; padding-right: 0.75rem; }
+  .header-brand .logo { font-size: clamp(0.95rem, 6vw, 1.7rem); gap: 0.4rem; }
+  .header-brand .logo-mark { width: 32px; height: 32px; }
+  .header-brand .tag { font-size: 0.56rem; letter-spacing: 0.08em; }
+  .header-inner { column-gap: 0.5rem; }
+  .tribute-dates, .tribute-service { letter-spacing: 0.03em; }
+}
+@media (max-width: 359px) {
+  header.site-header .wrap.header-inner { padding-left: 0.6rem; padding-right: 0.6rem; }
+}
+/* Desktop: a touch larger flag + fine print (room to spare in the right column) */
+@media (min-width: 961px) {
+  .tribute-flag { width: 76px; height: 40px; }
+  .tribute-text { font-size: 11.5px; }
 }
