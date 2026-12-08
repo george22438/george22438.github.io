@@ -3562,8 +3562,8 @@ footer p { color: var(--muted); font-size: 0.8rem; }
 /* Phones: shrink the logo and tighten the gutters so the tribute fits in the top-right corner */
 @media (max-width: 500px) {
   header.site-header .wrap.header-inner { padding-left: 0.75rem; padding-right: 0.75rem; }
-  .header-brand .logo { font-size: clamp(0.95rem, 6vw, 1.7rem); gap: 0.4rem; }
-  .header-brand .logo-mark { width: 32px; height: 32px; }
+  .header-brand .logo { font-size: clamp(1.05rem, 7.2vw, 1.85rem); gap: 0.4rem; }
+  .header-brand .logo-mark { width: 36px; height: 36px; }
   .header-brand .tag { font-size: 0.56rem; letter-spacing: 0.08em; }
   .header-inner { column-gap: 0.5rem; }
   .tribute-dates, .tribute-service { letter-spacing: 0.03em; }
@@ -3575,4 +3575,26 @@ footer p { color: var(--muted); font-size: 0.8rem; }
 @media (min-width: 961px) {
   .tribute-flag { width: 76px; height: 40px; }
   .tribute-text { font-size: 11.5px; }
+}
+
+/* ---------- Header without the Subscribe button (Dec 7, 2026) ----------
+   The Menu button now lives inside the left brand column (under the tagline), so phones/tablets
+   are a single row: logo + tagline + Menu on the left, flag tribute on the right. */
+.header-brand .menu-toggle { margin-top: 0.55rem; }
+@media (max-width: 960px) {
+  .header-inner {
+    grid-template-columns: 1fr auto;
+    grid-template-areas: "brand aside";
+    row-gap: 0;
+  }
+  .header-brand { display: flex; flex-direction: column; align-items: flex-start; }
+  .header-aside { align-self: start; }
+}
+@media (min-width: 961px) {
+  .header-aside { align-self: start; }
+}
+/* Very small phones (≤359px): keep the logo smaller so it doesn't push the tribute off-screen */
+@media (max-width: 359px) {
+  .header-brand .logo { font-size: clamp(0.95rem, 6vw, 1.3rem); gap: 0.35rem; }
+  .header-brand .logo-mark { width: 32px; height: 32px; }
 }
