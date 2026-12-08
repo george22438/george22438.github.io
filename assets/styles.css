@@ -3459,3 +3459,27 @@ footer p { color: var(--muted); font-size: 0.8rem; }
 .pk-forgot { margin-top: 0.3rem; }
 .pk-setpin { margin-top: 0.7rem; }
 .pk-pin-note .pk-people { color: var(--gold); font-weight: 800; font-style: italic; }
+
+/* ---------- Fan Pick'em promo video (Pick'em page + homepage) ---------- */
+.pk-promo-player { width: 100%; max-width: 340px; margin: 0 auto; aspect-ratio: 9 / 16; border-radius: 16px; overflow: hidden; border: 1px solid rgba(225, 6, 0, 0.45); background: #000; box-shadow: 0 0 0 1px rgba(0,0,0,0.4), 0 14px 40px rgba(0,0,0,0.45); }
+.pk-promo-player video { display: block; width: 100%; height: 100%; object-fit: contain; background: #000; }
+.pk-picker-row { display: grid; grid-template-columns: 1fr; gap: 1rem; }
+.pk-picker-row .pk-picker { margin-bottom: 0; }
+.pk-howto { margin: 0 0 0.9rem; }
+@media (min-width: 900px) {
+  .pk-picker-row { grid-template-columns: minmax(0, 1fr) 320px; gap: 1.5rem; align-items: start; margin-bottom: 0.9rem; }
+  .pk-howto { margin: 0; }
+  .pk-promo-player { max-width: 320px; }
+}
+.pk-promo-home { display: grid; grid-template-columns: 1fr; gap: 1.1rem; align-items: center; margin: 0 0 2rem; padding: 1.1rem; border-radius: 18px; border: 1px solid var(--border); background: radial-gradient(120% 140% at 0% 0%, rgba(225, 6, 0, 0.22), rgba(225, 6, 0, 0) 55%), var(--surface); }
+.pk-promo-copy { text-align: center; }
+.pk-promo-kicker { display: inline-block; margin: 0 0 0.5rem; padding: 0.2rem 0.6rem; border-radius: 6px; background: var(--red); color: #fff; font-weight: 800; font-size: 0.78rem; letter-spacing: 0.08em; text-transform: uppercase; }
+.pk-promo-copy h2 { font-family: "Bebas Neue", Impact, sans-serif; font-size: clamp(1.9rem, 6vw, 2.8rem); line-height: 0.98; letter-spacing: 0.02em; margin: 0 0 0.6rem; }
+.pk-promo-copy p { color: #d4d4d8; margin: 0 0 1rem; line-height: 1.5; }
+.pk-promo-btn { font-size: 1rem; padding: 0.8rem 1.3rem; }
+@media (min-width: 800px) {
+  .pk-promo-home { grid-template-columns: 300px minmax(0, 1fr); gap: 2rem; padding: 1.5rem 2rem; }
+  .pk-promo-player-home { max-width: 300px; }
+  .pk-promo-copy { text-align: left; }
+  .pk-promo-copy p { max-width: 60ch; }
+}

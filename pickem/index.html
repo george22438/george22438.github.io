@@ -24,7 +24,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="../assets/styles.css?v=956c93b8e8" />
+  <link rel="stylesheet" href="../assets/styles.css?v=1c26992039" />
   <link rel="icon" type="image/png" sizes="64x64" href="/assets/favicon.png?v=3" />
   <link rel="icon" type="image/png" sizes="32x32" href="/assets/favicon-32.png?v=3" />
   <link rel="apple-touch-icon" href="/assets/apple-touch-icon.png?v=3" />
@@ -79,6 +79,7 @@
       <p class="pk-kicker">The Garcia Report · Fan Pick'em</p>
       <h1>Fan Pick'em</h1>
     </header>
+    <div class="pk-picker-row">
     <section class="pk-picker" id="pk-picker" aria-label="Choose a card to pick">
         <h2 class="pk-picker-title">Choose a card</h2>
         <div class="pk-tiles">
@@ -103,6 +104,16 @@
         </div>
         <p class="pk-fine pk-partial-note">Pick as many or as few fights as you want. Come back anytime before lock to add more.</p>
       </section>
+      <section class="pk-howto" aria-labelledby="pk-howto-title">
+        <h2 class="pk-picker-title" id="pk-howto-title">How it works</h2>
+        <div class="pk-promo-player">
+          <video controls playsinline muted preload="metadata" poster="/assets/video/pickem-promo-poster.jpg" width="720" height="1280" aria-label="Fan Pick'em promo video: how it works">
+            <source src="/assets/video/pickem-promo.mp4" type="video/mp4" />
+            Your browser can't play this video. <a href="/assets/video/pickem-promo.mp4">Download the promo</a>.
+          </video>
+        </div>
+      </section>
+    </div>
     
     <div class="pk-rules-row"><div class="pk-scoring">
         <p class="pk-scoring-title">How scoring works <span>(per fight)</span></p>
