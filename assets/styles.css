@@ -3460,6 +3460,20 @@ footer p { color: var(--muted); font-size: 0.8rem; }
 .pk-setpin { margin-top: 0.7rem; }
 .pk-pin-note .pk-people { color: var(--gold); font-weight: 800; font-style: italic; }
 
+/* ---------- TikTok snippet article video (vertical 9:16, near top of article) ---------- */
+.tts-video { margin: 0 auto 1.75rem; display: flex; flex-direction: column; align-items: center; gap: 0.75rem; padding: 1.1rem 1rem 1.25rem; border-radius: 18px; border: 1px solid var(--border); background: radial-gradient(120% 90% at 50% 0%, rgba(225, 6, 0, 0.24), rgba(225, 6, 0, 0) 60%), var(--surface); }
+.tts-video-kicker { display: inline-flex; align-items: center; gap: 0.4rem; margin: 0; padding: 0.22rem 0.7rem; border-radius: 6px; background: var(--red); color: #fff; font-weight: 800; font-size: 0.78rem; letter-spacing: 0.08em; text-transform: uppercase; }
+.tts-video-player { width: 100%; max-width: 340px; margin: 0 auto; aspect-ratio: 9 / 16; border-radius: 16px; overflow: hidden; border: 1px solid rgba(225, 6, 0, 0.45); background: #000; box-shadow: 0 0 0 1px rgba(0,0,0,0.4), 0 14px 40px rgba(0,0,0,0.45); }
+.tts-video-player video { display: block; width: 100%; height: 100%; object-fit: contain; background: #000; }
+@media (max-width: 420px) {
+  .tts-video { padding: 0.9rem 0.6rem 1rem; border-radius: 14px; }
+  .tts-video-player { max-width: 320px; }
+}
+@media (min-width: 900px) {
+  .tts-video { max-width: 720px; padding: 1.4rem; }
+  .tts-video-player { max-width: 360px; }
+}
+
 /* ---------- Fan Pick'em promo video (Pick'em page + homepage) ---------- */
 .pk-promo-player { width: 100%; max-width: 340px; margin: 0 auto; aspect-ratio: 9 / 16; border-radius: 16px; overflow: hidden; border: 1px solid rgba(225, 6, 0, 0.45); background: #000; box-shadow: 0 0 0 1px rgba(0,0,0,0.4), 0 14px 40px rgba(0,0,0,0.45); }
 .pk-promo-player video { display: block; width: 100%; height: 100%; object-fit: contain; background: #000; }
