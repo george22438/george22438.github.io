@@ -494,10 +494,19 @@
     var pos = h ? getComputedStyle(h).position : "";
     return (h && (pos === "sticky" || pos === "fixed") ? h.getBoundingClientRect().height : 0) + 12;
   }
+  // Mobile keyboards shrink the visible area; keep the scroll target above it when possible.
+  function visibleHeight() {
+    var vv = window.visualViewport;
+    return vv && vv.height ? Math.min(vv.height, window.innerHeight) : window.innerHeight;
+  }
   function scrollToEl(el, smooth) {
     var off = headerOffset();
     document.documentElement.style.setProperty("--pk-scroll-top", off + "px");
     var y = el.getBoundingClientRect().top + window.scrollY - off;
+    // If the keyboard covers the bottom, scroll a little further so the whole box stays visible.
+    var vh = visibleHeight();
+    var boxBottom = el.getBoundingClientRect().bottom + window.scrollY;
+    if (boxBottom - y > vh - 8 && boxBottom - vh + 8 > y) y = boxBottom - vh + 8;
     window.scrollTo({ top: Math.max(0, y), behavior: smooth ? "smooth" : "auto" });
   }
   // After picking a card (tile tap, ?card=, #cardId): land on the username section at the top of
@@ -509,6 +518,7 @@
     var join = document.getElementById("pk-join");
     scrollToEl(join || bar, smooth);
     var input = document.getElementById("pk-name");
+    if (input && document.activeElement === input) return; // tile tap already focused it; leave it
     var touch = window.matchMedia && window.matchMedia("(pointer: coarse)").matches;
     if (join && input && !touch) { try { input.focus({ preventScroll: true }); } catch (e) {} }
     else {
@@ -522,6 +532,39 @@
     e.preventDefault();
     var id = a.getAttribute("data-card");
     selectCard(id === "all" ? null : id, true, true);
+    // Tile tap (a real user gesture): put the cursor in the username box on phones too.
+    // iOS Safari only opens the keyboard when focus() runs synchronously inside the tap,
+    // so focus here with preventScroll; landOnPlayer() has already positioned the page.
+    if (id !== "all") {
+      focusNameInput();
+      keepNameBoxVisible();
+    }
+  }
+  // The on-screen keyboard resizes the visual viewport after the tap; re-check once it settles.
+  function keepNameBoxVisible() {
+    var vv = window.visualViewport;
+    if (!vv) return;
+    var input = document.getElementById("pk-name");
+    if (!input || document.activeElement !== input) return;
+    var run = function () {
+      if (document.activeElement !== input) return;
+      var join = document.getElementById("pk-join") || input;
+      var off = headerOffset();
+      var r = join.getBoundingClientRect();
+      var vh = visibleHeight();
+      if (r.top >= off - 1 && r.bottom <= vh - 8) return;
+      var y = r.top + window.scrollY - off;
+      if (r.height > vh - off - 8) y = r.bottom + window.scrollY - vh + 8;
+      window.scrollTo({ top: Math.max(0, y), behavior: "auto" });
+    };
+    setTimeout(run, 350);
+    var onResize = function () { run(); vv.removeEventListener("resize", onResize); };
+    vv.addEventListener("resize", onResize);
+  }
+  function focusNameInput() {
+    var input = document.getElementById("pk-name");
+    if (!input || document.getElementById("pk-join") == null) return;
+    try { input.focus({ preventScroll: true }); } catch (e) { try { input.focus(); } catch (e2) {} }
   }
 
   function renderPicks() {
