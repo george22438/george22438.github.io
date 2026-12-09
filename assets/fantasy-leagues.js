@@ -28,8 +28,10 @@
     underdogs: ["Longshot Lou", "Upset Ursula", "Underdog Uma", "Plus Money Pete"],
     finisher: ["Finisher Fiona", "Knockout Kenny", "Lights Out Larry", "Highlight Reel Rita"],
     balanced: ["Balanced Bart", "Even Steven", "Ring Savvy Sue", "Cageside Casey"],
+    grappler: ["Ground Game Gus", "Top Control Tony", "Grappling Greta", "Mat Work Marty"],
   };
-  var BOT_BLURB = { favorites: "leans on the favorites", underdogs: "hunts underdogs for the boost", finisher: "chases finishers and strikers", balanced: "mixes it up" };
+  var BOT_BLURB = { favorites: "leans on the favorites", underdogs: "hunts underdogs for the boost", finisher: "chases finishers and strikers", grappler: "grinds out takedowns and control time", balanced: "mixes it up" };
+  var SCR = window.TGRScoring; // shared scoring rules (league-scoring.js, loaded first)
   var DOG = { minLine: 100, firstBandMax: 299, firstBandMult: 1.1, stepStart: 300, stepSize: 200, stepStartMult: 1.5, stepIncrement: 0.5 };
   var DOG_SUMMARY = "If a drafted BetOnline underdog (plus-money) wins, that fighter's points are multiplied: +100 to +299 \u2192 1.1x \u00b7 +300 to +499 \u2192 1.5x \u00b7 +500 to +699 \u2192 2x \u00b7 then +0.5x per extra +200. Lines lock when your draft starts.";
 
@@ -88,7 +90,7 @@
   var AI_TAG = ' <span class="lg-ai" title="AI-controlled team">AI</span>';
   /** One AI team per seat, strategies mixed (never all alike), unique fun names. Names are all filter-safe. */
   function makeBots(seats) {
-    var strategies = shuffle(["favorites", "underdogs", "finisher", "balanced"]);
+    var strategies = shuffle(["favorites", "underdogs", "finisher", "grappler", "balanced"]);
     var used = {}, out = {};
     seats.forEach(function (seat, i) {
       var strat = strategies[i % strategies.length];
@@ -104,30 +106,86 @@
     if (!v) return [];
     return Array.isArray(v) ? v.filter(Boolean) : Object.keys(v).map(function (k) { return v[k]; }).filter(Boolean);
   }
-  // Mirrors pickem-backend/leagues/scoring.js computeStandings().
-  function computeStandings(draft, points, members) {
-    points = points || {};
-    var bySeat = {};
-    Object.keys(members || {}).forEach(function (uid) { var m = members[uid]; if (m && m.seat) bySeat[m.seat] = m; });
-    var teams = {};
-    var order = (draft && draft.meta && draft.meta.snakeOrder) || [];
-    order.forEach(function (seat) {
-      var t = (draft.teams && draft.teams[seat]) || {};
-      var m = bySeat[seat] || {};
-      var ai = !m.name && !!t.ai;
-      teams[seat] = { seat: seat, team: m.team || t.name || seat, owner: m.name || (ai ? "AI" : t.owner || ""), ai: ai, pts: 0, fighters: [] };
+  // Standings math lives in league-scoring.js (the same file finalize uses on the box).
+  function computeStandings() { return SCR.computeStandings(L.draft, L.stats, L.points, L.members, L.scoring); }
+
+  // ---------- Scoring settings (custom scoring per league)
+  var SC_EDIT = {}; // in-progress form values by form prefix, so re-renders don't wipe what's typed
+  function scVal(px, key, saved) {
+    var e = SC_EDIT[px];
+    if (e && e[key] != null) return e[key];
+    return saved[key];
+  }
+  function fmtN(n) { return String(Math.round(Number(n) * 100) / 100); }
+  function scoringFormHtml(px, savedRaw) {
+    var saved = savedRaw && savedRaw.preset === "custom" ? SCR.normalize(savedRaw) : SCR.customDefaults();
+    var preset = scVal(px, "preset", { preset: savedRaw && savedRaw.preset === "custom" ? "custom" : "standard" });
+    var custom = preset === "custom";
+    var groups = {};
+    SCR.FIELDS.forEach(function (f) { (groups[f.group] = groups[f.group] || []).push(f); });
+    var grid = Object.keys(groups).map(function (g) {
+      return '<fieldset class="lg-sc-group"><legend>' + esc(g === "Win" ? "Win method" : g === "Bonus" ? "Bonuses" : "Fight stats") + "</legend>" + groups[g].map(function (f) {
+        return '<label class="lg-sc-f"><span class="lg-sc-l">' + esc(f.label) + (f.tip ? "<small>" + esc(f.tip) + "</small>" : "") + "</span>" +
+          '<span class="lg-sc-in"><input type="number" inputmode="decimal" min="0" max="' + f.max + '" step="' + f.step + '" id="' + px + "-" + f.key + '" data-sc-in="' + px + '" data-sc-key="' + f.key + '" value="' + esc(fmtN(scVal(px, f.key, saved))) + '" /><em>' + esc(f.unit) + "</em></span></label>";
+      }).join("") + "</fieldset>";
+    }).join("");
+    var dog = scVal(px, "dog", saved);
+    var dogSel = '<label class="lg-sc-f lg-sc-dog"><span class="lg-sc-l">\uD83D\uDC36 Underdog win boost<small>Standard: 1.1x at +100, 1.5x at +300, 2x at +500, +0.5x per +200 more. Mild: half the extra.</small></span><span class="lg-sc-in"><select id="' + px + '-dog" data-sc-in="' + px + '" data-sc-key="dog">' +
+      Object.keys(SCR.DOG_MODES).map(function (k) { return '<option value="' + k + '"' + (dog === k ? " selected" : "") + ">" + esc(SCR.DOG_MODES[k]) + "</option>"; }).join("") + "</select></span></label>";
+    return '<div class="lg-sc" id="' + px + '">' +
+      '<label class="lg-field"><span>Scoring</span><select id="' + px + '-preset" data-sc-in="' + px + '" data-sc-key="preset" data-sc-preset="' + px + '">' +
+      '<option value="standard"' + (custom ? "" : " selected") + '>Garcia Report standard</option><option value="custom"' + (custom ? " selected" : "") + ">Custom</option></select></label>" +
+      '<div class="lg-sc-grid" id="' + px + '-grid"' + (custom ? "" : " hidden") + ">" + grid + '<fieldset class="lg-sc-group"><legend>Boost</legend>' + dogSel + "</fieldset>" +
+      '<p class="lg-fine">Set any category to 0 to turn it off. Decimals are fine (like 0.25 per strike). Ground control is new: it pays per minute on top, prorated by the second.</p>' +
+      '<p class="lg-fine"><button type="button" class="lg-link" data-act="sc-reset" data-px="' + px + '">Reset to the standard values</button></p></div></div>';
+  }
+  /** -> {s: null} for standard, {s: settings} for custom, or {err}. */
+  function readScoring(px) {
+    var pr = $(px + "-preset");
+    if (!pr || pr.value !== "custom") return { s: null };
+    var out = { preset: "custom", dog: ($(px + "-dog") || {}).value || "standard" };
+    SCR.FIELDS.forEach(function (f) {
+      var el = $(px + "-" + f.key), raw = el ? String(el.value).trim() : "";
+      out[f.key] = raw === "" ? NaN : Math.round(Number(raw) * 100) / 100;
     });
-    var lines = (draft && draft.lines) || {};
-    list(draft && draft.log).forEach(function (e) {
-      if (!e.fighterId || !teams[e.teamId]) return;
-      var p = points[e.fighterId];
-      var base = p ? Number(p.pts) || 0 : 0;
-      var mult = p && p.won ? underdogMult(lines[e.fighterId]) : 1;
-      var tot = r2(base * mult);
-      teams[e.teamId].fighters.push({ id: e.fighterId, base: base, mult: mult, pts: tot, scored: !!p, won: !!(p && p.won) });
-      teams[e.teamId].pts = r2(teams[e.teamId].pts + tot);
-    });
-    return Object.keys(teams).map(function (k) { return teams[k]; }).sort(function (a, b) { return b.pts - a.pts; });
+    var err = SCR.validate(out);
+    if (err) return { err: err };
+    if (SCR.isStandard(out)) return { s: null }; // custom form left at the standard numbers
+    return { s: out };
+  }
+  function scoringListHtml(raw) {
+    var s = SCR.normalize(raw);
+    var items = SCR.FIELDS.map(function (f) {
+      var v = s[f.key];
+      return '<li class="' + (v > 0 ? "" : "off") + '"><span>' + esc(f.label) + "</span><strong>" + (v > 0 ? esc(fmtN(v)) + (f.unit === "per min" ? " / min" : f.unit === "each" ? " each" : "") : "Off") + "</strong></li>";
+    }).join("");
+    items += '<li class="' + (s.dog === "off" ? "off" : "") + '"><span>\uD83D\uDC36 Underdog win boost</span><strong>' + (s.dog === "standard" ? "Standard" : s.dog === "mild" ? "Mild (half)" : "Off") + "</strong></li>";
+    return '<ul class="lg-sc-list">' + items + "</ul>" +
+      (s.gc > 0 ? '<p class="lg-fine"><strong>Ground control:</strong> ' + esc(SCR.FIELDS.filter(function (f) { return f.key === "gc"; })[0].tip) + "</p>" : "");
+  }
+  function scoringBadge(raw) {
+    return SCR.isStandard(raw) ? '<span class="lg-std">Garcia Report standard</span>' : '<span class="lg-custom">Custom scoring</span>';
+  }
+  function scoringPanelHtml() {
+    var raw = L.scoring || null;
+    var editable = isCommish() && L.meta.status === "lobby" && !L.meta.open && !L.draft;
+    var h = '<section class="lg-panel lg-sc-panel" id="lg-sc-panel"><h2>Scoring <em>rules</em> ' + scoringBadge(raw) + "</h2>";
+    if (L.meta.open) h += '<p class="lg-muted">The Open always plays Garcia Report standard rules.</p>';
+    h += scoringListHtml(raw);
+    if (editable) {
+      h += '<details class="lg-sc-edit"' + (SC_EDIT["lg-ed-sc"] ? " open" : "") + "><summary>Change the scoring (commissioner)</summary>" + scoringFormHtml("lg-ed-sc", raw) +
+        '<div class="lg-actions"><button type="button" class="lg-btn lg-btn-primary" data-act="save-scoring">Save scoring</button></div>' +
+        '<p class="lg-status" id="lg-sc-status" role="status"></p><p class="lg-fine">Everyone in the league sees these rules. They lock when the draft starts.</p></details>';
+    } else if (L.meta.status !== "lobby" || L.draft) {
+      h += '<p class="lg-fine">Locked when the draft started. Points are worked out from the official fight stats with these rules.</p>';
+    } else {
+      h += '<p class="lg-fine">Set by the commissioner. Locks when the draft starts.</p>';
+    }
+    return h + "</section>";
+  }
+  function dogSummary(mode) {
+    if (mode === "mild") return "Mild boost: if a drafted BetOnline underdog (plus-money) wins, that fighter's points get half the usual boost: +100 to +299 \u2192 1.05x \u00b7 +300 to +499 \u2192 1.25x \u00b7 +500 to +699 \u2192 1.5x \u00b7 then +0.25x per extra +200. Lines lock when your draft starts.";
+    return DOG_SUMMARY;
   }
 
   // ---------- Firebase
@@ -336,13 +394,14 @@
     var teamOpts = "";
     for (var n = 2; n <= 8; n++) teamOpts += '<option value="' + n + '"' + (n === 4 ? " selected" : "") + ">" + n + " teams (you + " + (n - 1) + " AI)</option>";
     return '<div class="lg-solo"><h2>Play vs <em>AI</em></h2>' +
-      '<p class="lg-muted">No friends handy? Draft against AI teams, starting right now. Each AI plays differently: one leans on favorites, one hunts underdogs, one chases finishers.</p>' +
+      '<p class="lg-muted">No friends handy? Draft against AI teams, starting right now. Each AI plays differently: one leans on favorites, one hunts underdogs, one chases finishers, one grinds on the mat.</p>' +
       '<div class="lg-row">' +
       (cards.length > 1 ? '<label class="lg-field lg-grow"><span>Card</span><select id="lg-solo-card' + (compact ? "-h" : "") + '">' + cardOpts + "</select></label>" : '<input type="hidden" id="lg-solo-card' + (compact ? "-h" : "") + '" value="' + esc(cards[0].key) + '" />') +
       '<label class="lg-field lg-grow"><span>Teams</span><select id="lg-solo-teams' + (compact ? "-h" : "") + '">' + teamOpts + "</select></label>" +
       '<button type="button" class="lg-btn lg-btn-primary" data-act="solo" data-suffix="' + (compact ? "-h" : "") + '">Play vs AI</button></div>' +
+      (compact ? '<p class="lg-fine">Standard scoring. Want custom points? <a href="/fantasy/leagues/#vs-ai">Set them up on the Leagues page</a>.</p>' : scoringFormHtml("lg-solo-sc", null)) +
       '<p class="lg-status" id="lg-solo-status' + (compact ? "-h" : "") + '" role="status"></p>' +
-      '<p class="lg-fine">Private to you. ' + (cards[0].shortName ? esc(cards[0].shortName) + " \u00b7 " : "") + "Up to " + MAX_SOLO + " vs-AI games at a time. Scored like any other league.</p></div>";
+      '<p class="lg-fine">Private to you. ' + (cards[0].shortName ? esc(cards[0].shortName) + " \u00b7 " : "") + "Up to " + MAX_SOLO + " vs-AI games at a time. Standard or custom scoring, your call.</p></div>";
   }
 
   // ---------- /fantasy/leagues/ : create + join
@@ -367,6 +426,7 @@
           '<label class="lg-field"><span>UFC card</span><select id="lg-new-card">' + cardOpts + "</select></label>" +
           '<label class="lg-field"><span>Max teams</span><select id="lg-new-teams">' + teamOpts + "</select></label>" +
           '<label class="lg-field"><span>Your team name</span><input id="lg-new-team" type="text" maxlength="24" value="' + esc(me.name) + '" /></label>' +
+          scoringFormHtml("lg-new-sc", null) +
           '<button type="button" class="lg-btn lg-btn-primary" data-act="create-league">Create league</button>' +
           '<p class="lg-status" id="lg-create-status" role="status"></p>' +
           '<p class="lg-fine">You\'ll get a join link to text your friends. You\'re the commissioner: you set the draft order and press Start. Picks per team depend on how many join (up to ' + MAX_PER_TEAM + ").</p></div>";
@@ -380,7 +440,7 @@
       (openList ? '<h3 class="lg-h3">Or play in public</h3>' + openList : "") +
       "</section></div>" + rulesHtml();
   }
-  function rulesHtml() {
+  function rulesHtml(leaguePage) {
     return '<section class="lg-panel lg-rules"><h2>How it <em>works</em></h2><ol class="lg-steps">' +
       "<li><strong>Sign in</strong> with your Pick'em username and PIN, or make one in 10 seconds.</li>" +
       "<li><strong>Create a league</strong> for the next UFC card and text the join link to your friends.</li>" +
@@ -388,8 +448,10 @@
       "<li><strong>No friends yet?</strong> Tap <em>Play vs AI</em>, or join the Open, and AI teams fill the empty seats.</li>" +
       "<li><strong>Live snake draft:</strong> 90 seconds a pick, auto-pick if the clock runs out. You can draft both fighters from one bout.</li>" +
       "<li><strong>Scoring is automatic</strong> after the card. Standings show up on your league page.</li></ol>" +
-      '<p class="lg-muted"><strong>Scoring:</strong> UD win 10 \u00b7 MD 8 \u00b7 SD 6 \u00b7 KO/TKO or submission 25 \u00b7 draw 5 \u00b7 knockdown 5 \u00b7 takedown 3 \u00b7 takedown stopped 3 \u00b7 significant strike 0.25 \u00b7 FOTN / POTN +5 each.</p>' +
-      '<p class="lg-muted"><strong>\uD83D\uDC36 Underdog win boost:</strong> ' + esc(DOG_SUMMARY) + "</p></section>";
+      (leaguePage ? '<p class="lg-muted">This league\'s point values are in <a href="#lg-sc-panel">Scoring rules</a> above.</p></section>' :
+      '<p class="lg-muted"><strong>Commissioners can customize scoring:</strong> change any point value, turn categories off, add ground control (points per minute on top), and pick a standard, mild or no underdog boost.</p>' +
+      '<p class="lg-muted"><strong>Garcia Report standard scoring:</strong> UD win 10 \u00b7 MD 8 \u00b7 SD 6 \u00b7 KO/TKO or submission 25 \u00b7 draw 5 \u00b7 knockdown 5 \u00b7 takedown 3 \u00b7 takedown stopped 3 \u00b7 significant strike 0.25 \u00b7 FOTN / POTN +5 each.</p>' +
+      '<p class="lg-muted"><strong>\uD83D\uDC36 Underdog win boost:</strong> ' + esc(DOG_SUMMARY) + "</p></section>");
   }
   function genCode() {
     var s = "";
@@ -417,6 +479,8 @@
     if (err) return setStatus("lg-create-status", "Team name: " + err, "err");
     var card = cardByKey(cardKey);
     if (!card) return setStatus("lg-create-status", "Pick a card.", "err");
+    var sc = readScoring("lg-new-sc");
+    if (sc.err) return setStatus("lg-create-status", "Scoring: " + sc.err, "err");
     setStatus("lg-create-status", "Creating\u2026");
     var code, slot;
     freeSlot().then(function (s) {
@@ -438,6 +502,7 @@
           p["leagues/" + code + "/members/" + me.uid] = { name: me.name, team: team, seat: "t1", joinedAt: sv, slot: slot };
           p["userLeagues/" + me.uid + "/" + slot] = code;
           p["leagueIndex/" + cardKey + "/" + code] = true;
+          if (sc.s) p["leagues/" + code + "/scoring"] = sc.s;
           return rdb.ref().update(p);
         });
       }
@@ -457,6 +522,8 @@
     var card = cardByKey(cardKey);
     var st = "lg-solo-status" + suffix;
     if (!me || !card) return setStatus(st, "Sign in first.", "err");
+    var sc = suffix ? { s: null } : readScoring("lg-solo-sc");
+    if (sc.err) return setStatus(st, "Scoring: " + sc.err, "err");
     setStatus(st, "Setting up your draft\u2026");
     var code, slot, cardData, fc;
     freeSlot("a", MAX_SOLO).then(function (sl) {
@@ -473,6 +540,7 @@
       p["leagues/" + code + "/members/" + me.uid] = { name: me.name, team: me.name, seat: "t1", joinedAt: sv, slot: slot };
       p["userLeagues/" + me.uid + "/" + slot] = code;
       p["leagueIndex/" + cardKey + "/" + code] = true;
+      if (sc.s) p["leagues/" + code + "/scoring"] = sc.s;
       return rdb.ref().update(p);
     }).then(function () {
       setStatus(st, "Dealing the AI teams\u2026");
@@ -497,7 +565,7 @@
   }
 
   // ---------- /fantasy/league/?code= : one league
-  var L = { code: null, meta: undefined, members: {}, seats: {}, order: null, kicked: {}, final: null, draft: null, points: null, card: null, mounted: false, busy: false, err: "" };
+  var L = { code: null, scoring: null, scoringLoaded: false, stats: null, meta: undefined, members: {}, seats: {}, order: null, kicked: {}, final: null, draft: null, points: null, card: null, mounted: false, busy: false, err: "" };
   function myMember() { return me && L.members && L.members[me.uid] ? L.members[me.uid] : null; }
   function isCommish() { return !!(me && L.meta && L.meta.commish === me.uid); }
   function seatList() {
@@ -548,11 +616,12 @@
     h += '<section class="lg-panel" id="lg-acct-wrap">' + accountHtml() + "</section>";
 
     if (status === "lobby") h += lobbyHtml(members, mine);
+    h += scoringPanelHtml();
     if (status !== "lobby") {
       h += '<section class="lg-panel lg-draft-wrap"><div id="fd-app" aria-live="polite"><p class="fd-loading">Loading draft\u2026</p></div></section>';
       h += '<section class="lg-panel" id="lg-standings">' + standingsHtml() + "</section>";
     }
-    h += rulesHtml();
+    h += rulesHtml(true);
     return h;
   }
   function metaLineInner(members, draftStatus) {
@@ -615,8 +684,8 @@
   }
   function standingsHtml() {
     if (!L.draft || !L.draft.meta) return "<h2>Standings</h2><p class=\"lg-muted\">Waiting for the draft\u2026</p>";
-    var st = computeStandings(L.draft, L.points, L.members);
-    var scored = L.points && Object.keys(L.points).length;
+    var st = computeStandings();
+    var scored = (L.stats && Object.keys(L.stats).length) || (L.points && Object.keys(L.points).length);
     var pool = (L.draft.pool) || {};
     var lines = L.draft.lines || {};
     var rows = st.map(function (t, i) {
@@ -628,12 +697,16 @@
       }).join("");
       return '<li class="lg-st-row' + (me && myMember() && myMember().seat === t.seat ? " mine" : "") + '"><details><summary><span class="lg-pos">' + (i + 1) + '</span><span class="lg-team"><strong>' + esc(t.team) + (t.ai ? AI_TAG : "") + "</strong><span>" + (t.ai ? "AI team" : esc(t.owner)) + '</span></span><span class="lg-pts">' + (scored ? esc(String(t.pts)) : "0") + '</span></summary><ul class="lg-fighters">' + fighters + "</ul></details></li>";
     }).join("");
-    return '<h2>League <em>standings</em></h2>' +
+    return '<h2>League <em>standings</em> ' + (SCR.isStandard(L.scoring) ? "" : '<span class="lg-custom">Custom scoring</span>') + "</h2>" +
       (scored ? '<p class="lg-muted">Points are in. Tap a team to see each fighter.</p>' : '<p class="lg-muted">Points post automatically after the card is scored. Tap a team to see its roster.</p>') +
       '<ol class="lg-standings">' + rows + "</ol>";
   }
   function finalHtml() {
     var f = L.final;
+    var note = f && f.custom ? '<p class="lg-fine"><span class="lg-custom">Custom scoring</span> This league used its own point values.</p>' : "";
+    return finalCore(f).replace(/<\/section>$/, note + "</section>");
+  }
+  function finalCore(f) {
     if (!f.champion) return '<section class="lg-panel lg-final"><h2>Final</h2><p class="lg-muted">' + esc(f.note || "This league didn't draft before the card.") + "</p></section>";
     if (f.champion.ai) {
       var best = (f.standings || []).filter(function (t) { return !t.ai; })[0];
@@ -723,6 +796,17 @@
       return;
     }
     if (act === "start") startLeagueDraft();
+    if (act === "save-scoring") {
+      if (!isCommish() || L.meta.status !== "lobby" || L.meta.open || L.draft) return;
+      var sc = readScoring("lg-ed-sc");
+      if (sc.err) return setStatus("lg-sc-status", sc.err, "err");
+      setStatus("lg-sc-status", "Saving\u2026");
+      rdb.ref("leagues/" + code + "/scoring").set(sc.s).then(function () {
+        delete SC_EDIT["lg-ed-sc"];
+        render();
+        setStatus("lg-sc-status", sc.s ? "Saved. Custom scoring is on." : "Saved. Back to Garcia Report standard.", "ok");
+      }).catch(function () { setStatus("lg-sc-status", "Couldn't save. Scoring locks once the draft starts.", "err"); });
+    }
   }
   /** The whole draft document: snake turns, the fighter pool, BetOnline lines (locked now), team shells. */
   function makeDraft(card, leagueName, order, bySeat, bots) {
@@ -785,7 +869,7 @@
     });
   }
   function mountDraft() {
-    if (L.mounted || !L.card || !L.draft || !L.draft.meta || !$("fd-app")) return;
+    if (L.mounted || !L.card || !L.draft || !L.draft.meta || !L.scoringLoaded || !$("fd-app")) return;
     L.mounted = true;
     var d = L.draft, lines = d.lines || {};
     var mine = myMember();
@@ -816,8 +900,8 @@
       crowned: [],
       teams: d.meta.snakeOrder.map(function (s) { var m = bySeat[s] || {}; var t = (d.teams || {})[s] || {}; return { id: s, name: m.team || t.name || s, coach: m.name || t.owner || "", ai: !m.name && !!t.ai, strategy: t.strategy || null }; }),
       bouts: bouts,
-      scoring: { underdogBoost: { summary: DOG_SUMMARY, formula: { type: "banded", minLine: DOG.minLine, firstBandMax: DOG.firstBandMax, firstBandMult: DOG.firstBandMult, stepStart: DOG.stepStart, stepSize: DOG.stepSize, stepStartMult: DOG.stepStartMult, stepIncrement: DOG.stepIncrement } } },
-      league: { code: L.code, myTeamId: mine ? mine.seat : null, myName: mine ? mine.name : (me ? me.name : "Spectator") },
+      scoring: SCR.normalize(L.scoring).dog === "off" ? {} : { underdogBoost: { summary: dogSummary(SCR.normalize(L.scoring).dog), formula: { type: "banded", minLine: DOG.minLine, firstBandMax: DOG.firstBandMax, firstBandMult: DOG.firstBandMult, stepStart: DOG.stepStart, stepSize: DOG.stepSize, stepStartMult: DOG.stepStartMult, stepIncrement: DOG.stepIncrement } } },
+      league: { code: L.code, scoring: L.scoring || null, myTeamId: mine ? mine.seat : null, myName: mine ? mine.name : (me ? me.name : "Spectator") },
     };
     var s = document.createElement("script");
     s.type = "application/json"; s.id = "fd-seed";
@@ -854,6 +938,13 @@
     var act = b.getAttribute("data-act");
     if (["signout", "back", "uname", "signin", "create"].indexOf(act) !== -1) return onAccountClick(e);
     if (act === "create-league") return createLeague();
+    if (act === "sc-reset") {
+      var px = b.getAttribute("data-px"), d0 = SCR.standard();
+      SCR.FIELDS.forEach(function (f) { var el = $(px + "-" + f.key); if (el) el.value = fmtN(d0[f.key]); });
+      var dg = $(px + "-dog"); if (dg) dg.value = "standard";
+      captureScoring(px);
+      return;
+    }
     if (act === "solo") return createSolo(b.getAttribute("data-suffix") || "");
     if (act === "goto-code") {
       var c = ($("lg-join-code").value || "").trim().toUpperCase().replace(/[^A-Z0-9]/g, "");
@@ -862,6 +953,16 @@
       return;
     }
     if (MODE === "league") leagueAct(act, b);
+  }
+  function captureScoring(px) {
+    var e = SC_EDIT[px] = {};
+    app.querySelectorAll('[data-sc-in="' + px + '"]').forEach(function (el) { e[el.getAttribute("data-sc-key")] = el.value; });
+  }
+  function onScoringInput(e) {
+    var el = e.target, px = el && el.getAttribute && el.getAttribute("data-sc-in");
+    if (!px) return;
+    if (el.hasAttribute("data-sc-preset")) { var g = $(px + "-grid"); if (g) g.hidden = el.value !== "custom"; }
+    captureScoring(px);
   }
   function onKey(e) {
     if (e.key !== "Enter") return;
@@ -886,11 +987,16 @@
         fetch((c && c.url) || "/fantasy/cards/" + encodeURIComponent(L.meta.cardKey) + ".json", { cache: "no-cache" })
           .then(function (r) { return r.json(); }).then(function (card) { L.card = card; render(); }).catch(function () {});
         rdb.ref("fighterPoints/" + L.meta.cardKey).on("value", function (ps) { L.points = ps.val(); render(); });
+        rdb.ref("fighterStats/" + L.meta.cardKey).on("value", function (ps) { L.stats = ps.val(); render(); });
       }
       if (L.meta && prev && prev.status === "lobby" && L.meta.status !== "lobby") L.mounted = false;
       if (L.mounted && L.meta && L.meta.status === "archived" && prev && prev.status !== "archived") location.reload();
       render();
     }, function () { L.meta = null; render(); });
+    base.child("scoring").on("value", function (s) {
+      L.scoring = s.val(); L.scoringLoaded = true;
+      if (!L.mounted) render();
+    });
     base.child("members").on("value", function (s) { L.members = s.val() || {}; if (!L.mounted) render(); else render(); });
     base.child("seats").on("value", function (s) { L.seats = s.val() || {}; if (!L.mounted) render(); });
     base.child("order").on("value", function (s) { L.order = s.val(); if (!L.mounted) render(); });
@@ -910,6 +1016,8 @@
     }
     app.addEventListener("click", onClick);
     app.addEventListener("keydown", onKey);
+    app.addEventListener("input", onScoringInput);
+    app.addEventListener("change", onScoringInput);
     ensureSdk().then(function () {
       initFirebase();
       var first = true;

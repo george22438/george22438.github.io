@@ -290,7 +290,9 @@
   (SEED.bouts || []).forEach(function (bout) {
     ["fighterA", "fighterB"].forEach(function (side) {
       var f = bout[side];
-      if (f && f.id) FMETA[f.id] = { record: f.record || "", age: f.age != null ? f.age : null, fin: f.fin == null ? null : Number(f.fin), sig: f.sig == null ? null : Number(f.sig) };
+      if (f && f.id) FMETA[f.id] = { record: f.record || "", age: f.age != null ? f.age : null, fin: f.fin == null ? null : Number(f.fin), sig: f.sig == null ? null : Number(f.sig),
+        kd: f.avgKD == null ? null : Number(f.avgKD), td: f.avgTD == null ? null : Number(f.avgTD), tds: f.avgTDS == null ? null : Number(f.avgTDS), gc: f.avgGC == null ? null : Number(f.avgGC),
+        kor: f.kor == null ? null : Number(f.kor), subr: f.subr == null ? null : Number(f.subr), grap: !!f.grap };
     });
   });
 
@@ -339,8 +341,11 @@
     return '<p class="fd-muted fx-dog-note"><strong>\uD83D\uDC36 Underdog win boost:</strong> ' + esc(ub.summary) + "</p>";
   }
 
+  // League custom scoring (fantasy-leagues.js passes SEED.league.scoring; shared rules in league-scoring.js).
+  var SC = (LEAGUE && window.TGRScoring) ? window.TGRScoring.normalize(LEAGUE.scoring || null) : null;
   // Banded formula from SEED.scoring.underdogBoost.formula (mirrors the scoring script).
   function underdogMult(line) {
+    if (SC) return window.TGRScoring.dogMult(line, SC.dog);
     var F = SEED.scoring && SEED.scoring.underdogBoost && SEED.scoring.underdogBoost.formula;
     if (!F || line == null) return 1;
     var n = Number(String(line).replace(/\u2212/g, "-").replace(/[^0-9+\-.]/g, ""));
@@ -791,27 +796,57 @@
     return opp != null ? p / (p + opp) : p;
   }
 
-  function botScore(strategy, f) {
+  /* Each bot estimates a fighter's points under THIS league's scoring (custom or standard) from the
+   * data on the site: win chance from the locked lines, finish rate, and per-fight averages of
+   * knockdowns, sig. strikes, takedowns, takedowns stopped and official ground control time.
+   * Then its style decides what it weighs most. A little randomness keeps drafts different. */
+  function poolAvg(key, fallback) {
+    var xs = [];
+    Object.keys(FMETA).forEach(function (id) { var v = FMETA[id][key]; if (v != null && isFinite(v)) xs.push(v); });
+    return xs.length ? xs.reduce(function (a, b) { return a + b; }, 0) / xs.length : fallback;
+  }
+  var BOT_AVG = null;
+  function botParts(f, sc) {
+    if (!BOT_AVG) BOT_AVG = { fin: poolAvg("fin", 0.5), sig: poolAvg("sig", 30), kd: poolAvg("kd", 0.2), td: poolAvg("td", 0.8), tds: poolAvg("tds", 0.8), gc: poolAvg("gc", 90) };
+    var m = FMETA[f.id] || {};
+    function v(k) { return m[k] == null || !isFinite(m[k]) ? BOT_AVG[k] : m[k]; }
+    // No grappling history on our cards yet: lean on the fighter's listed style (wrestler / BJJ) instead.
+    function g(k) { return m[k] == null || !isFinite(m[k]) ? BOT_AVG[k] * (m.grap ? 1.8 : 0.6) : m[k]; }
     var p = winProb(f);
     var line = ODDS[f.id] ? ODDS[f.id].moneyline : null;
     var mult = line ? underdogMult(line) : 1;
-    var m = FMETA[f.id] || {};
-    var fin = m.fin == null || !isFinite(m.fin) ? 0.5 : m.fin; // KO + submission wins / wins
-    var sig = m.sig == null || !isFinite(m.sig) ? 0.5 : Math.min(1, m.sig / 80); // avg sig. strikes in scored fights
-    var noise = Math.random() * 0.1;
-    if (strategy === "favorites") return p + noise;
-    if (strategy === "underdogs") return (mult > 1 ? 1 + p * mult : p * 0.5) + noise;
-    if (strategy === "finisher") return 0.5 * fin + 0.3 * sig + 0.2 * p + noise;
-    return 0.5 * p + 0.2 * fin + 0.1 * sig + 0.2 * Math.min(1, p * mult) + noise; // balanced
+    var fin = v("fin");
+    var kor = m.kor != null && isFinite(m.kor) ? m.kor : fin / 2, subr = m.subr != null && isFinite(m.subr) ? m.subr : fin / 2;
+    var finishPts = kor * sc.ko + subr * sc.sub;
+    var winPts = finishPts + (1 - fin) * (0.7 * sc.ud + 0.15 * sc.md + 0.15 * sc.sd);
+    var strike = v("kd") * sc.kd + v("sig") * sc.sig;
+    var grapple = g("td") * sc.td + v("tds") * sc.tdd + (g("gc") / 60) * sc.gc;
+    var ev = p * winPts + strike + grapple;
+    return {
+      p: p, mult: mult, ev: ev,
+      evDog: p * (winPts + strike + grapple) * mult + (1 - p) * (strike + grapple),
+      finish: p * finishPts + strike,
+      grapple: grapple + p * subr * sc.sub,
+    };
   }
-
   function botChoose(d, teamId) {
     var legal = legalFightersForTeam(d, teamId);
     if (!legal.length) return null;
     var strat = AI_STRATEGY[teamId] || (d.teams[teamId] && d.teams[teamId].strategy) || "balanced";
-    var ranked = legal
-      .map(function (f) { return { id: f.id, s: botScore(strat, f) }; })
-      .sort(function (a, b) { return b.s - a.s; });
+    var sc = SC || { ko: 25, sub: 25, ud: 10, md: 8, sd: 6, kd: 5, td: 3, tdd: 3, sig: 0.25, gc: 0 };
+    var parts = legal.map(function (f) { return { id: f.id, x: botParts(f, sc) }; });
+    var max = { ev: 0, evDog: 0, finish: 0, grapple: 0 };
+    parts.forEach(function (o) { Object.keys(max).forEach(function (k) { if (o.x[k] > max[k]) max[k] = o.x[k]; }); });
+    function n(o, k) { return max[k] > 0 ? o.x[k] / max[k] : 0; }
+    var ranked = parts.map(function (o) {
+      var x = o.x, sc2;
+      if (strat === "favorites") sc2 = 0.7 * x.p + 0.3 * n(o, "ev");
+      else if (strat === "underdogs") sc2 = x.mult > 1 ? 0.6 + 0.4 * n(o, "evDog") : 0.3 * n(o, "ev");
+      else if (strat === "finisher") sc2 = 0.7 * n(o, "finish") + 0.3 * x.p;
+      else if (strat === "grappler") sc2 = 0.6 * n(o, "grapple") + 0.4 * n(o, "ev");
+      else sc2 = n(o, "evDog");
+      return { id: o.id, s: sc2 + Math.random() * 0.1 };
+    }).sort(function (a, b) { return b.s - a.s; });
     // Usually the top choice, sometimes the runner-up, so two drafts never look the same.
     var i = ranked.length > 1 && Math.random() < 0.3 ? 1 : 0;
     return ranked[i].id;

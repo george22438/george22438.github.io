@@ -3736,3 +3736,30 @@ footer p { color: var(--muted); font-size: 0.8rem; }
 @media (min-width: 560px) { .lg-solo .lg-row .lg-btn { flex: 0 0 auto; } }
 .lg-hub-strip select { width: 100%; background: var(--bg); color: var(--text); border: 1px solid var(--border); border-radius: 10px; padding: 0.72rem 0.75rem; font: inherit; }
 .fd-ai { margin-left: 0.35rem; }
+
+/* ---- Fantasy leagues: custom scoring (2026-12-09) ---- */
+.lg-custom, .lg-std { display: inline-block; vertical-align: middle; margin-left: 0.35rem; padding: 0.1rem 0.45rem; border-radius: 4px; font-size: 0.64rem; font-weight: 800; letter-spacing: 0.06em; line-height: 1.45; text-transform: uppercase; font-style: normal; }
+.lg-custom { color: #fff; background: var(--red); }
+.lg-std { color: var(--muted); border: 1px solid var(--border); }
+.lg-sc { margin: 0 0 0.75rem; }
+.lg-sc-grid { border: 1px solid var(--border); border-radius: 8px; padding: 0.65rem 0.7rem 0.4rem; margin: -0.25rem 0 0.25rem; background: rgba(225, 6, 0, 0.04); }
+.lg-sc-grid[hidden] { display: none; }
+.lg-sc-group { border: 0; margin: 0 0 0.6rem; padding: 0; min-width: 0; }
+.lg-sc-group legend { font-size: 0.7rem; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase; color: var(--red); margin-bottom: 0.3rem; padding: 0; }
+.lg-sc-f { display: flex; align-items: center; justify-content: space-between; gap: 0.6rem; padding: 0.35rem 0; border-bottom: 1px solid var(--border); font-size: 0.86rem; color: #fff; }
+.lg-sc-f:last-child { border-bottom: 0; }
+.lg-sc-l { display: flex; flex-direction: column; min-width: 0; }
+.lg-sc-l small { color: var(--muted); font-size: 0.72rem; line-height: 1.3; margin-top: 0.1rem; }
+.lg-sc-in { display: flex; align-items: center; gap: 0.35rem; flex: 0 0 auto; }
+.lg-sc-in input { width: 4.6rem; padding: 0.45rem 0.5rem; font-size: 1rem; text-align: right; background: #0d0d0d; color: #fff; border: 1px solid var(--border); border-radius: 6px; }
+.lg-sc-in input:focus, .lg-sc-in select:focus { outline: 2px solid var(--red); outline-offset: 1px; }
+.lg-sc-in select { max-width: 11rem; padding: 0.45rem; font-size: 0.9rem; background: #0d0d0d; color: #fff; border: 1px solid var(--border); border-radius: 6px; }
+.lg-sc-in em { font-style: normal; color: var(--muted); font-size: 0.72rem; width: 2.9rem; }
+.lg-sc-list { list-style: none; margin: 0.3rem 0 0.4rem; padding: 0; display: grid; grid-template-columns: 1fr; gap: 0 1.2rem; }
+@media (min-width: 620px) { .lg-sc-list { grid-template-columns: 1fr 1fr; } }
+.lg-sc-list li { display: flex; justify-content: space-between; gap: 0.5rem; padding: 0.32rem 0; border-bottom: 1px solid var(--border); font-size: 0.86rem; }
+.lg-sc-list li strong { color: #fff; white-space: nowrap; }
+.lg-sc-list li.off { opacity: 0.5; }
+.lg-sc-edit { margin-top: 0.6rem; }
+.lg-sc-edit summary { cursor: pointer; font-weight: 700; color: #fff; padding: 0.4rem 0; }
+.lg-sc-edit[open] summary { margin-bottom: 0.5rem; }
