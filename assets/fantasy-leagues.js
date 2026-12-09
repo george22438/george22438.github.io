@@ -1,0 +1,797 @@
+/* The Garcia Report — self-serve Fantasy Leagues.
+ * Pages: /fantasy/leagues/ (create / join / my leagues), /fantasy/league/?code=XXXXXX (one league),
+ * and the "My leagues" strip on /fantasy/.
+ * Accounts are the Pick'em username + 4-digit PIN (Firebase email/password under the hood,
+ * pk-<username>@pickem.invalid). League data lives in the Realtime Database under leagues/<CODE>;
+ * the security rules (pickem-backend/leagues/build-rules.js) are the real gate. The live draft
+ * room is the same fantasy-draft.js used by the hand-run rooms, mounted in league mode. */
+(function () {
+  "use strict";
+  var seedEl = document.getElementById("lg-seed");
+  var app = document.getElementById("lg-app");
+  if (!seedEl || !app) return;
+  var SEED = JSON.parse(seedEl.textContent);
+  var MODE = SEED.mode; // "leagues" | "league" | "hub"
+  var LS_NAME = "tgrPickemName";
+  var NAME_RE = /^[A-Za-z0-9_]{3,20}$/;
+  var TEAM_RE = /^[A-Za-z0-9][A-Za-z0-9 _.-]*$/;
+  var PIN_RE = /^\d{4}$/;
+  var CODE_RE = /^[A-Z0-9]{6,10}$/;
+  var CODE_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+  var MAX_SLOTS = 5;
+  var MAX_PER_TEAM = 8;
+  var PICK_SECONDS = 90;
+  var BLOCK = /(garciareport|thegarcia|tgrofficial|tgradmin|tgrstaff|[a4]dm[i1l]n|m[o0]d[e3]r[a4]t[o0]r|j[a4]k[e3]p[a4][uv][l1i]|f[u]+[c]?k|fvck|phuck|sh[i1]t|b[i1]tch|cunt|d[i1]ck|c[o0]cksuck|pussy|wh[o0]re|slut|twat|wank|[a4]ssh[o0]l|b[a4]st[a4]rd|p[o0]rn|p[e3]n[i1]s|v[a4]g[i1]n[a4]|n[a4]z[i1]|h[i1]tl[e3]r|n[i1]gg|n[i1]g[a4]|f[a4]gg|f[a4]g[o0]t|r[e3]t[a4]rd|k[i1]k[e3]|ch[i1]nk|w[e3]tb[a4]ck|b[e3][a4]n[e3]r|tr[a4]nny|dyk[e3]|sp[i1]ck|g[o0][o0]k|r[a4]gh[e3][a4]d|t[o0]w[e3]lh[e3][a4]d)/;
+  var DOG = { minLine: 100, firstBandMax: 299, firstBandMult: 1.1, stepStart: 300, stepSize: 200, stepStartMult: 1.5, stepIncrement: 0.5 };
+  var DOG_SUMMARY = "If a drafted BetOnline underdog (plus-money) wins, that fighter's points are multiplied: +100 to +299 \u2192 1.1x \u00b7 +300 to +499 \u2192 1.5x \u00b7 +500 to +699 \u2192 2x \u00b7 then +0.5x per extra +200. Lines lock when your draft starts.";
+
+  var fbApp, auth, rdb, fsdb;
+  var me = null; // {uid, name}
+  var authReady = false;
+  var legacyNoPin = false;
+  var joinStep = "name", joinName = "";
+
+  // ---------- helpers
+  function esc(s) {
+    return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) {
+      return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
+    });
+  }
+  function $(id) { return document.getElementById(id); }
+  function setStatus(id, text, kind) {
+    var s = $(id);
+    if (!s) return;
+    s.textContent = text || "";
+    s.className = "lg-status" + (kind ? " lg-status-" + kind : "");
+  }
+  function folded(s) { return String(s || "").toLowerCase().replace(/[ _.\-]/g, ""); }
+  function nameBlocked(s) { return BLOCK.test(folded(s)); }
+  function teamNameError(s, min, max) {
+    s = String(s || "").trim();
+    if (s.length < min || s.length > max) return "Use " + min + "\u2013" + max + " characters.";
+    if (!TEAM_RE.test(s)) return "Letters, numbers, spaces, _ . - only (start with a letter or number).";
+    if (nameBlocked(s)) return "That name isn't allowed. Try another one.";
+    return "";
+  }
+  function fmtTime(ms) {
+    try {
+      return new Date(ms).toLocaleString("en-US", { timeZone: "America/Los_Angeles", weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) + " PT";
+    } catch (e) { return ""; }
+  }
+  function cardByKey(k) {
+    for (var i = 0; i < (SEED.cards || []).length; i++) if (SEED.cards[i].key === k) return SEED.cards[i];
+    return null;
+  }
+  function leagueUrl(code) { return "/fantasy/league/?code=" + encodeURIComponent(code); }
+  function absLeagueUrl(code) { return location.origin + leagueUrl(code); }
+  function underdogMult(line) {
+    if (line == null) return 1;
+    var n = Number(String(line).replace(/\u2212/g, "-").replace(/[^0-9+\-.]/g, ""));
+    if (!isFinite(n) || n < DOG.minLine) return 1;
+    if (n <= DOG.firstBandMax) return DOG.firstBandMult;
+    return Math.round((DOG.stepStartMult + DOG.stepIncrement * Math.floor((n - DOG.stepStart) / DOG.stepSize)) * 100) / 100;
+  }
+  function r2(n) { return Math.round(n * 100) / 100; }
+  function list(v) {
+    if (!v) return [];
+    return Array.isArray(v) ? v.filter(Boolean) : Object.keys(v).map(function (k) { return v[k]; }).filter(Boolean);
+  }
+  // Mirrors pickem-backend/leagues/scoring.js computeStandings().
+  function computeStandings(draft, points, members) {
+    points = points || {};
+    var bySeat = {};
+    Object.keys(members || {}).forEach(function (uid) { var m = members[uid]; if (m && m.seat) bySeat[m.seat] = m; });
+    var teams = {};
+    var order = (draft && draft.meta && draft.meta.snakeOrder) || [];
+    order.forEach(function (seat) {
+      var t = (draft.teams && draft.teams[seat]) || {};
+      var m = bySeat[seat] || {};
+      teams[seat] = { seat: seat, team: m.team || t.name || seat, owner: m.name || t.owner || "", pts: 0, fighters: [] };
+    });
+    var lines = (draft && draft.lines) || {};
+    list(draft && draft.log).forEach(function (e) {
+      if (!e.fighterId || !teams[e.teamId]) return;
+      var p = points[e.fighterId];
+      var base = p ? Number(p.pts) || 0 : 0;
+      var mult = p && p.won ? underdogMult(lines[e.fighterId]) : 1;
+      var tot = r2(base * mult);
+      teams[e.teamId].fighters.push({ id: e.fighterId, base: base, mult: mult, pts: tot, scored: !!p, won: !!(p && p.won) });
+      teams[e.teamId].pts = r2(teams[e.teamId].pts + tot);
+    });
+    return Object.keys(teams).map(function (k) { return teams[k]; }).sort(function (a, b) { return b.pts - a.pts; });
+  }
+
+  // ---------- Firebase
+  function loadScript(src) {
+    return new Promise(function (res, rej) {
+      var s = document.createElement("script");
+      s.src = src; s.onload = res; s.onerror = rej;
+      document.head.appendChild(s);
+    });
+  }
+  var SDK = "https://www.gstatic.com/firebasejs/10.14.1/";
+  function ensureSdk() {
+    if (window.firebase && firebase.database && firebase.auth && firebase.firestore) return Promise.resolve();
+    return loadScript(SDK + "firebase-app-compat.js").then(function () {
+      return Promise.all([
+        loadScript(SDK + "firebase-auth-compat.js"),
+        loadScript(SDK + "firebase-database-compat.js"),
+        loadScript(SDK + "firebase-firestore-compat.js"),
+      ]);
+    });
+  }
+  function initFirebase() {
+    fbApp = firebase.apps.length ? firebase.app() : firebase.initializeApp(SEED.firebase);
+    auth = fbApp.auth();
+    rdb = fbApp.database();
+    fsdb = fbApp.firestore();
+    // fantasy-draft.js reads these globals when it is mounted in league mode.
+    window.__TGR_FIREBASE_CONFIG__ = SEED.firebase;
+    window.__TGR_FIREBASE_READY__ = true;
+  }
+  function hasPinProvider(user) {
+    return !!(user && user.providerData && user.providerData.some(function (p) { return p.providerId === "password"; }));
+  }
+  function pinEmail(name) { return "pk-" + name.toLowerCase() + "@pickem.invalid"; }
+  function pinPassword(name, pin) { return "TGR-PK-" + name.toLowerCase() + "-" + pin; }
+
+  function watchAuth(cb) {
+    auth.onAuthStateChanged(function (user) {
+      legacyNoPin = false;
+      if (!user) { me = null; authReady = true; cb(); return; }
+      fsdb.collection("players").doc(user.uid).get().then(function (s) {
+        if (s.exists && hasPinProvider(user)) {
+          me = { uid: user.uid, name: s.data().name };
+          try { localStorage.setItem(LS_NAME, me.name); } catch (e) {}
+        } else {
+          me = null;
+          legacyNoPin = !!(s.exists && !hasPinProvider(user));
+        }
+      }).catch(function () { me = null; }).then(function () { authReady = true; cb(); });
+    });
+  }
+
+  // ---------- account bar (same username + PIN as Pick'em)
+  function pinField(id, label) {
+    return '<div class="lg-pin-field"><label for="' + id + '">' + label + '</label><input id="' + id + '" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="off" placeholder="\u2022\u2022\u2022\u2022" /></div>';
+  }
+  function accountHtml() {
+    if (!authReady) return '<div class="lg-account"><p class="lg-muted">Connecting\u2026</p></div>';
+    if (me) {
+      return '<div class="lg-account lg-account-in"><span>Signed in as <strong>' + esc(me.name) + '</strong></span> <button type="button" class="lg-link" data-act="signout">Sign out</button></div>';
+    }
+    if (legacyNoPin) {
+      return '<div class="lg-account"><p>Your Pick\'em username doesn\'t have a PIN yet. <a href="/pickem/">Set a PIN on Pick\'em</a>, then come back here.</p></div>';
+    }
+    var body;
+    if (joinStep === "name") {
+      body = '<label for="lg-uname"><strong>Sign in or pick a username</strong> <span class="lg-muted">Same username + PIN as Pick\'em. 3\u201320 letters, numbers or underscores. No email needed.</span></label>' +
+        '<div class="lg-row"><input id="lg-uname" type="text" maxlength="20" autocomplete="username" autocapitalize="off" spellcheck="false" placeholder="Username" /><button type="button" class="lg-btn" data-act="uname">Continue</button></div>';
+    } else if (joinStep === "signin") {
+      body = '<p><strong>Welcome back, ' + esc(joinName) + '.</strong> Enter your 4-digit PIN.</p><div class="lg-row">' + pinField("lg-pin", "PIN") + '<button type="button" class="lg-btn" data-act="signin">Sign in</button></div><button type="button" class="lg-link" data-act="back">Use a different username</button>';
+    } else {
+      body = '<p><strong>' + esc(joinName) + '</strong> is free. Choose a 4-digit PIN so you can sign in from any device.</p><div class="lg-row">' + pinField("lg-pin", "PIN") + pinField("lg-pin2", "Confirm PIN") + '<button type="button" class="lg-btn" data-act="create">Create account</button></div><button type="button" class="lg-link" data-act="back">Use a different username</button>';
+    }
+    return '<div class="lg-account" id="lg-account">' + body + '<p class="lg-status" id="lg-acct-status" role="status"></p></div>';
+  }
+  function friendlyAuthError(err, wrong) {
+    var code = err && err.code;
+    if (code === "auth/invalid-credential" || code === "auth/wrong-password" || code === "auth/user-not-found" || code === "auth/invalid-login-credentials") return wrong;
+    if (code === "auth/too-many-requests") return "Too many tries. Please wait a few minutes and try again.";
+    if (code === "auth/network-request-failed") return "Couldn't connect. Check your connection and try again.";
+    return "Something went wrong. Please try again.";
+  }
+  function onAccountClick(e) {
+    var b = e.target.closest("[data-act]");
+    if (!b) return;
+    var act = b.getAttribute("data-act");
+    if (act === "signout") { auth.signOut(); try { localStorage.removeItem(LS_NAME); } catch (x) {} return; }
+    if (act === "back") { joinStep = "name"; joinName = ""; render(); return; }
+    if (act === "uname") {
+      var name = ($("lg-uname").value || "").trim();
+      if (!NAME_RE.test(name)) return setStatus("lg-acct-status", "Use 3\u201320 letters, numbers or underscores (no spaces).", "err");
+      if (nameBlocked(name)) return setStatus("lg-acct-status", "That username isn't allowed. Try another one.", "err");
+      setStatus("lg-acct-status", "Checking\u2026");
+      fsdb.collection("usernames").doc(name.toLowerCase()).get().then(function (snap) {
+        joinName = name;
+        if (!snap.exists) { joinStep = "create"; render(); return; }
+        if (snap.data().pinSet === true) { joinStep = "signin"; render(); return; }
+        setStatus("lg-acct-status", "That username is taken. If it's yours, open Pick'em on the device where you chose it and set a PIN there.", "err");
+      }).catch(function () { setStatus("lg-acct-status", "Couldn't check that username right now. Try again.", "err"); });
+      return;
+    }
+    if (act === "signin") {
+      var pin = ($("lg-pin").value || "").trim();
+      if (!PIN_RE.test(pin)) return setStatus("lg-acct-status", "Enter your 4-digit PIN.", "err");
+      setStatus("lg-acct-status", "Signing in\u2026");
+      auth.signInWithEmailAndPassword(pinEmail(joinName), pinPassword(joinName, pin)).then(function () {
+        joinStep = "name"; joinName = "";
+      }).catch(function (err) { setStatus("lg-acct-status", friendlyAuthError(err, "That PIN doesn't match this username. Try again."), "err"); });
+      return;
+    }
+    if (act === "create") {
+      var p1 = ($("lg-pin").value || "").trim(), p2 = ($("lg-pin2").value || "").trim();
+      if (!PIN_RE.test(p1)) return setStatus("lg-acct-status", "Your PIN must be 4 digits.", "err");
+      if (p1 !== p2) return setStatus("lg-acct-status", "Those PINs don't match.", "err");
+      var nm = joinName, lower = nm.toLowerCase();
+      setStatus("lg-acct-status", "Saving\u2026");
+      var start = auth.currentUser ? Promise.resolve(auth.currentUser) : auth.signInAnonymously().then(function (c) { return c.user; });
+      start.then(function (user) {
+        if (hasPinProvider(user)) return user;
+        var cred = firebase.auth.EmailAuthProvider.credential(pinEmail(nm), pinPassword(nm, p1));
+        return user.linkWithCredential(cred).then(function (r) { return r.user; });
+      }).then(function (user) {
+        var ts = firebase.firestore.FieldValue.serverTimestamp();
+        var uref = fsdb.collection("usernames").doc(lower), pref = fsdb.collection("players").doc(user.uid);
+        return fsdb.runTransaction(function (tx) {
+          return tx.get(uref).then(function (snap) {
+            if (snap.exists) throw new Error("taken");
+            tx.set(uref, { uid: user.uid, createdAt: ts, pinSet: true });
+            tx.set(pref, { name: nm, nameLower: lower, createdAt: ts });
+          });
+        }).then(function () { return user.getIdToken(true); });
+      }).then(function () {
+        me = { uid: auth.currentUser.uid, name: nm };
+        try { localStorage.setItem(LS_NAME, nm); } catch (x) {}
+        joinStep = "name"; joinName = "";
+        render();
+      }).catch(function (err) {
+        var code = err && err.code;
+        if ((err && err.message === "taken") || code === "auth/credential-already-in-use" || code === "auth/email-already-in-use" || code === "auth/provider-already-linked") setStatus("lg-acct-status", "That username is taken. Go back and try another one.", "err");
+        else if (code === "permission-denied") setStatus("lg-acct-status", "That username isn't allowed or is taken. Try another one.", "err");
+        else setStatus("lg-acct-status", friendlyAuthError(err, "Couldn't save right now. Please try again."), "err");
+      });
+    }
+  }
+
+  // ---------- my leagues (hub + leagues page)
+  var myLeagues = null; // [{code, meta, slot, drafted}]
+  var myHistory = null;
+  function loadMyLeagues() {
+    if (!me) { myLeagues = null; myHistory = null; return Promise.resolve(); }
+    return Promise.all([
+      rdb.ref("userLeagues/" + me.uid).once("value"),
+      rdb.ref("userLeagueHistory/" + me.uid).once("value").catch(function () { return null; }),
+    ]).then(function (res) {
+      var slots = res[0].val() || {};
+      var hist = (res[1] && res[1].val()) || {};
+      var codes = Object.keys(slots).map(function (s) { return { slot: s, code: slots[s] }; });
+      return Promise.all(codes.map(function (c) {
+        return Promise.all([
+          rdb.ref("leagues/" + c.code + "/meta").once("value"),
+          rdb.ref("leagues/" + c.code + "/members/" + me.uid).once("value"),
+          rdb.ref("leagues/" + c.code + "/draft/meta/status").once("value"),
+        ]).then(function (r) {
+          return { slot: c.slot, code: c.code, meta: r[0].val(), member: r[1].val(), draft: r[2].val() };
+        });
+      })).then(function (rows) {
+        // A slot whose league is gone or that removed you is freed automatically.
+        rows.forEach(function (r) {
+          if (!r.meta || (!r.member && r.meta.status === "lobby")) rdb.ref("userLeagues/" + me.uid + "/" + r.slot).remove().catch(function () {});
+        });
+        myLeagues = rows.filter(function (r) { return r.meta && r.member; });
+        myHistory = Object.keys(hist).map(function (k) { return { code: k, name: hist[k].name, cardKey: hist[k].cardKey, at: hist[k].at }; })
+          .sort(function (a, b) { return (b.at || 0) - (a.at || 0); });
+      });
+    }).catch(function () { myLeagues = []; myHistory = []; });
+  }
+  function statusChip(meta, draftStatus) {
+    if (meta.status === "archived") return '<span class="lg-chip">Final</span>';
+    if (draftStatus === "complete") return '<span class="lg-chip lg-chip-done">Drafted</span>';
+    if (meta.status === "drafting") return '<span class="lg-chip lg-chip-live">Drafting now</span>';
+    return '<span class="lg-chip">Lobby</span>';
+  }
+  function myLeaguesHtml(compact) {
+    if (!me) return "";
+    if (myLeagues == null) return '<p class="lg-muted">Loading your leagues\u2026</p>';
+    var rows = myLeagues.map(function (r) {
+      var card = cardByKey(r.meta.cardKey);
+      return '<li><a href="' + leagueUrl(r.code) + '"><strong>' + esc(r.meta.name) + '</strong> ' + statusChip(r.meta, r.draft) +
+        '<span class="lg-muted">' + esc(card ? card.shortName + " \u00b7 " + card.dateLabel : r.meta.cardKey) + " \u00b7 " + esc(r.member.team) + (r.meta.commish === me.uid ? " \u00b7 Commissioner" : "") + "</span></a></li>";
+    }).join("");
+    var hist = (myHistory || []).slice(0, compact ? 3 : 10).map(function (h) {
+      return '<li><a href="' + leagueUrl(h.code) + '"><strong>' + esc(h.name) + '</strong> <span class="lg-chip">Final</span></a></li>';
+    }).join("");
+    return '<div class="lg-my"><h2>My <em>leagues</em></h2>' +
+      (rows ? '<ul class="lg-list">' + rows + "</ul>" : '<p class="lg-muted">You\'re not in a league yet.' + (compact ? ' <a href="/fantasy/leagues/">Create or join one \u2192</a>' : "") + "</p>") +
+      (hist ? '<h3 class="lg-h3">Past leagues</h3><ul class="lg-list">' + hist + "</ul>" : "") +
+      '<p class="lg-fine">' + myLeagues.length + " of " + MAX_SLOTS + " active league spots used.</p></div>";
+  }
+
+  // ---------- /fantasy/leagues/ : create + join
+  function openCards() {
+    var now = Date.now();
+    return (SEED.cards || []).filter(function (c) { return c.lockAt && c.lockAt > now; });
+  }
+  function leaguesPageHtml() {
+    var cards = openCards();
+    var cardOpts = cards.map(function (c) { return '<option value="' + esc(c.key) + '">' + esc(c.shortName + " \u00b7 " + c.dateLabel + " (" + c.fighters + " fighters)") + "</option>"; }).join("");
+    var openList = cards.filter(function (c) { return c.open; }).map(function (c) {
+      return '<a class="lg-open" href="' + leagueUrl(c.open) + '"><span class="lg-kicker">Public league</span><strong>Garcia Report Open \u00b7 ' + esc(c.shortName) + '</strong><span>No friends needed. Grab one of 8 seats, and the draft starts on its own' + (c.openStart ? " " + esc(fmtTime(c.openStart)) : "") + '.</span><span class="lg-go">Join the Open \u2192</span></a>';
+    }).join("");
+    var teamOpts = "";
+    for (var n = 2; n <= 8; n++) teamOpts += '<option value="' + n + '"' + (n === 4 ? " selected" : "") + ">" + n + " teams</option>";
+    var createForm = !me
+      ? '<p class="lg-muted">Sign in above to create a league.</p>'
+      : !cards.length
+        ? '<p class="lg-muted">No upcoming UFC card is open for drafting right now. Check back when the next card is posted.</p>'
+        : '<div class="lg-form">' +
+          '<label class="lg-field"><span>League name</span><input id="lg-new-name" type="text" maxlength="32" placeholder="e.g. Fresno Fight Club" /></label>' +
+          '<label class="lg-field"><span>UFC card</span><select id="lg-new-card">' + cardOpts + "</select></label>" +
+          '<label class="lg-field"><span>Max teams</span><select id="lg-new-teams">' + teamOpts + "</select></label>" +
+          '<label class="lg-field"><span>Your team name</span><input id="lg-new-team" type="text" maxlength="24" value="' + esc(me.name) + '" /></label>' +
+          '<button type="button" class="lg-btn lg-btn-primary" data-act="create-league">Create league</button>' +
+          '<p class="lg-status" id="lg-create-status" role="status"></p>' +
+          '<p class="lg-fine">You\'ll get a join link to text your friends. You\'re the commissioner: you set the draft order and press Start. Picks per team depend on how many join (up to ' + MAX_PER_TEAM + ").</p></div>";
+    return '<section class="lg-panel">' + accountHtml() + "</section>" +
+      (me ? '<section class="lg-panel">' + myLeaguesHtml(false) + "</section>" : "") +
+      '<div class="lg-grid">' +
+      '<section class="lg-panel"><h2>Create a <em>league</em></h2>' + createForm + "</section>" +
+      '<section class="lg-panel"><h2>Join with a <em>code</em></h2><p class="lg-muted">Got a link from a friend? Just open it. Or type the 6-letter code here.</p>' +
+      '<div class="lg-row"><input id="lg-join-code" type="text" maxlength="10" autocapitalize="characters" autocomplete="off" spellcheck="false" placeholder="ABC234" /><button type="button" class="lg-btn" data-act="goto-code">Go</button></div><p class="lg-status" id="lg-code-status" role="status"></p>' +
+      (openList ? '<h3 class="lg-h3">Or play in public</h3>' + openList : "") +
+      "</section></div>" + rulesHtml();
+  }
+  function rulesHtml() {
+    return '<section class="lg-panel lg-rules"><h2>How it <em>works</em></h2><ol class="lg-steps">' +
+      "<li><strong>Sign in</strong> with your Pick'em username and PIN, or make one in 10 seconds.</li>" +
+      "<li><strong>Create a league</strong> for the next UFC card and text the join link to your friends.</li>" +
+      "<li><strong>Friends join</strong> from the link and name their team. The commissioner sets the draft order and presses Start.</li>" +
+      "<li><strong>Live snake draft:</strong> 90 seconds a pick, auto-pick if the clock runs out. You can draft both fighters from one bout.</li>" +
+      "<li><strong>Scoring is automatic</strong> after the card. Standings show up on your league page.</li></ol>" +
+      '<p class="lg-muted"><strong>Scoring:</strong> UD win 10 \u00b7 MD 8 \u00b7 SD 6 \u00b7 KO/TKO or submission 25 \u00b7 draw 5 \u00b7 knockdown 5 \u00b7 takedown 3 \u00b7 takedown stopped 3 \u00b7 significant strike 0.25 \u00b7 FOTN / POTN +5 each.</p>' +
+      '<p class="lg-muted"><strong>\uD83D\uDC36 Underdog win boost:</strong> ' + esc(DOG_SUMMARY) + "</p></section>";
+  }
+  function genCode() {
+    var s = "";
+    var buf = new Uint32Array(6);
+    (window.crypto || window.msCrypto).getRandomValues(buf);
+    for (var i = 0; i < 6; i++) s += CODE_CHARS[buf[i] % CODE_CHARS.length];
+    return s;
+  }
+  function freeSlot() {
+    return rdb.ref("userLeagues/" + me.uid).once("value").then(function (s) {
+      var used = s.val() || {};
+      for (var i = 1; i <= MAX_SLOTS; i++) if (!used["s" + i]) return "s" + i;
+      return null;
+    });
+  }
+  function createLeague() {
+    var name = ($("lg-new-name").value || "").trim();
+    var team = ($("lg-new-team").value || "").trim();
+    var cardKey = $("lg-new-card").value;
+    var teams = Number($("lg-new-teams").value) || 4;
+    var err = teamNameError(name, 3, 32);
+    if (err) return setStatus("lg-create-status", "League name: " + err, "err");
+    err = teamNameError(team, 2, 24);
+    if (err) return setStatus("lg-create-status", "Team name: " + err, "err");
+    var card = cardByKey(cardKey);
+    if (!card) return setStatus("lg-create-status", "Pick a card.", "err");
+    setStatus("lg-create-status", "Creating\u2026");
+    var code, slot;
+    freeSlot().then(function (s) {
+      if (!s) throw new Error("cap");
+      slot = s;
+      return rdb.ref("fantasyCards/" + cardKey).once("value");
+    }).then(function (cs) {
+      var fc = cs.val();
+      if (!fc || fc.status !== "open") throw new Error("card");
+      var tries = 0;
+      function attempt() {
+        code = genCode();
+        return rdb.ref("leagues/" + code + "/meta").once("value").then(function (m) {
+          if (m.exists() && ++tries < 5) return attempt();
+          var p = {};
+          var sv = firebase.database.ServerValue.TIMESTAMP;
+          p["leagues/" + code + "/meta"] = { name: name, cardKey: cardKey, lockAt: fc.lockAt, teamCount: teams, maxSeat: "t" + teams, commish: me.uid, commishName: me.name, createdAt: sv, status: "lobby", slot: slot };
+          p["leagues/" + code + "/seats/t1"] = me.uid;
+          p["leagues/" + code + "/members/" + me.uid] = { name: me.name, team: team, seat: "t1", joinedAt: sv, slot: slot };
+          p["userLeagues/" + me.uid + "/" + slot] = code;
+          p["leagueIndex/" + cardKey + "/" + code] = true;
+          return rdb.ref().update(p);
+        });
+      }
+      return attempt();
+    }).then(function () {
+      location.href = leagueUrl(code) + "&new=1";
+    }).catch(function (e) {
+      if (e && e.message === "cap") setStatus("lg-create-status", "You're already in " + MAX_SLOTS + " active leagues. Leave one (or wait for a card to finish) to start another.", "err");
+      else if (e && e.message === "card") setStatus("lg-create-status", "That card isn't open for new leagues anymore.", "err");
+      else setStatus("lg-create-status", "Couldn't create the league. Check the names and try again.", "err");
+    });
+  }
+
+  // ---------- /fantasy/league/?code= : one league
+  var L = { code: null, meta: undefined, members: {}, seats: {}, order: null, kicked: {}, final: null, draft: null, points: null, card: null, mounted: false, busy: false, err: "" };
+  function myMember() { return me && L.members && L.members[me.uid] ? L.members[me.uid] : null; }
+  function isCommish() { return !!(me && L.meta && L.meta.commish === me.uid); }
+  function seatList() {
+    // Seats in the commissioner's order, then anyone not yet placed (by join time).
+    var bySeat = {};
+    Object.keys(L.members || {}).forEach(function (uid) { var m = L.members[uid]; if (m && m.seat) bySeat[m.seat] = Object.assign({ uid: uid }, m); });
+    var out = [];
+    (L.order || []).forEach(function (s) { if (bySeat[s]) { out.push(bySeat[s]); delete bySeat[s]; } });
+    Object.keys(bySeat).map(function (k) { return bySeat[k]; }).sort(function (a, b) { return (a.joinedAt || 0) - (b.joinedAt || 0); }).forEach(function (m) { out.push(m); });
+    return out;
+  }
+  function poolFighters() {
+    var out = [];
+    ((L.card && L.card.bouts) || []).forEach(function (b) {
+      ["fighterA", "fighterB"].forEach(function (side) { if (b[side] && b[side].id) out.push(b[side]); });
+    });
+    return out;
+  }
+  function slotsFor(n) { return Math.max(1, Math.min(MAX_PER_TEAM, Math.floor(poolFighters().length / Math.max(1, n)))); }
+  function canAutoStart() { return !!(L.meta && L.meta.autoStartAt && Date.now() >= L.meta.autoStartAt); }
+
+  function inviteText() {
+    var card = L.card || cardByKey(L.meta.cardKey) || {};
+    return "Join my Garcia Report Fantasy league \"" + L.meta.name + "\" for " + (card.shortName || "the next UFC card") + "! Code " + L.code + ": " + absLeagueUrl(L.code);
+  }
+  function leagueHtml() {
+    if (L.meta === undefined) return '<p class="lg-muted">Loading league\u2026</p>';
+    if (!L.meta) return '<section class="lg-panel"><h2>League not found</h2><p class="lg-muted">Check the code <code>' + esc(L.code || "") + '</code> and try again.</p><p><a class="lg-btn" href="/fantasy/leagues/">Create or join a league</a></p></section>';
+    var card = L.card || cardByKey(L.meta.cardKey) || {};
+    var members = seatList();
+    var mine = myMember();
+    var status = L.meta.status;
+    var draftStatus = L.draft && L.draft.meta && L.draft.meta.status;
+    var h = '<div class="lg-hero"><span class="badge">' + (L.meta.open ? "Public league" : "Fantasy league") + "</span><h1>" + esc(L.meta.name) + "</h1>" +
+      '<p class="lead">' + esc((card.name || L.meta.cardKey) + (card.dateLabel ? " \u00b7 " + card.dateLabel : "")) + "</p>" +
+      '<p class="lg-meta" id="lg-meta-line">' + metaLineInner(members, draftStatus) + "</p></div>";
+
+    if (L.final) h += finalHtml();
+    if (status === "lobby") {
+      h += '<section class="lg-panel lg-invite"><h2>Invite your <em>friends</em></h2>' +
+        (/[?&]new=1/.test(location.search) ? '<p class="lg-ok">League created. Send this link to your friends so they can join.</p>' : "") +
+        '<div class="lg-share"><input id="lg-share-url" type="text" readonly value="' + esc(absLeagueUrl(L.code)) + '" aria-label="League link" />' +
+        '<button type="button" class="lg-btn lg-btn-primary" data-act="copy">Copy link</button>' +
+        (navigator.share ? '<button type="button" class="lg-btn" data-act="share">Share</button>' : "") + "</div>" +
+        '<p class="lg-fine">Or tell them to open thegarciareport.com/fantasy/leagues and enter code <strong>' + esc(L.code) + "</strong>.</p>" +
+        '<p class="lg-status" id="lg-share-status" role="status"></p></section>';
+    }
+    h += '<section class="lg-panel" id="lg-acct-wrap">' + accountHtml() + "</section>";
+
+    if (status === "lobby") h += lobbyHtml(members, mine);
+    if (status !== "lobby") {
+      h += '<section class="lg-panel lg-draft-wrap"><div id="fd-app" aria-live="polite"><p class="fd-loading">Loading draft\u2026</p></div></section>';
+      h += '<section class="lg-panel" id="lg-standings">' + standingsHtml() + "</section>";
+    }
+    h += rulesHtml();
+    return h;
+  }
+  function metaLineInner(members, draftStatus) {
+    return statusChip(L.meta, draftStatus) + " <span>Commissioner: <strong>" + esc(L.meta.commishName) + "</strong></span> <span>" + members.length + " / " + L.meta.teamCount + " teams</span> <span>Code <code>" + esc(L.code) + "</code></span>";
+  }
+  function lobbyHtml(members, mine) {
+    var commish = isCommish();
+    var lockPassed = L.meta.lockAt && Date.now() >= L.meta.lockAt;
+    var rows = members.map(function (m, i) {
+      var tools = "";
+      if (commish) {
+        tools = '<span class="lg-tools">' +
+          '<button type="button" class="lg-icon" data-act="up" data-seat="' + esc(m.seat) + '" aria-label="Move up"' + (i === 0 ? " disabled" : "") + ">\u2191</button>" +
+          '<button type="button" class="lg-icon" data-act="down" data-seat="' + esc(m.seat) + '" aria-label="Move down"' + (i === members.length - 1 ? " disabled" : "") + ">\u2193</button>" +
+          (m.uid !== me.uid ? '<button type="button" class="lg-icon lg-kick" data-act="kick" data-uid="' + esc(m.uid) + '" data-seat="' + esc(m.seat) + '" aria-label="Remove ' + esc(m.team) + '">\u2715</button>' : "") +
+          "</span>";
+      }
+      return '<li><span class="lg-pos">' + (i + 1) + '</span><span class="lg-team"><strong>' + esc(m.team) + "</strong><span>" + esc(m.name) + (me && m.uid === me.uid ? " \u00b7 you" : "") + (m.uid === L.meta.commish ? " \u00b7 commissioner" : "") + "</span></span>" + tools + "</li>";
+    }).join("");
+    var empty = L.meta.teamCount - members.length;
+    for (var e = 0; e < empty; e++) rows += '<li class="lg-empty"><span class="lg-pos">' + (members.length + e + 1) + '</span><span class="lg-team"><strong>Open seat</strong><span>Waiting for a friend\u2026</span></span></li>';
+    var n = members.length;
+    var h = '<section class="lg-panel"><h2>Draft <em>order</em></h2>' +
+      '<p class="lg-muted">Snake draft: this order in odd rounds, reversed in even rounds. ' +
+      (n >= 2 ? "With " + n + " teams, each coach drafts <strong>" + slotsFor(n) + " fighters</strong>." : "Needs at least 2 teams to start.") +
+      (L.meta.lockAt ? " Draft must start before " + esc(fmtTime(L.meta.lockAt)) + " (first fight)." : "") + "</p>" +
+      '<ol class="lg-order">' + rows + "</ol>";
+    if (L.err) h += '<p class="lg-status lg-status-err" role="alert">' + esc(L.err) + "</p>";
+    if (commish) {
+      h += '<div class="lg-actions">' +
+        '<button type="button" class="lg-btn" data-act="shuffle"' + (n < 2 || L.busy ? " disabled" : "") + ">Randomize order</button>" +
+        '<button type="button" class="lg-btn lg-btn-primary" data-act="start"' + (n < 2 || L.busy || lockPassed ? " disabled" : "") + ">Start draft" + (n < 2 ? " (need 2+ teams)" : " with " + n + " teams") + "</button></div>" +
+        '<p class="lg-fine">Start puts everyone into the live draft. Make sure your friends have the page open. Anyone who isn\'t there gets auto-picks when their 90-second clock runs out.</p>';
+    } else if (L.meta.open && mine) {
+      h += canAutoStart()
+        ? '<div class="lg-actions"><button type="button" class="lg-btn lg-btn-primary" data-act="start"' + (n < 2 || L.busy ? " disabled" : "") + ">Start the Open draft</button></div>"
+        : '<p class="lg-muted">The Open draft starts ' + esc(fmtTime(L.meta.autoStartAt)) + ". Keep this page open then; anyone in the league can kick it off once it's time.</p>";
+    } else if (mine) {
+      h += '<p class="lg-muted">Waiting for <strong>' + esc(L.meta.commishName) + "</strong> to start the draft. Keep this page open, and it'll switch to the draft room on its own.</p>";
+    }
+    if (mine && !commish) h += '<p><button type="button" class="lg-link" data-act="leave">Leave this league</button></p>';
+    h += "</section>";
+    if (!mine && authReady) h += joinHtml(members);
+    return h;
+  }
+  function joinHtml(members) {
+    var full = members.length >= L.meta.teamCount;
+    var body;
+    if (L.meta.lockAt && Date.now() >= L.meta.lockAt) body = '<p class="lg-muted">This card has started, so joining is closed.</p>';
+    else if (full) body = '<p class="lg-muted">This league is full.' + (L.meta.open ? "" : " Ask the commissioner to make room, or") + ' <a href="/fantasy/leagues/">start your own league</a>.</p>';
+    else if (!me) body = '<p class="lg-muted">Sign in above to join. Then you can name your team.</p>';
+    else if (L.kicked && L.kicked[me.uid]) body = '<p class="lg-muted">The commissioner removed you from this league.</p>';
+    else body = '<div class="lg-row"><label class="lg-field lg-grow"><span>Your team name</span><input id="lg-team" type="text" maxlength="24" value="' + esc(me.name) + '" /></label><button type="button" class="lg-btn lg-btn-primary" data-act="join">Join league</button></div><p class="lg-status" id="lg-join-status" role="status"></p>';
+    return '<section class="lg-panel"><h2>Join <em>' + esc(L.meta.name) + "</em></h2>" + body + "</section>";
+  }
+  function standingsHtml() {
+    if (!L.draft || !L.draft.meta) return "<h2>Standings</h2><p class=\"lg-muted\">Waiting for the draft\u2026</p>";
+    var st = computeStandings(L.draft, L.points, L.members);
+    var scored = L.points && Object.keys(L.points).length;
+    var pool = (L.draft.pool) || {};
+    var lines = L.draft.lines || {};
+    var rows = st.map(function (t, i) {
+      var fighters = t.fighters.map(function (f) {
+        var nm = (pool[f.id] && pool[f.id].name) || f.id;
+        var ln = lines[f.id];
+        return "<li><span>" + esc(nm) + (ln ? ' <span class="fd-ml ' + (/^-/.test(ln) ? "fav" : "dog") + '">' + esc(String(ln).replace(/^-/, "\u2212")) + "</span>" : "") + "</span><span>" +
+          (f.scored ? esc(String(f.pts)) + (f.mult > 1 ? ' <span class="lg-dog">\uD83D\uDC36 ' + f.mult + "x</span>" : "") : "\u2014") + "</span></li>";
+      }).join("");
+      return '<li class="lg-st-row' + (me && myMember() && myMember().seat === t.seat ? " mine" : "") + '"><details><summary><span class="lg-pos">' + (i + 1) + '</span><span class="lg-team"><strong>' + esc(t.team) + "</strong><span>" + esc(t.owner) + '</span></span><span class="lg-pts">' + (scored ? esc(String(t.pts)) : "0") + '</span></summary><ul class="lg-fighters">' + fighters + "</ul></details></li>";
+    }).join("");
+    return '<h2>League <em>standings</em></h2>' +
+      (scored ? '<p class="lg-muted">Points are in. Tap a team to see each fighter.</p>' : '<p class="lg-muted">Points post automatically after the card is scored. Tap a team to see its roster.</p>') +
+      '<ol class="lg-standings">' + rows + "</ol>";
+  }
+  function finalHtml() {
+    var f = L.final;
+    if (!f.champion) return '<section class="lg-panel lg-final"><h2>Final</h2><p class="lg-muted">' + esc(f.note || "This league didn't draft before the card.") + "</p></section>";
+    return '<section class="lg-panel lg-final"><span class="lg-kicker">League champion</span><h2>\uD83D\uDC51 ' + esc(f.champion.team) + '</h2><p class="lg-muted">' + esc(f.champion.owner) + " \u00b7 " + esc(String(f.champion.pts)) + " pts</p></section>";
+  }
+
+  function leagueAct(act, b) {
+    var code = L.code;
+    if (act === "copy") {
+      var inp = $("lg-share-url");
+      var txt = inviteText();
+      (navigator.clipboard ? navigator.clipboard.writeText(txt) : Promise.reject()).then(function () {
+        setStatus("lg-share-status", "Invite copied. Paste it in a text to your friends.", "ok");
+      }).catch(function () { inp.select(); document.execCommand && document.execCommand("copy"); setStatus("lg-share-status", "Link copied.", "ok"); });
+      return;
+    }
+    if (act === "share") { navigator.share({ title: L.meta.name, text: inviteText(), url: absLeagueUrl(code) }).catch(function () {}); return; }
+    if (act === "join") {
+      var team = ($("lg-team").value || "").trim();
+      var err = teamNameError(team, 2, 24);
+      if (err) return setStatus("lg-join-status", err, "err");
+      setStatus("lg-join-status", "Joining\u2026");
+      var used = {}; Object.keys(L.seats || {}).forEach(function (s) { used[s] = 1; });
+      var seat = null;
+      for (var i = 1; i <= L.meta.teamCount; i++) if (!used["t" + i]) { seat = "t" + i; break; }
+      if (!seat) return setStatus("lg-join-status", "This league just filled up.", "err");
+      freeSlot().then(function (slot) {
+        if (!slot && !L.meta.open) throw new Error("cap");
+        var p = {}, sv = firebase.database.ServerValue.TIMESTAMP;
+        var m = { name: me.name, team: team, seat: seat, joinedAt: sv };
+        if (slot) { m.slot = slot; p["userLeagues/" + me.uid + "/" + slot] = code; }
+        p["leagues/" + code + "/seats/" + seat] = me.uid;
+        p["leagues/" + code + "/members/" + me.uid] = m;
+        return rdb.ref().update(p);
+      }).then(function () { setStatus("lg-join-status", "You're in!", "ok"); })
+        .catch(function (e) {
+          if (e && e.message === "cap") setStatus("lg-join-status", "You're already in " + MAX_SLOTS + " active leagues. Leave one first.", "err");
+          else setStatus("lg-join-status", "Couldn't join. That seat may have just been taken, or the name isn't allowed. Try again.", "err");
+        });
+      return;
+    }
+    if (act === "leave") {
+      if (!confirm("Leave " + L.meta.name + "?")) return;
+      var mm = myMember(); var p2 = {};
+      p2["leagues/" + code + "/members/" + me.uid] = null;
+      p2["leagues/" + code + "/seats/" + mm.seat] = null;
+      if (mm.slot) p2["userLeagues/" + me.uid + "/" + mm.slot] = null;
+      rdb.ref().update(p2).catch(function () { L.err = "Couldn't leave right now."; render(); });
+      return;
+    }
+    if (act === "kick") {
+      var uid = b.getAttribute("data-uid"), seatK = b.getAttribute("data-seat");
+      var who = L.members[uid];
+      if (!confirm("Remove " + (who ? who.team : "this team") + " from the league?")) return;
+      var p3 = {};
+      p3["leagues/" + code + "/members/" + uid] = null;
+      p3["leagues/" + code + "/seats/" + seatK] = null;
+      p3["leagues/" + code + "/kicked/" + uid] = true;
+      p3["leagues/" + code + "/order"] = seatList().map(function (m) { return m.seat; }).filter(function (s) { return s !== seatK; });
+      rdb.ref().update(p3).catch(function () { L.err = "Couldn't remove that team."; render(); });
+      return;
+    }
+    if (act === "up" || act === "down" || act === "shuffle") {
+      var order = seatList().map(function (m) { return m.seat; });
+      if (act === "shuffle") {
+        for (var k = order.length - 1; k > 0; k--) { var j = Math.floor(Math.random() * (k + 1)); var t = order[k]; order[k] = order[j]; order[j] = t; }
+      } else {
+        var s = b.getAttribute("data-seat"), idx = order.indexOf(s), to = act === "up" ? idx - 1 : idx + 1;
+        if (idx < 0 || to < 0 || to >= order.length) return;
+        order[idx] = order[to]; order[to] = s;
+      }
+      rdb.ref("leagues/" + code + "/order").set(order).catch(function () { L.err = "Couldn't save the order."; render(); });
+      return;
+    }
+    if (act === "start") startLeagueDraft();
+  }
+  function buildDraft(order) {
+    var n = order.length, slots = slotsFor(n), now = Date.now();
+    var turns = [];
+    for (var i = 0; i < n * slots; i++) {
+      var r = Math.floor(i / n), pos = i % n;
+      turns.push(order[r % 2 === 0 ? pos : n - 1 - pos]);
+    }
+    var pool = {}, lines = {};
+    (L.card.bouts || []).forEach(function (b) {
+      ["fighterA", "fighterB"].forEach(function (side) {
+        var f = b[side];
+        if (!f || !f.id) return;
+        var opp = b[side === "fighterA" ? "fighterB" : "fighterA"];
+        pool[f.id] = { id: f.id, name: f.name, rank: f.rank == null ? null : f.rank, boutId: b.id, opponentId: opp ? opp.id : null, weight: b.weightClass || "", card: b.card || "prelims", available: true };
+        if (f.odds && f.odds.moneyline) lines[f.id] = String(f.odds.moneyline);
+      });
+    });
+    var teams = {};
+    var bySeat = {};
+    Object.keys(L.members).forEach(function (uid) { bySeat[L.members[uid].seat] = L.members[uid]; });
+    order.forEach(function (s) { teams[s] = { id: s, name: bySeat[s].team, owner: bySeat[s].name, claimed: true }; });
+    return {
+      meta: { leagueName: L.meta.name, updatedAt: now, status: "drafting", draftLockAt: "", snakeOrder: order, turns: turns, round: 1, pickIndex: 0, slots: slots, pickSeconds: PICK_SECONDS, pickStartedAt: now, pickDeadlineMs: now + PICK_SECONDS * 1000, version: 1 },
+      teams: teams, pool: pool, lines: lines,
+    };
+  }
+  function startLeagueDraft() {
+    var order = seatList().map(function (m) { return m.seat; });
+    if (order.length < 2) { L.err = "You need at least 2 teams."; render(); return; }
+    if (!L.card) { L.err = "Card data is still loading. Try again in a second."; render(); return; }
+    if (L.meta.open && !isCommish()) {
+      // Open league: random order, decided by whoever starts it.
+      for (var k = order.length - 1; k > 0; k--) { var j = Math.floor(Math.random() * (k + 1)); var t = order[k]; order[k] = order[j]; order[j] = t; }
+    }
+    L.busy = true; L.err = ""; render();
+    var p = {};
+    p["leagues/" + L.code + "/draft"] = buildDraft(order);
+    p["leagues/" + L.code + "/meta/status"] = "drafting";
+    rdb.ref().update(p).then(function () { L.busy = false; }).catch(function () {
+      L.busy = false; L.err = "Couldn't start the draft. Someone may have just joined or left. Try again."; render();
+    });
+  }
+  function mountDraft() {
+    if (L.mounted || !L.card || !L.draft || !L.draft.meta || !$("fd-app")) return;
+    L.mounted = true;
+    var d = L.draft, lines = d.lines || {};
+    var mine = myMember();
+    var bySeat = {};
+    Object.keys(L.members).forEach(function (uid) { bySeat[L.members[uid].seat] = L.members[uid]; });
+    var bouts = (L.card.bouts || []).map(function (b) {
+      var nb = JSON.parse(JSON.stringify(b));
+      ["fighterA", "fighterB"].forEach(function (side) {
+        var f = nb[side]; if (!f) return;
+        var ln = lines[f.id];
+        if (ln) f.odds = { moneyline: ln, role: /^-/.test(ln) ? "favorite" : "underdog", book: "BetOnline" };
+        else delete f.odds;
+      });
+      return nb;
+    });
+    var seed = {
+      leagueName: L.meta.name,
+      title: L.meta.name,
+      draftTitle: L.meta.name + " \u00b7 Live draft",
+      subtitle: (L.card.name || "") + (L.card.dateLabel ? " \u00b7 " + L.card.dateLabel : ""),
+      event: { aka: L.card.shortName },
+      format: { fightersPerTeam: d.meta.slots, pickSeconds: d.meta.pickSeconds || PICK_SECONDS, rounds: d.meta.slots, draftType: "snake" },
+      draftOrder: d.meta.snakeOrder,
+      draftOrderBasis: null,
+      eventKey: "lg-" + L.code,
+      roomCode: L.code,
+      draftPath: "leagues/" + L.code + "/draft",
+      crowned: [],
+      teams: d.meta.snakeOrder.map(function (s) { var m = bySeat[s] || {}; var t = (d.teams || {})[s] || {}; return { id: s, name: m.team || t.name || s, coach: m.name || t.owner || "" }; }),
+      bouts: bouts,
+      scoring: { underdogBoost: { summary: DOG_SUMMARY, formula: { type: "banded", minLine: DOG.minLine, firstBandMax: DOG.firstBandMax, firstBandMult: DOG.firstBandMult, stepStart: DOG.stepStart, stepSize: DOG.stepSize, stepStartMult: DOG.stepStartMult, stepIncrement: DOG.stepIncrement } } },
+      league: { code: L.code, myTeamId: mine ? mine.seat : null, myName: mine ? mine.name : (me ? me.name : "Spectator") },
+    };
+    var s = document.createElement("script");
+    s.type = "application/json"; s.id = "fd-seed";
+    s.textContent = JSON.stringify(seed);
+    document.body.appendChild(s);
+    loadScript(SEED.draftJs);
+  }
+
+  // ---------- render + boot
+  var joinStepRendered = null;
+  function render() {
+    if (MODE === "hub") {
+      app.innerHTML = me ? myLeaguesHtml(true) : "";
+      app.hidden = !me;
+      return;
+    }
+    if (MODE === "league" && L.mounted) {
+      // The draft room owns #fd-app; only refresh the panels around it.
+      var st = $("lg-standings"); if (st) st.innerHTML = standingsHtml();
+      var aw = $("lg-acct-wrap"); if (aw && !aw.contains(document.activeElement)) aw.innerHTML = accountHtml();
+      else if (aw && joinStepRendered !== joinStep) aw.innerHTML = accountHtml();
+      joinStepRendered = joinStep;
+      var ml = $("lg-meta-line"); if (ml && L.meta) ml.innerHTML = metaLineInner(seatList(), L.draft && L.draft.meta && L.draft.meta.status);
+      return;
+    }
+    var y = window.scrollY;
+    app.innerHTML = MODE === "leagues" ? leaguesPageHtml() : leagueHtml();
+    window.scrollTo(0, y);
+    if (MODE === "league") mountDraft();
+  }
+  function onClick(e) {
+    var b = e.target.closest("[data-act]");
+    if (!b || b.disabled) return;
+    var act = b.getAttribute("data-act");
+    if (["signout", "back", "uname", "signin", "create"].indexOf(act) !== -1) return onAccountClick(e);
+    if (act === "create-league") return createLeague();
+    if (act === "goto-code") {
+      var c = ($("lg-join-code").value || "").trim().toUpperCase().replace(/[^A-Z0-9]/g, "");
+      if (!CODE_RE.test(c)) return setStatus("lg-code-status", "Codes are 6 letters/numbers.", "err");
+      location.href = leagueUrl(c);
+      return;
+    }
+    if (MODE === "league") leagueAct(act, b);
+  }
+  function onKey(e) {
+    if (e.key !== "Enter") return;
+    var id = e.target && e.target.id;
+    var map = { "lg-uname": "uname", "lg-pin": joinStep === "signin" ? "signin" : null, "lg-pin2": "create", "lg-join-code": "goto-code", "lg-team": "join" };
+    var act = map[id];
+    if (!act) return;
+    var b = app.querySelector('[data-act="' + act + '"]');
+    if (b) { e.preventDefault(); b.click(); }
+  }
+
+  function bootLeague() {
+    var m = location.search.match(/[?&]code=([A-Za-z0-9]+)/) || location.hash.match(/^#([A-Za-z0-9]{6,10})$/);
+    L.code = m ? m[1].toUpperCase() : null;
+    if (!L.code || !CODE_RE.test(L.code)) { L.meta = null; render(); return; }
+    var base = rdb.ref("leagues/" + L.code);
+    base.child("meta").on("value", function (s) {
+      var prev = L.meta;
+      L.meta = s.val();
+      if (L.meta && !L.card) {
+        var c = cardByKey(L.meta.cardKey);
+        fetch((c && c.url) || "/fantasy/cards/" + encodeURIComponent(L.meta.cardKey) + ".json", { cache: "no-cache" })
+          .then(function (r) { return r.json(); }).then(function (card) { L.card = card; render(); }).catch(function () {});
+        rdb.ref("fighterPoints/" + L.meta.cardKey).on("value", function (ps) { L.points = ps.val(); render(); });
+      }
+      if (L.meta && prev && prev.status === "lobby" && L.meta.status !== "lobby") L.mounted = false;
+      if (L.mounted && L.meta && L.meta.status === "archived" && prev && prev.status !== "archived") location.reload();
+      render();
+    }, function () { L.meta = null; render(); });
+    base.child("members").on("value", function (s) { L.members = s.val() || {}; if (!L.mounted) render(); else render(); });
+    base.child("seats").on("value", function (s) { L.seats = s.val() || {}; if (!L.mounted) render(); });
+    base.child("order").on("value", function (s) { L.order = s.val(); if (!L.mounted) render(); });
+    base.child("kicked").on("value", function (s) { L.kicked = s.val() || {}; if (!L.mounted) render(); });
+    base.child("final").on("value", function (s) { var had = !!L.final; L.final = s.val(); if (!L.mounted || (!had && L.final)) { if (L.mounted && !had && L.final) location.reload(); else render(); } });
+    base.child("draft").on("value", function (s) { L.draft = s.val(); render(); });
+    // Open league: re-check the auto-start time every 20s while in the lobby.
+    setInterval(function () { if (L.meta && L.meta.status === "lobby" && L.meta.autoStartAt && !L.mounted) render(); }, 20000);
+  }
+
+  function boot() {
+    if (MODE === "hub") {
+      var cached = null;
+      try { cached = localStorage.getItem(LS_NAME); } catch (e) {}
+      app.hidden = true;
+      if (!cached) return; // only pull in the SDK for people who already have an account
+    }
+    app.addEventListener("click", onClick);
+    app.addEventListener("keydown", onKey);
+    ensureSdk().then(function () {
+      initFirebase();
+      var first = true;
+      watchAuth(function () {
+        var memberBefore = MODE === "league" && L.mounted;
+        loadMyLeagues().then(function () {
+          if (memberBefore && !first) { location.reload(); return; }
+          render();
+        });
+        first = false;
+      });
+      if (MODE === "league") bootLeague();
+      render();
+    }).catch(function () {
+      app.innerHTML = '<p class="lg-muted">Fantasy leagues couldn\'t load. Check your connection and refresh.</p>';
+    });
+  }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", boot);
+  else boot();
+})();

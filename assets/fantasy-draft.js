@@ -35,6 +35,10 @@
     return;
   }
 
+  // Self-serve league mode (fantasy-leagues.js mounts this script with SEED.league):
+  // the draft lives at leagues/<CODE>/draft, seats are pre-claimed by league
+  // membership, and the signed-in member is put straight into their own seat.
+  var LEAGUE = SEED.league || null;
   var ROOM_CODE = (SEED.roomCode || window.__TGR_DRAFT_ROOM_CODE__ || ROOM_DEFAULT).toUpperCase();
   DRAFT_PATH = SEED.draftPath || window.__TGR_DRAFT_PATH__ || DRAFT_PATH;
   var EVENT_KEY = SEED.eventKey || DRAFT_PATH.split("/").pop() || "event";
@@ -451,7 +455,7 @@
       d.teams[id] = ensureTeamShape(id, d.teams[id]);
     });
     // Keep TGR display name stable until claimed.
-    if (!d.teams.tgr.claimed) {
+    if (d.teams.tgr && !d.teams.tgr.claimed) {
       d.teams.tgr.name = "The Garcia Report";
       if (!d.teams.tgr.owner) d.teams.tgr.owner = "George Garcia";
     }
@@ -593,6 +597,10 @@
       "value",
       function (snap) {
         var val = snap.val();
+        if (!val && LEAGUE) {
+          // League drafts are created by the commissioner's Start; never seed one here.
+          return;
+        }
         if (!val) {
           var init = createInitialDraft();
           self.ref
@@ -1181,6 +1189,16 @@
   /* ---------- render ---------- */
   function statusBanner() {
     var live = adapterKind === "firebase";
+    if (live && LEAGUE) {
+      return (
+        '<div class="fd-status live" role="status">' +
+        '<span class="fd-dot"></span> Live draft connected · League <code>' +
+        esc(ROOM_CODE) +
+        "</code>" +
+        (state.spectator ? " · Spectating" : "") +
+        "</div>"
+      );
+    }
     if (live) {
       return (
         '<div class="fd-status live" role="status">' +
@@ -1191,7 +1209,7 @@
     }
     return (
       '<div class="fd-status setup" role="status">' +
-      "<strong>Connecting live draft…</strong> George is finishing Firebase setup. " +
+      "<strong>Connecting live draft…</strong> Live sync setup is still in progress. " +
       "Full draft logic is ready — fill <code>fantasy-firebase-config.js</code> to go live. " +
       "Meanwhile this page runs a <em>local preview</em> (this device only). Room code <code>" +
       esc(ROOM_CODE) +
@@ -1728,12 +1746,14 @@
       "<h2>Draft <em>complete</em></h2>" +
       '<p class="fd-muted">All ' +
       totalPicks(d) +
-      " picks are in. Score Saturday night only — then check standings.</p>" +
+      (LEAGUE ? " picks are in. Points post automatically after the card is scored." : " picks are in. Score Saturday night only — then check standings.") + "</p>" +
       renderRosters(d, state.session.teamId) +
       "<h3>Pick history</h3>" +
       renderLog(d) +
       '<div class="fd-join-actions">' +
-      '<a class="fd-btn primary" href="/fantasy/vegas-122/">Back to fantasy standings</a>' +
+      (LEAGUE
+        ? '<a class="fd-btn primary" href="#lg-standings">See league standings</a>'
+        : '<a class="fd-btn primary" href="/fantasy/vegas-122/">Back to fantasy standings</a>') +
       "</div></section>"
     );
   }
@@ -1824,6 +1844,15 @@
   // Resume session into lobby/draft if we already claimed
   if (state.session.teamId || state.session.spectator) {
     state.spectator = !!state.session.spectator && !state.session.teamId;
+  }
+  if (LEAGUE) {
+    // Your seat comes from your league membership (signed-in account), not a claim.
+    state.session.teamId = LEAGUE.myTeamId || null;
+    state.session.displayName = LEAGUE.myName || "Spectator";
+    state.session.spectator = !LEAGUE.myTeamId;
+    state.session.roomCode = ROOM_CODE;
+    state.spectator = !LEAGUE.myTeamId;
+    saveSession();
   }
 
   adapter.onValue(onDraftUpdate);
