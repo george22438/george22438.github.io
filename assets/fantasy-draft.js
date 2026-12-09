@@ -158,7 +158,20 @@
       : null;
   }
 
+  // AI teams (league mode): SEED.teams[].ai. Every display of the team name carries an AI badge.
+  var AI_IDS = {};
+  var AI_STRATEGY = {};
+  (SEED.teams || []).forEach(function (t) {
+    if (t && t.ai) { AI_IDS[t.id] = true; AI_STRATEGY[t.id] = t.strategy || "balanced"; }
+  });
+  var AI_BADGE = ' <span class="fd-ai" title="AI-controlled team">AI</span>';
+
   function displayTeamName(teamId, name, opts) {
+    var out = displayTeamNameBase(teamId, name, opts);
+    return AI_IDS[teamId] ? out + AI_BADGE : out;
+  }
+
+  function displayTeamNameBase(teamId, name, opts) {
     var n = stripCrowns(name);
     if (!isCrowned(teamId) || !n) return esc(name);
     if (opts && opts.top) {
@@ -277,7 +290,7 @@
   (SEED.bouts || []).forEach(function (bout) {
     ["fighterA", "fighterB"].forEach(function (side) {
       var f = bout[side];
-      if (f && f.id) FMETA[f.id] = { record: f.record || "", age: f.age != null ? f.age : null };
+      if (f && f.id) FMETA[f.id] = { record: f.record || "", age: f.age != null ? f.age : null, fin: f.fin == null ? null : Number(f.fin), sig: f.sig == null ? null : Number(f.sig) };
     });
   });
 
@@ -750,6 +763,126 @@
     return legal[idx].id;
   }
 
+  /* ---------- AI teams (league mode) ----------
+   * Bots are just seats whose picks any league member's client may make (the RTDB rules allow
+   * that for seats listed in leagues/<code>/bots, and nothing else). A bot "thinks" for 2-4 s,
+   * then makes a normal pick through the same transaction + applyPick() as a human, so every
+   * rule (turn order, no duplicates, roster size) applies. Several open tabs just race; the
+   * first transaction wins and the rest see "Pick already taken". Bots add no connections. */
+  var BOT_MIN_MS = 2000;
+  var BOT_MAX_MS = 4000;
+  var botTimer = null;
+  var botIdx = -1;
+  var botFails = 0;
+
+  function impliedProb(line) {
+    if (line == null) return null;
+    var n = Number(String(line).replace(/\u2212/g, "-").replace(/[^0-9+\-.]/g, ""));
+    if (!isFinite(n) || n === 0) return null;
+    return n < 0 ? -n / (-n + 100) : 100 / (n + 100);
+  }
+
+  /** Win probability with the sportsbook margin removed (uses the opponent's line when known). */
+  function winProb(f) {
+    var o = ODDS[f.id];
+    var p = o ? impliedProb(o.moneyline) : null;
+    if (p == null) return 0.5;
+    var opp = f.opponentId && ODDS[f.opponentId] ? impliedProb(ODDS[f.opponentId].moneyline) : null;
+    return opp != null ? p / (p + opp) : p;
+  }
+
+  function botScore(strategy, f) {
+    var p = winProb(f);
+    var line = ODDS[f.id] ? ODDS[f.id].moneyline : null;
+    var mult = line ? underdogMult(line) : 1;
+    var m = FMETA[f.id] || {};
+    var fin = m.fin == null || !isFinite(m.fin) ? 0.5 : m.fin; // KO + submission wins / wins
+    var sig = m.sig == null || !isFinite(m.sig) ? 0.5 : Math.min(1, m.sig / 80); // avg sig. strikes in scored fights
+    var noise = Math.random() * 0.1;
+    if (strategy === "favorites") return p + noise;
+    if (strategy === "underdogs") return (mult > 1 ? 1 + p * mult : p * 0.5) + noise;
+    if (strategy === "finisher") return 0.5 * fin + 0.3 * sig + 0.2 * p + noise;
+    return 0.5 * p + 0.2 * fin + 0.1 * sig + 0.2 * Math.min(1, p * mult) + noise; // balanced
+  }
+
+  function botChoose(d, teamId) {
+    var legal = legalFightersForTeam(d, teamId);
+    if (!legal.length) return null;
+    var strat = AI_STRATEGY[teamId] || (d.teams[teamId] && d.teams[teamId].strategy) || "balanced";
+    var ranked = legal
+      .map(function (f) { return { id: f.id, s: botScore(strat, f) }; })
+      .sort(function (a, b) { return b.s - a.s; });
+    // Usually the top choice, sometimes the runner-up, so two drafts never look the same.
+    var i = ranked.length > 1 && Math.random() < 0.3 ? 1 : 0;
+    return ranked[i].id;
+  }
+
+  function isAiTeam(id) {
+    return !!AI_IDS[id];
+  }
+
+  function clearBot() {
+    if (botTimer) clearTimeout(botTimer);
+    botTimer = null;
+    botIdx = -1;
+  }
+
+  function maybeDriveBot() {
+    if (!LEAGUE || state.spectator || !adapter) return;
+    var d = state.draft;
+    if (!d || !d.meta || d.meta.status !== "drafting") {
+      clearBot();
+      return;
+    }
+    var idx = d.meta.pickIndex;
+    var onClock = teamForPick(d.meta.snakeOrder, idx);
+    if (!isAiTeam(onClock)) {
+      clearBot();
+      return;
+    }
+    if (botIdx === idx) return;
+    clearBot();
+    botIdx = idx;
+    var delay = BOT_MIN_MS + Math.random() * (BOT_MAX_MS - BOT_MIN_MS);
+    botTimer = setTimeout(function () {
+      botTimer = null;
+      runBot(idx, onClock);
+    }, delay);
+  }
+
+  function runBot(idx, teamId) {
+    var d = state.draft;
+    if (!d || !d.meta || d.meta.status !== "drafting" || d.meta.pickIndex !== idx) return;
+    var fid = botChoose(d, teamId);
+    if (!fid) return;
+    adapter
+      .transaction(function (cur) {
+        var res = applyPick(cur, teamId, fid, idx, { auto: false });
+        if (!res.ok) return;
+        return cur;
+      })
+      .then(function (result) {
+        if (result && result.committed) botFails = 0;
+        retryBotIfStuck(idx);
+      })
+      .catch(function () {
+        retryBotIfStuck(idx);
+      });
+  }
+
+  // If our pick didn't land (conflict or a dropped connection) and the board is still on the same
+  // pick, try again a few times.
+  function retryBotIfStuck(idx) {
+    setTimeout(function () {
+      var d = state.draft;
+      if (d && d.meta && d.meta.status === "drafting" && d.meta.pickIndex === idx && botFails < 6) {
+        botFails++;
+        botIdx = -1;
+        maybeDriveBot();
+      }
+    }, 2500);
+  }
+
   function armPickClock(d, ts) {
     ts = ts || now();
     d.meta.pickSeconds = PICK_SECONDS;
@@ -884,9 +1017,14 @@
     adapter.setPresence(state.clientId, payload).catch(function () {});
   }
 
+  var expireCooldownUntil = 0;
   function tryAutoExpire() {
     var d = state.draft;
     if (!adapter || !d || !d.meta || d.meta.status !== "drafting") return;
+    // League mode: only members can write. Spectators don't try, and any failed attempt
+    // (offline, rules) backs off for 5 s instead of retrying every tick.
+    if (LEAGUE && (state.spectator || !state.session.teamId)) return;
+    if (LEAGUE && now() < expireCooldownUntil) return;
     var deadline = Number(d.meta.pickDeadlineMs);
     if (!deadline || !Number.isFinite(deadline)) {
       // Arm missing clock via transaction (legacy rooms).
@@ -921,11 +1059,13 @@
         if (!res.ok) return;
         return cur;
       })
-      .then(function () {
+      .then(function (result) {
         state.expireBusy = false;
+        if (LEAGUE && result && !result.committed) expireCooldownUntil = now() + 1500;
       })
       .catch(function () {
         state.expireBusy = false;
+        expireCooldownUntil = now() + 5000;
       });
   }
 
@@ -1036,6 +1176,7 @@
       ensureTimerLoop();
       // If deadline already passed when we learn about this pick, race to commit.
       tryAutoExpire();
+      maybeDriveBot();
     }
     render();
   }
@@ -1478,7 +1619,7 @@
             '"><header><h3>' +
             displayTeamName(id, t.name, { top: true }) +
             "</h3><p class=\"fx-mgr\">Coach · " +
-            (t.owner ? displayTeamName(id, t.owner) : "Unclaimed") +
+            (AI_IDS[id] ? "AI-controlled" : t.owner ? displayTeamName(id, t.owner) : "Unclaimed") +
             (mine ? " · you" : "") +
             "</p></header><ul class=\"fx-roster\">" +
             slots +

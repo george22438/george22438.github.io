@@ -3723,3 +3723,16 @@ footer p { color: var(--muted); font-size: 0.8rem; }
 .lg-draft-wrap { padding: 0.75rem 0.6rem; }
 .lg-draft-wrap .fd-hero h1 { font-size: 1.35rem; }
 .lg-my h2 { font-size: 1.15rem; }
+
+/* ---------- AI teams + Play vs AI ---------- */
+.lg-ai, .fd-ai { display: inline-block; vertical-align: middle; margin-left: 0.3rem; padding: 0.08rem 0.4rem; border-radius: 4px; font-size: 0.64rem; font-weight: 800; letter-spacing: 0.08em; line-height: 1.4; color: #fff; background: linear-gradient(135deg, #1d4ed8, #6d28d9); text-transform: uppercase; }
+.lg-chip-ai { background: #2a1740; color: #c4b5fd; }
+.lg-panel-ai, .lg-hub-strip .lg-solo { border-top: 3px solid var(--red); }
+.lg-hub-strip .lg-solo { margin-bottom: 1rem; padding-bottom: 1rem; border-bottom: 1px solid var(--border); border-top: 0; }
+.lg-solo h2 { font-size: 1.15rem; margin: 0 0 0.4rem; }
+.lg-solo h2 em { color: var(--red); font-style: normal; }
+.lg-solo .lg-row { align-items: flex-end; }
+.lg-solo .lg-row .lg-btn { flex: 1 1 100%; }
+@media (min-width: 560px) { .lg-solo .lg-row .lg-btn { flex: 0 0 auto; } }
+.lg-hub-strip select { width: 100%; background: var(--bg); color: var(--text); border: 1px solid var(--border); border-radius: 10px; padding: 0.72rem 0.75rem; font: inherit; }
+.fd-ai { margin-left: 0.35rem; }
