@@ -187,13 +187,13 @@
     var input = document.getElementById("pk-name");
     var name = (input.value || "").trim();
     if (!NAME_RE.test(name)) return setStatus("pk-join-status", "Use 3–20 letters, numbers or underscores (no spaces).", "err");
-    if (nameBlocked(name)) return setStatus("pk-join-status", "That username isn't allowed. Try another one.", "err");
+    var blockedName = nameBlocked(name);
     if (!uid && auth && auth.currentUser) uid = auth.currentUser.uid;
     if (!uid) return setStatus("pk-join-status", "Still connecting… try again in a second.", "err");
     setStatus("pk-join-status", "Checking…");
     db.collection("usernames").doc(name.toLowerCase()).get().then(function (snap) {
       joinName = name;
-      if (!snap.exists) { joinStep = "create"; renderPlayerBar(); focusPin(); return; }
+      if (!snap.exists) { if (blockedName) { joinName = ""; return setStatus("pk-join-status", "That username isn't allowed. Try another one.", "err"); } joinStep = "create"; renderPlayerBar(); focusPin(); return; }
       if (snap.data().pinSet === true) { joinStep = "signin"; renderPlayerBar(); focusPin(); return; }
       setStatus("pk-join-status", "That username is taken. If it's yours, open Pick'em on the device where you chose it and set a PIN there.", "err");
     }).catch(function () {

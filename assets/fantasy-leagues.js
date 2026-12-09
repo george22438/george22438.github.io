@@ -284,11 +284,11 @@
     if (act === "uname") {
       var name = ($("lg-uname").value || "").trim();
       if (!NAME_RE.test(name)) return setStatus("lg-acct-status", "Use 3\u201320 letters, numbers or underscores (no spaces).", "err");
-      if (nameBlocked(name)) return setStatus("lg-acct-status", "That username isn't allowed. Try another one.", "err");
+      var blockedName = nameBlocked(name);
       setStatus("lg-acct-status", "Checking\u2026");
       fsdb.collection("usernames").doc(name.toLowerCase()).get().then(function (snap) {
         joinName = name;
-        if (!snap.exists) { joinStep = "create"; render(); return; }
+        if (!snap.exists) { if (blockedName) { joinName = ""; return setStatus("lg-acct-status", "That username isn't allowed. Try another one.", "err"); } joinStep = "create"; render(); return; }
         if (snap.data().pinSet === true) { joinStep = "signin"; render(); return; }
         setStatus("lg-acct-status", "That username is taken. If it's yours, open Pick'em on the device where you chose it and set a PIN there.", "err");
       }).catch(function () { setStatus("lg-acct-status", "Couldn't check that username right now. Try again.", "err"); });
