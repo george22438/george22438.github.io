@@ -3763,3 +3763,12 @@ footer p { color: var(--muted); font-size: 0.8rem; }
 .lg-sc-edit { margin-top: 0.6rem; }
 .lg-sc-edit summary { cursor: pointer; font-weight: 700; color: #fff; padding: 0.4rem 0; }
 .lg-sc-edit[open] summary { margin-bottom: 0.5rem; }
+
+/* ---- Play against A.I. headline card (2026-12-09) ---- */
+.lg-hero-ai { border: 1px solid var(--red); background: linear-gradient(160deg, rgba(225, 6, 0, 0.16), rgba(20, 20, 20, 0.9) 60%); }
+.lg-solo-head .lg-kicker { display: inline-block; font-size: 0.7rem; font-weight: 800; letter-spacing: 0.1em; text-transform: uppercase; color: var(--red); margin-bottom: 0.2rem; }
+.lg-solo-title { font-size: 1.7rem; margin: 0 0 0.4rem; }
+.lg-solo-cta { display: block; width: 100%; box-sizing: border-box; text-align: center; font-size: 1.15rem; font-weight: 800; padding: 0.9rem 1rem; margin: 0.8rem 0 0.3rem; }
+.lg-solo-opts { margin: 0.6rem 0 0.2rem; }
+.lg-solo-opts summary { cursor: pointer; color: var(--muted); font-size: 0.85rem; padding: 0.3rem 0; }
+.lg-solo-opts[open] summary { margin-bottom: 0.5rem; }

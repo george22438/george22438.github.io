@@ -55,7 +55,14 @@
     s.className = "lg-status" + (kind ? " lg-status-" + kind : "");
   }
   function folded(s) { return String(s || "").toLowerCase().replace(/[ _.\-]/g, ""); }
-  function nameBlocked(s) { return BLOCK.test(folded(s)); }
+  // Owner-name allowlist (admin-written reserved/names/<folded> = uid). Only that signed-in account may use it.
+  var RESERVED = {};
+  function reservedForMe(s) { var u = RESERVED[folded(s)]; return !!(u && me && u === me.uid); }
+  function nameBlocked(s) { return BLOCK.test(folded(s)) && !reservedForMe(s); }
+  function loadReserved() {
+    if (!rdb) return Promise.resolve();
+    return rdb.ref("reserved/names").once("value").then(function (sn) { RESERVED = sn.val() || {}; }).catch(function () {});
+  }
   function teamNameError(s, min, max) {
     s = String(s || "").trim();
     if (s.length < min || s.length > max) return "Use " + min + "\u2013" + max + " characters.";
@@ -373,7 +380,7 @@
     if (myLeagues == null) return '<p class="lg-muted">Loading your leagues\u2026</p>';
     var rows = myLeagues.map(function (r) {
       var card = cardByKey(r.meta.cardKey);
-      return '<li><a href="' + leagueUrl(r.code) + '"><strong>' + esc(r.meta.name) + '</strong> ' + statusChip(r.meta, r.draft) + (r.meta.solo ? ' <span class="lg-chip lg-chip-ai">vs AI</span>' : "") +
+      return '<li><a href="' + leagueUrl(r.code) + '"><strong>' + esc(r.meta.name) + '</strong> ' + statusChip(r.meta, r.draft) + (r.meta.solo ? ' <span class="lg-chip lg-chip-ai">vs A.I.</span>' : "") +
         '<span class="lg-muted">' + esc(card ? card.shortName + " \u00b7 " + card.dateLabel : r.meta.cardKey) + " \u00b7 " + esc(r.member.team) + (r.meta.commish === me.uid ? " \u00b7 Commissioner" : "") + "</span></a></li>";
     }).join("");
     var hist = (myHistory || []).slice(0, compact ? 3 : 10).map(function (h) {
@@ -382,26 +389,37 @@
     return '<div class="lg-my"><h2>My <em>leagues</em></h2>' +
       (rows ? '<ul class="lg-list">' + rows + "</ul>" : '<p class="lg-muted">You\'re not in a league yet.' + (compact ? ' <a href="/fantasy/leagues/">Create or join one \u2192</a>' : "") + "</p>") +
       (hist ? '<h3 class="lg-h3">Past leagues</h3><ul class="lg-list">' + hist + "</ul>" : "") +
-      '<p class="lg-fine">' + myLeagues.filter(function (r) { return !r.meta.solo; }).length + " of " + MAX_SLOTS + " friend-league spots used \u00b7 " + myLeagues.filter(function (r) { return r.meta.solo; }).length + " of " + MAX_SOLO + " vs-AI games used.</p></div>";
+      '<p class="lg-fine">' + myLeagues.filter(function (r) { return !r.meta.solo; }).length + " of " + MAX_SLOTS + " friend-league spots used \u00b7 " + myLeagues.filter(function (r) { return r.meta.solo; }).length + " of " + MAX_SOLO + " A.I. games used.</p></div>";
   }
 
-  // ---------- Play vs AI (solo league: you + AI teams, draft starts right away)
+  // ---------- Play against A.I. (solo league: you + A.I. teams, draft starts right away)
+  // Replaced the public "Garcia Report Open" on Dec 9, 2026.
   function soloFormHtml(compact) {
     var cards = openCards();
-    if (!me) return "";
-    if (!cards.length) return compact ? "" : '<p class="lg-muted">No upcoming UFC card is open for drafting right now.</p>';
+    var sx = compact ? "-h" : "";
+    var head = '<div class="lg-solo-head"><span class="lg-kicker">No friends needed</span><h2 class="lg-solo-title">Play against <em>A.I.</em></h2>' +
+      '<p class="lg-muted">Draft against A.I. teams right now, no waiting and no invite links. Each A.I. team plays differently: one leans on favorites, one hunts underdogs, one chases finishers, one grinds on the mat.</p></div>';
+    if (!cards.length) return compact ? "" : head + '<p class="lg-muted">No upcoming UFC card is open for drafting right now. Check back when the next card is posted.</p>';
+    if (!me) {
+      // Signed out: one tap takes you to the sign-in box just below.
+      if (compact) return head + '<a class="lg-btn lg-btn-primary lg-solo-cta" href="/fantasy/leagues/#vs-ai">Play against A.I.</a><p class="lg-fine">Sign in or make a username in 10 seconds, then start.</p>';
+      return head + '<button type="button" class="lg-btn lg-btn-primary lg-solo-cta" data-act="solo-signin">Play against A.I.</button>' +
+        '<p class="lg-fine">Sign in or pick a username below (10 seconds), then tap it again. Private to you: you + 7 A.I. teams by default.</p>';
+    }
     var cardOpts = cards.map(function (c) { return '<option value="' + esc(c.key) + '">' + esc(c.shortName + " \u00b7 " + c.dateLabel) + "</option>"; }).join("");
     var teamOpts = "";
-    for (var n = 2; n <= 8; n++) teamOpts += '<option value="' + n + '"' + (n === 4 ? " selected" : "") + ">" + n + " teams (you + " + (n - 1) + " AI)</option>";
-    return '<div class="lg-solo"><h2>Play vs <em>AI</em></h2>' +
-      '<p class="lg-muted">No friends handy? Draft against AI teams, starting right now. Each AI plays differently: one leans on favorites, one hunts underdogs, one chases finishers, one grinds on the mat.</p>' +
-      '<div class="lg-row">' +
-      (cards.length > 1 ? '<label class="lg-field lg-grow"><span>Card</span><select id="lg-solo-card' + (compact ? "-h" : "") + '">' + cardOpts + "</select></label>" : '<input type="hidden" id="lg-solo-card' + (compact ? "-h" : "") + '" value="' + esc(cards[0].key) + '" />') +
-      '<label class="lg-field lg-grow"><span>Teams</span><select id="lg-solo-teams' + (compact ? "-h" : "") + '">' + teamOpts + "</select></label>" +
-      '<button type="button" class="lg-btn lg-btn-primary" data-act="solo" data-suffix="' + (compact ? "-h" : "") + '">Play vs AI</button></div>' +
-      (compact ? '<p class="lg-fine">Standard scoring. Want custom points? <a href="/fantasy/leagues/#vs-ai">Set them up on the Leagues page</a>.</p>' : scoringFormHtml("lg-solo-sc", null)) +
-      '<p class="lg-status" id="lg-solo-status' + (compact ? "-h" : "") + '" role="status"></p>' +
-      '<p class="lg-fine">Private to you. ' + (cards[0].shortName ? esc(cards[0].shortName) + " \u00b7 " : "") + "Up to " + MAX_SOLO + " vs-AI games at a time. Standard or custom scoring, your call.</p></div>";
+    for (var n = 2; n <= 8; n++) teamOpts += '<option value="' + n + '"' + (n === 8 ? " selected" : "") + ">" + n + " teams (you + " + (n - 1) + " A.I.)</option>";
+    var cardSel = cards.length > 1 ? '<label class="lg-field lg-grow"><span>Card</span><select id="lg-solo-card' + sx + '">' + cardOpts + "</select></label>" : '<input type="hidden" id="lg-solo-card' + sx + '" value="' + esc(cards[0].key) + '" />';
+    return head +
+      (cards.length === 1 ? "" : '<div class="lg-row">' + cardSel + "</div>") +
+      (cards.length === 1 ? cardSel : "") +
+      '<button type="button" class="lg-btn lg-btn-primary lg-solo-cta" data-act="solo" data-suffix="' + sx + '">Play against A.I.</button>' +
+      '<p class="lg-status" id="lg-solo-status' + sx + '" role="status"></p>' +
+      '<details class="lg-solo-opts"' + (SC_EDIT["lg-solo-sc" + sx] ? " open" : "") + '><summary>Options: team count' + (compact ? "" : " and scoring") + "</summary>" +
+      '<label class="lg-field"><span>Teams</span><select id="lg-solo-teams' + sx + '">' + teamOpts + "</select></label>" +
+      (compact ? "" : scoringFormHtml("lg-solo-sc", null)) + "</details>" +
+      '<p class="lg-fine">Private to you. ' + (cards[0].shortName ? esc(cards[0].shortName) + " \u00b7 " : "") + "8 teams by default (you + 7 A.I.). Up to " + MAX_SOLO + " A.I. games at a time." +
+      (compact ? ' <a href="/fantasy/leagues/#vs-ai">Custom scoring on the Leagues page</a>.' : "") + "</p>";
   }
 
   // ---------- /fantasy/leagues/ : create + join
@@ -412,9 +430,6 @@
   function leaguesPageHtml() {
     var cards = openCards();
     var cardOpts = cards.map(function (c) { return '<option value="' + esc(c.key) + '">' + esc(c.shortName + " \u00b7 " + c.dateLabel + " (" + c.fighters + " fighters)") + "</option>"; }).join("");
-    var openList = cards.filter(function (c) { return c.open; }).map(function (c) {
-      return '<a class="lg-open" href="' + leagueUrl(c.open) + '"><span class="lg-kicker">Public league</span><strong>Garcia Report Open \u00b7 ' + esc(c.shortName) + '</strong><span>Grab a seat. AI teams fill the empty ones, and the draft starts on its own' + (c.openStart ? " " + esc(fmtTime(c.openStart)) : "") + '.</span><span class="lg-go">Join the Open \u2192</span></a>';
-    }).join("");
     var teamOpts = "";
     for (var n = 2; n <= 8; n++) teamOpts += '<option value="' + n + '"' + (n === 4 ? " selected" : "") + ">" + n + " teams</option>";
     var createForm = !me
@@ -430,14 +445,14 @@
           '<button type="button" class="lg-btn lg-btn-primary" data-act="create-league">Create league</button>' +
           '<p class="lg-status" id="lg-create-status" role="status"></p>' +
           '<p class="lg-fine">You\'ll get a join link to text your friends. You\'re the commissioner: you set the draft order and press Start. Picks per team depend on how many join (up to ' + MAX_PER_TEAM + ").</p></div>";
-    return '<section class="lg-panel">' + accountHtml() + "</section>" +
+    var soloSec = '<section class="lg-panel lg-panel-ai lg-hero-ai" id="vs-ai">' + soloFormHtml(false) + "</section>";
+    var acctSec = '<section class="lg-panel" id="lg-acct-top">' + accountHtml() + "</section>";
+    return (me ? acctSec + soloSec : soloSec + acctSec) +
       (me ? '<section class="lg-panel">' + myLeaguesHtml(false) + "</section>" : "") +
-      (me ? '<section class="lg-panel lg-panel-ai" id="vs-ai">' + soloFormHtml(false) + "</section>" : "") +
       '<div class="lg-grid">' +
       '<section class="lg-panel"><h2>Create a <em>league</em></h2>' + createForm + "</section>" +
       '<section class="lg-panel"><h2>Join with a <em>code</em></h2><p class="lg-muted">Got a link from a friend? Just open it. Or type the 6-letter code here.</p>' +
       '<div class="lg-row"><input id="lg-join-code" type="text" maxlength="10" autocapitalize="characters" autocomplete="off" spellcheck="false" placeholder="ABC234" /><button type="button" class="lg-btn" data-act="goto-code">Go</button></div><p class="lg-status" id="lg-code-status" role="status"></p>' +
-      (openList ? '<h3 class="lg-h3">Or play in public</h3>' + openList : "") +
       "</section></div>" + rulesHtml();
   }
   function rulesHtml(leaguePage) {
@@ -445,7 +460,7 @@
       "<li><strong>Sign in</strong> with your Pick'em username and PIN, or make one in 10 seconds.</li>" +
       "<li><strong>Create a league</strong> for the next UFC card and text the join link to your friends.</li>" +
       "<li><strong>Friends join</strong> from the link and name their team. The commissioner sets the draft order and presses Start.</li>" +
-      "<li><strong>No friends yet?</strong> Tap <em>Play vs AI</em>, or join the Open, and AI teams fill the empty seats.</li>" +
+      "<li><strong>No friends yet?</strong> Tap <em>Play against A.I.</em> and A.I. teams fill the other seats.</li>" +
       "<li><strong>Live snake draft:</strong> 90 seconds a pick, auto-pick if the clock runs out. You can draft both fighters from one bout.</li>" +
       "<li><strong>Scoring is automatic</strong> after the card. Standings show up on your league page.</li></ol>" +
       (leaguePage ? '<p class="lg-muted">This league\'s point values are in <a href="#lg-sc-panel">Scoring rules</a> above.</p></section>' :
@@ -518,7 +533,7 @@
 
   function createSolo(suffix) {
     var cardKey = ($("lg-solo-card" + suffix) || {}).value;
-    var teams = Number(($("lg-solo-teams" + suffix) || {}).value) || 4;
+    var teams = Number(($("lg-solo-teams" + suffix) || {}).value) || 8;
     var card = cardByKey(cardKey);
     var st = "lg-solo-status" + suffix;
     if (!me || !card) return setStatus(st, "Sign in first.", "err");
@@ -535,7 +550,7 @@
       if (!fc || fc.status !== "open") throw new Error("card");
       code = genCode();
       var p = {}, sv = firebase.database.ServerValue.TIMESTAMP;
-      p["leagues/" + code + "/meta"] = { name: "Solo vs AI", cardKey: cardKey, lockAt: fc.lockAt, teamCount: teams, maxSeat: "t" + teams, commish: me.uid, commishName: me.name, createdAt: sv, status: "lobby", slot: slot, solo: true };
+      p["leagues/" + code + "/meta"] = { name: "Play against A.I.", cardKey: cardKey, lockAt: fc.lockAt, teamCount: teams, maxSeat: "t" + teams, commish: me.uid, commishName: me.name, createdAt: sv, status: "lobby", slot: slot, solo: true };
       p["leagues/" + code + "/seats/t1"] = me.uid;
       p["leagues/" + code + "/members/" + me.uid] = { name: me.name, team: me.name, seat: "t1", joinedAt: sv, slot: slot };
       p["userLeagues/" + me.uid + "/" + slot] = code;
@@ -543,7 +558,7 @@
       if (sc.s) p["leagues/" + code + "/scoring"] = sc.s;
       return rdb.ref().update(p);
     }).then(function () {
-      setStatus(st, "Dealing the AI teams\u2026");
+      setStatus(st, "Dealing the A.I. teams\u2026");
       var seats = [];
       for (var i = 2; i <= teams; i++) seats.push("t" + i);
       var bots = makeBots(seats);
@@ -551,13 +566,13 @@
       var by = { t1: { team: me.name, name: me.name } };
       var u = {};
       u["leagues/" + code + "/bots"] = bots;
-      u["leagues/" + code + "/draft"] = makeDraft(cardData, "Solo vs AI", order, by, bots);
+      u["leagues/" + code + "/draft"] = makeDraft(cardData, "Play against A.I.", order, by, bots);
       u["leagues/" + code + "/meta/status"] = "drafting";
       return rdb.ref().update(u);
     }).then(function () {
       location.href = leagueUrl(code);
     }).catch(function (e) {
-      if (e && e.message === "cap") setStatus(st, "You already have " + MAX_SOLO + " vs-AI games going. Finish one (they clear after the card is scored) to start another.", "err");
+      if (e && e.message === "cap") setStatus(st, "You already have " + MAX_SOLO + " A.I. games going. Finish one (they clear after the card is scored) to start another.", "err");
       else if (e && e.message === "card") setStatus(st, "That card isn't open for new drafts anymore.", "err");
       else if (code) location.href = leagueUrl(code); // league exists; its page can finish the start
       else setStatus(st, "Couldn't start that right now. Try again.", "err");
@@ -593,13 +608,16 @@
   }
   function leagueHtml() {
     if (L.meta === undefined) return '<p class="lg-muted">Loading league\u2026</p>';
+    if (SEED.retired && SEED.retired[L.code]) return '<section class="lg-panel lg-retired"><h2>This league was <em>retired</em></h2>' +
+      '<p class="lg-muted">The public ' + esc(SEED.retired[L.code]) + ' league has been replaced by <strong>Play against A.I.</strong>: you draft against A.I. teams right away, any time, with no waiting.</p>' +
+      '<p><a class="lg-btn lg-btn-primary" href="/fantasy/leagues/#vs-ai">Play against A.I.</a></p></section>';
     if (!L.meta) return '<section class="lg-panel"><h2>League not found</h2><p class="lg-muted">Check the code <code>' + esc(L.code || "") + '</code> and try again.</p><p><a class="lg-btn" href="/fantasy/leagues/">Create or join a league</a></p></section>';
     var card = L.card || cardByKey(L.meta.cardKey) || {};
     var members = seatList();
     var mine = myMember();
     var status = L.meta.status;
     var draftStatus = L.draft && L.draft.meta && L.draft.meta.status;
-    var h = '<div class="lg-hero"><span class="badge">' + (L.meta.solo ? "Solo vs AI" : L.meta.open ? "Public league" : "Fantasy league") + "</span><h1>" + esc(L.meta.name) + "</h1>" +
+    var h = '<div class="lg-hero"><span class="badge">' + (L.meta.solo ? "Play against A.I." : L.meta.open ? "Retired public league" : "Fantasy league") + "</span><h1>" + esc(L.meta.name) + "</h1>" +
       '<p class="lead">' + esc((card.name || L.meta.cardKey) + (card.dateLabel ? " \u00b7 " + card.dateLabel : "")) + "</p>" +
       '<p class="lg-meta" id="lg-meta-line">' + metaLineInner(members, draftStatus) + "</p></div>";
 
@@ -914,8 +932,8 @@
   var joinStepRendered = null;
   function render() {
     if (MODE === "hub") {
-      app.innerHTML = me ? soloFormHtml(true) + myLeaguesHtml(true) : "";
-      app.hidden = !me;
+      app.innerHTML = soloFormHtml(true) + (me ? myLeaguesHtml(true) : "");
+      app.hidden = false;
       return;
     }
     if (MODE === "league" && L.mounted) {
@@ -946,6 +964,11 @@
       return;
     }
     if (act === "solo") return createSolo(b.getAttribute("data-suffix") || "");
+    if (act === "solo-signin") {
+      var acct = $("lg-acct-top") || app.querySelector(".lg-account");
+      if (acct) { acct.scrollIntoView({ behavior: "smooth", block: "center" }); var un = $("lg-uname"); if (un) setTimeout(function () { un.focus(); }, 350); }
+      return;
+    }
     if (act === "goto-code") {
       var c = ($("lg-join-code").value || "").trim().toUpperCase().replace(/[^A-Z0-9]/g, "");
       if (!CODE_RE.test(c)) return setStatus("lg-code-status", "Codes are 6 letters/numbers.", "err");
@@ -1011,8 +1034,8 @@
     if (MODE === "hub") {
       var cached = null;
       try { cached = localStorage.getItem(LS_NAME); } catch (e) {}
-      app.hidden = true;
-      if (!cached) return; // only pull in the SDK for people who already have an account
+      app.hidden = false;
+      render(); // show the "Play against A.I." card right away, before (or without) the SDK
     }
     app.addEventListener("click", onClick);
     app.addEventListener("keydown", onKey);
@@ -1020,6 +1043,7 @@
     app.addEventListener("change", onScoringInput);
     ensureSdk().then(function () {
       initFirebase();
+      loadReserved();
       var first = true;
       watchAuth(function () {
         var memberBefore = MODE === "league" && L.mounted;

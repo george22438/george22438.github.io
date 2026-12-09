@@ -67,9 +67,13 @@
     if (a == null || b == null) return "even";
     return a < b ? "fav" : a > b ? "dog" : "even";
   }
+  // Owner-name allowlist (admin-written Firestore reserved/{folded} = {uid}); only that signed-in account may use it.
+  var RESERVED = {};
   function nameBlocked(n) {
     var s = n.toLowerCase().replace(/_/g, "");
-    return BLOCK.some(function (re) { return re.test(s); });
+    if (!BLOCK.some(function (re) { return re.test(s); })) return false;
+    var key = s.replace(/[.\- ]/g, "");
+    return !(uid && RESERVED[key] === uid);
   }
   function setStatus(id, text, kind) {
     var s = document.getElementById(id);
@@ -827,6 +831,7 @@
         return;
       }
       uid = user.uid;
+      db.collection("reserved").doc("thegarciareport").get().then(function (r) { if (r.exists) RESERVED.thegarciareport = r.data().uid; }).catch(function () {});
       db.collection("players").doc(uid).get().then(function (s) {
         if (s.exists) {
           player = { name: s.data().name };
