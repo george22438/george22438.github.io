@@ -637,8 +637,8 @@
     if (!f.champion) return '<section class="lg-panel lg-final"><h2>Final</h2><p class="lg-muted">' + esc(f.note || "This league didn't draft before the card.") + "</p></section>";
     if (f.champion.ai) {
       var best = (f.standings || []).filter(function (t) { return !t.ai; })[0];
-      return '<section class="lg-panel lg-final"><span class="lg-kicker">League champion</span><h2>\uD83E\uDD16 ' + esc(f.champion.team) + AI_TAG + '</h2><p class="lg-muted">The AI took this one \u00b7 ' + esc(String(f.champion.pts)) + " pts." +
-        (best ? " Best human: <strong>" + esc(best.team) + "</strong> with " + esc(String(best.pts)) + " pts." : "") + " Run it back next card.</p></section>";
+      return '<section class="lg-panel lg-final"><span class="lg-kicker">League champion</span><h2>\uD83E\uDD16 ' + esc(f.champion.team) + AI_TAG + '</h2><p class="lg-ai-taunt"><strong>And you thought you could be champion? You got KO\u2019d by a sparring partner buddy! Better luck next time.</strong></p><p class="lg-muted">' + esc(f.champion.team) + " won with " + esc(String(f.champion.pts)) + " pts." +
+        (best ? " Best human: <strong>" + esc(best.team) + "</strong> with " + esc(String(best.pts)) + " pts." : "") + "</p></section>";
     }
     return '<section class="lg-panel lg-final"><span class="lg-kicker">League champion</span><h2>\uD83D\uDC51 ' + esc(f.champion.team) + '</h2><p class="lg-muted">' + esc(f.champion.owner) + " \u00b7 " + esc(String(f.champion.pts)) + " pts" + ((f.standings || []).some(function (t) { return t.ai; }) ? " \u00b7 beat the AI" : "") + "</p></section>";
   }
