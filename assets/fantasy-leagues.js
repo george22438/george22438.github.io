@@ -491,6 +491,8 @@
         '<button type="button" class="lg-btn" data-act="shuffle"' + (n < 2 || L.busy ? " disabled" : "") + ">Randomize order</button>" +
         '<button type="button" class="lg-btn lg-btn-primary" data-act="start"' + (n < 2 || L.busy || lockPassed ? " disabled" : "") + ">Start draft" + (n < 2 ? " (need 2+ teams)" : " with " + n + " teams") + "</button></div>" +
         '<p class="lg-fine">Start puts everyone into the live draft. Make sure your friends have the page open. Anyone who isn\'t there gets auto-picks when their 90-second clock runs out.</p>';
+    } else if (L.meta.open && !mine && L.meta.autoStartAt && !canAutoStart()) {
+      h += '<p class="lg-muted">Join below. The Open draft starts ' + esc(fmtTime(L.meta.autoStartAt)) + ", and any coach in the league can kick it off then. Draft order is random.</p>";
     } else if (L.meta.open && mine) {
       h += canAutoStart()
         ? '<div class="lg-actions"><button type="button" class="lg-btn lg-btn-primary" data-act="start"' + (n < 2 || L.busy ? " disabled" : "") + ">Start the Open draft</button></div>"
