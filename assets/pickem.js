@@ -314,8 +314,9 @@
     return '<button type="button" class="pk-f pk-' + t + (on ? " is-on" : "") + (won ? " is-winner" : "") + '" data-card="' + esc(card.id) + '" data-bout="' + esc(bout.id) + '" data-side="' + side + '" aria-pressed="' + (on ? "true" : "false") + '"' + (locked ? " disabled" : "") + '>' +
       '<span class="pk-f-name">' + esc(f.name) + '</span>' +
       '<span class="pk-f-info" aria-hidden="true">' + fighterInfoHtml(f) + '</span>' +
-      '<span class="pk-sr">' + esc(fighterInfoLabel(f, t)) + '</span>' +
+      '<span class="pk-sr">' + esc(fighterInfoLabel(f, t)) + (on ? ". Your pick. " + tierPts(pick) + " points if right" : ". " + PTS.winner + " point for a right winner") + '</span>' +
       (on ? '<span class="pk-f-check" aria-hidden="true">\u2713 Your pick</span>' : "") +
+      '<span class="pk-f-pts" aria-hidden="true">' + (on ? plusPts(tierPts(pick)) + (tierPts(pick) === 1 ? " pt" : " pts") + " if right" : plusPts(PTS.winner) + " pt for the win") + '</span>' +
       '</button>';
   }
   // Fighter info under the name: the BetOnline moneyline on its own line (bigger, bold, red fav / green dog),
@@ -371,6 +372,43 @@
     if (method) return { points: 5, winner: true };
     return { points: 1, winner: true };
   }
+  // Points a pick is worth. Mirrors scorePick above / pickem-backend/shared.js exactly:
+  // right winner +1, + right method +5, + right round (KO/SUB only) +10; a wrong winner costs the same
+  // amount as the tier you committed to (-1 / -5 / -10). Draw, no contest or no pick = 0.
+  var PTS = { winner: 1, method: 5, round: 10 };
+  function tierPts(p) { return p.m && p.m !== "DEC" && p.r ? PTS.round : p.m ? PTS.method : PTS.winner; }
+  function plusPts(n) { return "+" + n; }
+  function minusPts(n) { return "\u2212" + n; }
+  function boutHasResult(card, bout) {
+    var r = cardDocs[card.id] && cardDocs[card.id].results && cardDocs[card.id].results[bout.id];
+    return !!r;
+  }
+  function boutTallyHtml(card, bout, pick) {
+    if (!pick.w || boutHasResult(card, bout)) return "";
+    var t = tierPts(pick);
+    var mid = t > PTS.winner ? '<span class="pk-t-part">Winner only <b class="pk-pos">' + plusPts(PTS.winner) + "</b></span>" : "";
+    return '<p class="pk-tally" aria-label="Points for this fight">' +
+      '<span class="pk-t-part">' + (t > PTS.winner ? "Best case" : "If right") + ' <b class="pk-pos">' + plusPts(t) + "</b></span>" + mid +
+      '<span class="pk-t-part">If wrong <b class="pk-neg">' + minusPts(t) + "</b></span></p>";
+  }
+  function cardTotals(card) {
+    var picks = picksByCard[card.id] || {};
+    var best = 0, worst = 0, n = 0;
+    card.bouts.forEach(function (b) {
+      var p = parsePick(picks[b.id]);
+      if (!p.w || boutHasResult(card, b)) return;
+      var t = tierPts(p); best += t; worst += t; n++;
+    });
+    return { best: best, worst: worst, n: n };
+  }
+  function totalLineHtml(card) {
+    var t = cardTotals(card);
+    if (!t.n) return "";
+    return '<span class="pk-total" role="status" aria-live="polite">Card total ' +
+      '<span class="pk-t-part">Best <b class="pk-pos">' + plusPts(t.best) + '</b></span>' +
+      '<span class="pk-t-part">Worst <b class="pk-neg">' + minusPts(t.worst) + "</b></span>" +
+      '<span class="pk-total-n">' + t.n + (t.n === 1 ? " fight" : " fights") + "</span></span>";
+  }
   function pickLabel(p) {
     return (p.m ? " · " + (METHOD_LABEL[p.m] || p.m) : "") + (p.m && p.m !== "DEC" && p.r ? " · Rd " + p.r : "");
   }
@@ -393,12 +431,19 @@
     return '<article class="pk-bout' + (bout.label === "Main Event" || bout.label === "Co-Main Event" ? " pk-bout-feature" : "") + '">' +
       '<div class="pk-bout-top">' + (bout.label ? '<span class="pk-label">' + esc(bout.label) + "</span>" : "") + '<span class="pk-wc">' + esc(bout.weightClass) + "</span></div>" +
       '<div class="pk-row">' + fighterTile(card, bout, "A", pick, locked) + '<span class="pk-vs" aria-hidden="true">VS</span>' + fighterTile(card, bout, "B", pick, locked) + "</div>" +
-      '<div class="pk-methods" role="group" aria-label="Method (optional)"><span class="pk-m-label">Method <em>(optional)</em></span>' +
+      '<div class="pk-methods" role="group" aria-label="Method (optional)"><span class="pk-m-label">Method <em>(optional)</em> <span class="pk-m-hint">with the right winner</span></span>' +
+      '<div class="pk-m-grid pk-m-grid-' + methods.length + '">' +
       methods.map(function (m) {
         var on = pick.m === m;
-        return '<button type="button" class="pk-m' + (on ? " is-on" : "") + '" data-card="' + esc(card.id) + '" data-bout="' + esc(bout.id) + '" data-method="' + m + '" aria-pressed="' + (on ? "true" : "false") + '"' + (locked || !pick.w ? " disabled" : "") + ">" + METHOD_LABEL[m] + "</button>";
-      }).join("") + "</div>" +
+        var hasRd = m !== "DEC" && parseInt(bout.scheduledRounds, 10) > 0;
+        return '<button type="button" class="pk-m' + (on ? " is-on" : "") + '" data-card="' + esc(card.id) + '" data-bout="' + esc(bout.id) + '" data-method="' + m + '" aria-pressed="' + (on ? "true" : "false") + '"' + (locked || !pick.w ? " disabled" : "") + ">" +
+          '<span class="pk-m-name">' + METHOD_LABEL[m] + "</span>" +
+          '<span class="pk-m-pts">' + plusPts(PTS.method) + " pts</span>" +
+          '<span class="pk-m-sub">' + (on ? "\u2713 Your pick" : hasRd ? plusPts(PTS.round) + " with round" : "No round") + "</span>" +
+          "</button>";
+      }).join("") + "</div></div>" +
       roundPickerHtml(card, bout, pick, locked) +
+      boutTallyHtml(card, bout, pick) +
       resultHtml +
       (profiles.length ? '<p class="pk-profiles">Fighter pages: ' + profiles.join(" · ") + "</p>" : "") +
       "</article>";
@@ -413,7 +458,7 @@
       var on = pick.r === i;
       btns += '<button type="button" class="pk-r' + (on ? " is-on" : "") + '" data-card="' + esc(card.id) + '" data-bout="' + esc(bout.id) + '" data-round="' + i + '" aria-pressed="' + (on ? "true" : "false") + '" aria-label="Round ' + i + '"' + (locked ? " disabled" : "") + ">" + i + "</button>";
     }
-    return '<div class="pk-rounds" role="group" aria-label="Round of the finish (optional)"><span class="pk-m-label">Round <em>(optional · ' + n + ' scheduled)</em></span><div class="pk-round-btns">' + btns + "</div></div>";
+    return '<div class="pk-rounds" role="group" aria-label="Round of the finish (optional)"><span class="pk-m-label">Round <em>(optional · ' + n + ' scheduled)</em> <span class="pk-m-hint">' + plusPts(PTS.round) + ' pts total</span></span><div class="pk-round-btns">' + btns + "</div></div>";
   }
 
   function cardHtml(card) {
@@ -433,9 +478,29 @@
       '<p class="pk-lock ' + (locked ? "is-locked" : "") + '">' + (locked ? "🔒 Picks locked " : "Picks lock ") + esc(fmtLock(new Date(lockMs(card)).toISOString())) + "</p>" +
       '<p class="pk-odds">' + (card.oddsLabel ? esc(card.oddsLabel) + '. ' : 'BetOnline lines not posted yet. ') + '<span class="pk-fav-key">Red = favorite</span> · <span class="pk-dog-key">Green = underdog</span>. Under each fighter: BetOnline moneyline, then age and pro record.</p>' +
       (player ? '<div class="pk-progress"><span><strong id="pk-count-' + esc(card.id) + '">' + count + "</strong> of " + card.bouts.length + ' picked</span><span class="pk-save-group"><span class="pk-status" id="pk-save-' + esc(card.id) + '" role="status" aria-live="polite">' + esc(saveLabel(card.id)) + '</span>' +
-        (locked ? "" : '<button type="button" class="pk-save-btn" data-save="' + esc(card.id) + '">Save picks</button>') + '</span></div>' +
+        (locked ? "" : '<button type="button" class="pk-save-btn" data-save="' + esc(card.id) + '">Save picks</button>') + '</span><div class="pk-total-row">' + totalLineHtml(card) + '</div></div>' +
         '<p class="pk-fine pk-partial-note">Pick as many or as few fights as you want. Picks save automatically, and you can come back to add more before lock.</p>' : '<p class="pk-fine">Pick a username above to unlock picks.</p>') +
-      "</header>" + group("Main Card", main) + group("Prelims", pre) + "</section>";
+      "</header>" + group("Main Card", main) + group("Prelims", pre) + cardSummaryHtml(card) + "</section>";
+  }
+
+  // Keep the sticky "X of N picked / card total" bar just under the sticky site header.
+  function syncStickyTop() {
+    var h = document.querySelector("header.site-header");
+    var pos = h ? getComputedStyle(h).position : "";
+    var top = h && (pos === "sticky" || pos === "fixed") ? Math.round(h.getBoundingClientRect().height) : 0;
+    document.documentElement.style.setProperty("--pk-sticky-top", top + "px");
+  }
+  window.addEventListener("resize", syncStickyTop);
+  window.addEventListener("load", syncStickyTop);
+  syncStickyTop();
+
+  function cardSummaryHtml(card) {
+    var t = cardTotals(card);
+    if (!player || !t.n) return "";
+    return '<div class="pk-summary"><p class="pk-summary-title">Your card: ' + t.n + (t.n === 1 ? " fight" : " fights") + ' picked</p>' +
+      '<p class="pk-summary-line"><span>Most you can earn</span><b class="pk-pos">' + plusPts(t.best) + ' pts</b></p>' +
+      '<p class="pk-summary-line"><span>Most you can lose</span><b class="pk-neg">' + minusPts(t.worst) + ' pts</b></p>' +
+      '<p class="pk-fine">A wrong winner costs what a right one would have earned. Draws and no contests score 0.</p></div>';
   }
 
   function saveLabel(cardId) {
