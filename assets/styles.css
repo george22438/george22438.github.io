@@ -3931,3 +3931,7 @@ footer p { color: var(--muted); font-size: 0.8rem; }
 .lg-me-exact, .lg-me-draw { background: #14351f; color: #86efac; }
 .lg-me-miss { background: #3b0d0d; color: #fca5a5; }
 .pf-me { display: flex; gap: 0.5rem; flex-wrap: wrap; align-items: baseline; margin: 0.4rem 0; padding: 0.4rem 0.5rem; border-radius: 8px; background: #1a0b0b; border: 1px solid #3f1d1d; font-size: 0.85rem; }
+
+.pk-home-link--fantasy a { background: #1d4ed8; }
+.pk-home-link:has(+ .pk-home-link--fantasy) { margin-bottom: 0.75rem; }
+@media (max-width: 640px) { .pk-home-link:has(+ .pk-home-link--fantasy) { margin-bottom: 0.6rem; } }
