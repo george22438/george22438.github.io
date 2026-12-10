@@ -3938,5 +3938,5 @@ footer p { color: var(--muted); font-size: 0.8rem; }
 /* White Pick'em banner */
 .pk-home-link:not(.pk-home-link--fantasy) a { background: #ffffff; color: #111111; }
 .pk-home-link:not(.pk-home-link--fantasy) a:focus-visible { outline-color: #111111; }
-.pk-home-text .pk-brand-w { color: #111111; font-weight: 800; }
+.pk-home-text .pk-brand-w { color: var(--red); font-weight: 800; }
 .pk-home-text .pk-brand-r { color: var(--red); font-weight: 800; }
