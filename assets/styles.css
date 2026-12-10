@@ -2832,7 +2832,7 @@ footer p { color: var(--muted); font-size: 0.8rem; }
   --ncb-cta-bg: #111111;
   --ncb-cta-fg: #F5B301;
   --ncb-kicker-bg: #111111;
-  --ncb-kicker-fg: #F5B301;
+  --ncb-kicker-fg: #FFFFFF;
   --ncb-border: #111111;
   /* Deep red (not site --red #e10600) so labels pass WCAG AA on gold */
   --ncb-label: #7A0000;
