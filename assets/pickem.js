@@ -135,7 +135,7 @@
       }
       return;
     }
-    if (MODE === "board") {
+    if (MODE !== "picks") {
       bar.innerHTML = '<p class="pk-fine">Want on the board? <a href="/pickem/">Pick a username and make your picks →</a></p>';
       return;
     }
@@ -804,41 +804,164 @@
   }
 
   // ---------- leaderboard
+  // Account creation date, written by the scorer from players/{uid}.createdAt as an ISO string.
+  // Older board docs (or accounts without a timestamp) have no "joined": show nothing, never guess.
+  function joinedHtml(r) {
+    var v = r && r.joined;
+    if (!v) return "";
+    var ms = typeof v === "string" ? Date.parse(v) : v.toMillis ? v.toMillis() : v instanceof Date ? v.getTime() : NaN;
+    if (!isFinite(ms)) return "";
+    var d;
+    try { d = new Date(ms).toLocaleDateString("en-US", { timeZone: "America/Los_Angeles", month: "short", day: "numeric", year: "numeric" }); }
+    catch (e) { d = new Date(ms).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }); }
+    return '<span class="pk-joined">Joined ' + esc(d) + "</span>";
+  }
+  // Column order: #, Player, Pts (total points, first stat), Wins, Method.
+  function boardRow(r, me) {
+    return '<tr class="' + (me ? "is-me" : "") + '"><td class="pk-rank">' + esc(r.rank) + '</td>' +
+      '<td class="pk-name"><span class="pk-name-line"><span class="pk-name-text">' + esc(r.name) + "</span>" + (me ? '<span class="pk-me">You</span>' : "") + "</span>" + joinedHtml(r) + "</td>" +
+      '<td class="pk-pts' + (r.points < 0 ? " is-neg" : "") + '">' + fmtPts(r.points) + "</td>" +
+      '<td class="pk-num">' + esc(r.winners) + '</td><td class="pk-num">' + esc(r.methods) + "</td></tr>";
+  }
   var currentBoard = null;
-  function renderBoardTabs() {
-    var tabs = document.getElementById("pk-board-tabs");
-    if (!tabs) return;
-    var boards = [{ id: "alltime", label: "All-time" }];
-    db.collection("cards").orderBy("lockAt", "desc").limit(12).get().then(function (qs) {
-      qs.docs.forEach(function (d) {
-        var c = d.data();
-        boards.push({ id: d.id, label: c.shortName || c.name, final: c.status === "final" });
-      });
+  // Leaderboard navigation (Dec 9, 2026): three tabs, All-time · UFC · Boxing.
+  //   /pickem/leaderboard/                 all-time board
+  //   /pickem/leaderboard/ufc|boxing/      that sport's list of Pick'em cards (newest first)
+  //   /pickem/leaderboard/?board=<cardId>  one card's board, with a back link to its sport list
+  function boardHref(cardId) { return "/pickem/leaderboard/?board=" + encodeURIComponent(cardId); }
+  function sportOf(c) { return c && c.kind === "boxing" ? "boxing" : "ufc"; }
+  function lockMsOf(c) {
+    if (!c) return 0;
+    if (c.lockAt && c.lockAt.toMillis) return c.lockAt.toMillis();
+    var ms = Date.parse(c.lockAt || "");
+    return isFinite(ms) ? ms : 0;
+  }
+  // Card date "Dec 12, 2026" from the YYYY-MM-DD event date (no time-zone shift), else from lockAt in PT.
+  function cardDateLabel(c) {
+    var months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+    var m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(c.date || ""));
+    if (m) return months[parseInt(m[2], 10) - 1] + " " + parseInt(m[3], 10) + ", " + m[1];
+    var ms = lockMsOf(c);
+    if (!ms) return "";
+    try { return new Date(ms).toLocaleDateString("en-US", { timeZone: "America/Los_Angeles", month: "short", day: "numeric", year: "numeric" }); }
+    catch (e) { return ""; }
+  }
+  function mainEventOf(c) {
+    var bouts = c.bouts || [];
+    var me = null;
+    for (var i = 0; i < bouts.length; i++) if (/^main event$/i.test(String(bouts[i].label || "").trim())) { me = bouts[i]; break; }
+    me = me || bouts[0];
+    if (!me) return "";
+    var a = typeof me.a === "string" ? me.a : me.a && me.a.name;
+    var b = typeof me.b === "string" ? me.b : me.b && me.b.name;
+    return a && b ? a + " vs. " + b : "";
+  }
+  // UFC: "UFC 335 · Oliveira vs. Lopes · Dec 12, 2026". Unnumbered events use the event's own name
+  // (shortName, e.g. "UFC Vegas 124" / "UFC Saudi Arabia") instead of a generic "UFC Fight Night".
+  // Boxing: "Fury vs. Joshua · Dec 11, 2026".
+  function cardListLabel(c) {
+    var name = String(c.name || "").trim();
+    var shortName = String(c.shortName || "").trim();
+    var parts = name.split(/\s*:\s*/);
+    var head = parts[0].trim();
+    var tail = parts.slice(1).join(": ").trim();
+    var date = cardDateLabel(c);
+    var out;
+    if (sportOf(c) === "boxing") {
+      out = [name || shortName || mainEventOf(c)];
+    } else {
+      var numbered = /^UFC\s+\d+$/i.test(head);
+      var event = numbered ? head : (shortName && !/^UFC\s+Fight\s+Night$/i.test(shortName) ? shortName : head);
+      var main = tail || (mainEventOf(c) !== event ? mainEventOf(c) : "");
+      out = [event, main];
+    }
+    var label = out.filter(Boolean).join(" · ");
+    // HTML: the date never wraps onto its own line by itself.
+    return date ? esc(label) + '\u00a0· <span class="pk-nowrap">' + esc(date) + "</span>" : esc(label);
+  }
+  function isJakePaulCard(c) {
+    var txt = [c.name, c.shortName].concat((c.bouts || []).map(function (b) {
+      return (typeof b.a === "string" ? b.a : b.a && b.a.name) + " " + (typeof b.b === "string" ? b.b : b.b && b.b.name);
+    })).join(" ");
+    return /jake\s*paul/i.test(txt);
+  }
+  // Merge Firestore card docs with the page's built-in card list (so a card missing from either still shows).
+  function loadBoardCards() {
+    var byId = {};
+    (SEED.cards || []).forEach(function (c) { byId[c.id] = Object.assign({}, c); });
+    return db.collection("cards").orderBy("lockAt", "desc").limit(50).get().then(function (qs) {
+      qs.docs.forEach(function (d) { byId[d.id] = Object.assign({}, byId[d.id] || {}, d.data(), { id: d.id }); });
     }).catch(function () {}).then(function () {
-      var want = (location.hash || "").replace("#", "") || "alltime";
-      if (!boards.some(function (b) { return b.id === want; })) want = "alltime";
-      tabs.innerHTML = boards.map(function (b) {
-        return '<button type="button" class="pk-tab" data-board="' + esc(b.id) + '" aria-pressed="false">' + esc(b.label) + "</button>";
-      }).join("");
-      tabs.addEventListener("click", function (e) {
-        var t = e.target.closest("[data-board]");
-        if (t) { history.replaceState(null, "", "#" + t.getAttribute("data-board")); showBoard(t.getAttribute("data-board"), boards); }
-      });
-      showBoard(want, boards);
+      return Object.keys(byId).map(function (k) { return byId[k]; })
+        .filter(function (c) { return !isJakePaulCard(c); })
+        .sort(function (a, b) { return lockMsOf(b) - lockMsOf(a) || String(b.date || "").localeCompare(String(a.date || "")); });
     });
   }
-  function showBoard(id, boards) {
-    currentBoard = id;
-    Array.prototype.forEach.call(document.querySelectorAll(".pk-tab"), function (t) {
-      t.setAttribute("aria-pressed", t.getAttribute("data-board") === id ? "true" : "false");
+  function renderTabs(active) {
+    var tabs = document.getElementById("pk-board-tabs");
+    if (!tabs) return;
+    var items = [
+      { key: "alltime", label: "All-time", href: "/pickem/leaderboard/" },
+      { key: "ufc", label: "UFC", href: "/pickem/leaderboard/ufc/" },
+      { key: "boxing", label: "Boxing", href: "/pickem/leaderboard/boxing/" }
+    ];
+    tabs.innerHTML = items.map(function (t) {
+      var on = t.key === active;
+      return '<a class="pk-tab" href="' + t.href + '" data-tab="' + t.key + '"' + (on ? ' aria-current="page"' : "") + ">" + esc(t.label) + "</a>";
+    }).join("");
+  }
+  function renderBoardTabs() {
+    if (!document.getElementById("pk-board-tabs")) return;
+    var listSport = MODE === "board-ufc" ? "ufc" : MODE === "board-boxing" ? "boxing" : "";
+    var wantCard = "";
+    try { wantCard = (new URLSearchParams(location.search).get("board") || "").trim(); } catch (e) {}
+    if (!wantCard && location.hash && location.hash.length > 1) {
+      var h = decodeURIComponent(location.hash.slice(1)).replace(/^card=/, "");
+      if (h !== "alltime") wantCard = h;
+    }
+    loadBoardCards().then(function (cards) {
+      if (listSport) { renderTabs(listSport); renderCardList(listSport, cards); return; }
+      if (wantCard && wantCard !== "alltime") {
+        var card = cards.filter(function (c) { return c.id === wantCard; })[0];
+        var sport = card ? sportOf(card) : (/^ufc/i.test(wantCard) ? "ufc" : /^boxing|fury/i.test(wantCard) ? "boxing" : "");
+        renderTabs(sport);
+        showBoard(wantCard, { label: card ? cardListLabel(card) : "", labelHtml: true, final: card ? card.status === "final" : false, sport: sport, card: !!card });
+        return;
+      }
+      renderTabs("alltime");
+      showBoard("alltime", { label: "All-time" });
     });
-    var meta = boards.filter(function (b) { return b.id === id; })[0] || {};
+  }
+  function renderCardList(sport, cards) {
     var box = document.getElementById("pk-board");
-    box.innerHTML = '<p class="pk-fine">Loading leaderboard…</p>';
+    var sportName = sport === "ufc" ? "UFC" : "Boxing";
+    var list = cards.filter(function (c) { return sportOf(c) === sport; });
+    if (!list.length) {
+      box.innerHTML = '<div class="pk-empty"><p><strong>No ' + sportName + ' Pick\'em cards yet.</strong> Check back when the next card is posted.</p><p><a class="pk-btn" href="/pickem/">Make your picks</a></p></div>';
+      return;
+    }
+    box.innerHTML = '<ul class="pk-cardlist">' + list.map(function (c) {
+      var fin = c.status === "final";
+      return '<li><a class="pk-cardlist-item" href="' + esc(boardHref(c.id)) + '">' +
+        '<span class="pk-cardlist-text"><span class="pk-cardlist-title">' + cardListLabel(c) + "</span>" +
+        '<span class="pk-cardlist-status' + (fin ? " is-final" : "") + '">' + (fin ? "Scored · view board" : "Not scored yet") + "</span></span>" +
+        '<span class="pk-cardlist-arrow" aria-hidden="true">›</span></a></li>';
+    }).join("") + "</ul>";
+  }
+  function backLinkHtml(sport) {
+    if (sport !== "ufc" && sport !== "boxing") return "";
+    return '<p class="pk-back"><a href="/pickem/leaderboard/' + sport + '/">← All ' + (sport === "ufc" ? "UFC" : "boxing") + ' cards</a></p>';
+  }
+  function showBoard(id, meta) {
+    meta = meta || {};
+    currentBoard = id;
+    var box = document.getElementById("pk-board");
+    var back = id === "alltime" ? "" : backLinkHtml(meta.sport);
+    box.innerHTML = back + '<p class="pk-fine">Loading leaderboard…</p>';
     db.collection("leaderboards").doc(id).get().then(function (s) {
       if (currentBoard !== id) return;
       if (!s.exists || !(s.data().top || []).length) {
-        box.innerHTML = '<div class="pk-empty"><p><strong>' + esc(meta.label || "This board") + "</strong> " +
+        box.innerHTML = back + '<div class="pk-empty"><p><strong>' + (meta.labelHtml && meta.label ? meta.label : esc(meta.label || "This board")) + "</strong> " +
           (id === "alltime" ? "fills in after the first card is scored." : meta.final ? "has no scored players." : "is scored after the card finishes. Picks lock at the start of the card.") +
           '</p><p><a class="pk-btn" href="/pickem/">Make your picks</a></p></div>';
         return;
@@ -849,24 +972,25 @@
       var rows = d.top.map(function (r) {
         var me = mine && String(r.name).toLowerCase() === mine;
         if (me) inTop = true;
-        return '<tr class="' + (me ? "is-me" : "") + '"><td class="pk-rank">' + r.rank + '</td><td class="pk-name">' + esc(r.name) + (me ? ' <span class="pk-me">You</span>' : "") + '</td><td class="pk-num">' + r.winners + '</td><td class="pk-num">' + r.methods + '</td><td class="pk-pts' + (r.points < 0 ? " is-neg" : "") + '">' + fmtPts(r.points) + "</td></tr>";
+        return boardRow(r, me);
       }).join("");
-      box.innerHTML = '<p class="pk-fine">' + d.players + " player" + (d.players === 1 ? "" : "s") + (id === "alltime" ? " across " + (d.cardsScored || 1) + " scored card" + ((d.cardsScored || 1) === 1 ? "" : "s") : "") + ". Top 25 shown.</p>" +
-        '<div class="pk-table-wrap"><table class="pk-table"><thead><tr><th>#</th><th>Player</th><th class="pk-num" title="Correct winners">Wins</th><th class="pk-num" title="Correct methods">Method</th><th class="pk-pts">Pts</th></tr></thead><tbody>' + rows + '</tbody><tbody id="pk-myrow"></tbody></table></div>';
+      box.innerHTML = back + (id !== "alltime" && meta.label ? '<h2 class="pk-board-title">' + (meta.labelHtml ? meta.label : esc(meta.label)) + "</h2>" : "") +
+        '<p class="pk-fine">' + d.players + " player" + (d.players === 1 ? "" : "s") + (id === "alltime" ? " across " + (d.cardsScored || 1) + " scored card" + ((d.cardsScored || 1) === 1 ? "" : "s") : "") + ". Top 25 shown.</p>" +
+        '<div class="pk-table-wrap"><table class="pk-table"><thead><tr><th class="pk-rank">#</th><th>Player</th><th class="pk-pts" title="Total points">Pts</th><th class="pk-num" title="Correct winners">Wins</th><th class="pk-num" title="Correct methods">Method</th></tr></thead><tbody>' + rows + '</tbody><tbody id="pk-myrow"></tbody></table></div>';
       if (uid && player && !inTop) {
         db.collection("leaderboards").doc(id).collection("entries").doc(uid).get().then(function (es) {
           var t = document.getElementById("pk-myrow");
           if (!t || currentBoard !== id) return;
           if (es.exists) {
             var r = es.data();
-            t.innerHTML = '<tr class="pk-gap"><td colspan="5">…</td></tr><tr class="is-me"><td class="pk-rank">' + r.rank + '</td><td class="pk-name">' + esc(r.name) + ' <span class="pk-me">You</span></td><td class="pk-num">' + r.winners + '</td><td class="pk-num">' + r.methods + '</td><td class="pk-pts' + (r.points < 0 ? " is-neg" : "") + '">' + fmtPts(r.points) + "</td></tr>";
+            t.innerHTML = '<tr class="pk-gap"><td colspan="5">…</td></tr>' + boardRow(r, true);
           } else {
             t.innerHTML = '<tr class="pk-gap"><td colspan="5">You\'re not on this board yet.</td></tr>';
           }
         }).catch(function () {});
       }
     }).catch(function () {
-      box.innerHTML = '<p class="pk-fine">Couldn\'t load the leaderboard right now.</p>';
+      box.innerHTML = back + '<p class="pk-fine">Couldn\'t load the leaderboard right now.</p>';
     });
   }
 

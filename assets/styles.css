@@ -3370,6 +3370,59 @@ footer p { color: var(--muted); font-size: 0.8rem; }
 .pk-table tr.is-me .pk-rank { color: var(--red); }
 .pk-me { display: inline-block; background: var(--red); color: #fff; border-radius: 4px; font-size: 0.65rem; font-weight: 800; padding: 0.05rem 0.35rem; margin-left: 0.25rem; vertical-align: middle; text-transform: uppercase; }
 .pk-gap td { text-align: center; color: var(--muted); font-size: 0.8rem; }
+/* Pick'em leaderboard columns (Dec 9, 2026): #, Player (+ joined date), Pts first, then Wins, Method.
+   Fixed layout so every column fits on phones (360/390px) instead of pushing Pts off the right edge. */
+.pk-table { table-layout: fixed; }
+.pk-table-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+.pk-table th, .pk-table td { padding: 0.6rem 0.45rem; }
+.pk-table .pk-rank { width: 2.4rem; padding-left: 0.7rem; }
+.pk-table .pk-num { width: 3.9rem; }
+.pk-table th.pk-num, .pk-table td.pk-num { padding-right: 0.7rem; }
+.pk-table .pk-pts { width: 3.4rem; color: var(--gold); font-weight: 900; font-size: 1.02rem; }
+.pk-table th.pk-pts { color: var(--gold); }
+.pk-table .pk-pts.is-neg { color: #f87171; }
+.pk-table .pk-name { overflow-wrap: break-word; }
+.pk-name-line { display: flex; flex-wrap: wrap; align-items: center; gap: 0.1rem 0.3rem; }
+.pk-name-text { font-weight: 600; min-width: 0; overflow-wrap: break-word; }
+.pk-name-line .pk-me { margin-left: 0; flex: 0 0 auto; }
+/* Leaderboard tabs are links now (All-time · UFC · Boxing); sport card lists; back link on card boards. */
+a.pk-tab { text-decoration: none; display: inline-block; }
+.pk-tab[aria-current="page"] { background: var(--red); border-color: var(--red); color: #fff; }
+.pk-back { margin: 0 0 0.5rem; font-size: 0.84rem; }
+.pk-back a { color: var(--muted); text-decoration: none; font-weight: 700; }
+.pk-back a:hover { color: #fff; }
+.pk-board-title { font-size: 1.05rem; margin: 0.2rem 0 0.3rem; line-height: 1.3; }
+.pk-cardlist { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.55rem; }
+.pk-cardlist-item { display: flex; align-items: center; gap: 0.7rem; background: var(--surface); border: 1px solid var(--border); border-left: 4px solid var(--red); border-radius: 10px; padding: 0.75rem 0.85rem; color: var(--text); text-decoration: none; }
+.pk-cardlist-item:hover { border-color: #3f3f46; border-left-color: var(--red); }
+.pk-cardlist-text { display: flex; flex-direction: column; gap: 0.2rem; flex: 1 1 auto; min-width: 0; }
+.pk-cardlist-title { font-weight: 700; font-size: 0.95rem; line-height: 1.3; }
+.pk-cardlist-status { font-size: 0.74rem; color: var(--muted); }
+.pk-cardlist-status.is-final { color: var(--gold); font-weight: 700; }
+.pk-nowrap { white-space: nowrap; }
+.pk-cardlist-arrow { color: var(--muted); font-size: 1.5rem; line-height: 1; }
+.pk-joined { display: block; margin-top: 0.12rem; color: var(--muted); font-size: 0.7rem; font-weight: 500; line-height: 1.25; }
+@media (max-width: 400px) {
+  .pk-table { font-size: 0.86rem; }
+  .pk-table th, .pk-table td { padding: 0.55rem 0.3rem; }
+  .pk-table .pk-rank { width: 2rem; padding-left: 0.6rem; }
+  .pk-table .pk-num { width: 3.5rem; }
+  .pk-table th.pk-num, .pk-table td.pk-num { padding-right: 0.6rem; }
+  .pk-table .pk-pts { width: 3.1rem; font-size: 0.98rem; }
+  .pk-table th { letter-spacing: 0.05em; }
+}
+@media (max-width: 370px) {
+  .pk-table .pk-rank { width: 1.6rem; padding-left: 0.45rem; }
+  .pk-table .pk-num { width: 3.55rem; }
+  .pk-table th.pk-num, .pk-table td.pk-num { padding-right: 0.45rem; }
+  .pk-table .pk-pts { width: 2.7rem; }
+  .pk-table .pk-name, .pk-table .pk-name-text { font-size: 0.72rem; }
+  .pk-table .pk-joined { font-size: 0.64rem; }
+  .pk-table th { font-size: 0.62rem; letter-spacing: 0.01em; }
+  .pk-table td.pk-name, .pk-table th:nth-child(2) { padding-left: 0.2rem; padding-right: 0.2rem; }
+  .pk-table .pk-name-line { gap: 0.1rem 0.2rem; }
+  .pk-table .pk-me { font-size: 0.58rem; padding: 0.02rem 0.25rem; }
+}
 .pk-empty { background: var(--surface); border: 1px dashed var(--border); border-radius: 12px; padding: 1.2rem; text-align: center; color: #d4d4d8; }
 .pk-empty p + p { margin-top: 0.8rem; }
 .pk-foot { color: #71717a; font-size: 0.75rem; margin-top: 1.5rem; }
