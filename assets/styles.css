@@ -918,6 +918,12 @@ footer p { color: var(--muted); font-size: 0.8rem; }
   backdrop-filter: blur(8px);
 }
 .install-hint.is-visible { transform: translate(-50%, 0); opacity: 1; }
+/* Compact install hint: slim strip so it never covers headlines or CTAs (Dec 10, 2026) */
+.install-hint { gap: 0.55rem; padding: 0.4rem 0.4rem 0.4rem 0.6rem; width: min(calc(100% - 1rem), 440px); bottom: calc(0.5rem + env(safe-area-inset-bottom, 0px)); border-radius: 10px; }
+.install-hint .install-icon { width: 28px; height: 28px; border-radius: 7px; }
+.install-hint .install-text { font-size: 0.78rem; line-height: 1.3; }
+.install-hint .install-btn { padding: 0.35rem 0.6rem; font-size: 0.75rem; }
+.install-hint .install-close { width: 28px; height: 28px; font-size: 1.3rem; }
 .install-icon { width: 40px; height: 40px; border-radius: 9px; flex-shrink: 0; }
 .install-text { flex: 1; font-size: 0.85rem; line-height: 1.4; margin: 0; }
 .install-text strong { color: #fff; font-weight: 700; }
@@ -2660,6 +2666,7 @@ footer p { color: var(--muted); font-size: 0.8rem; }
   margin-bottom: 0.7rem;
 }
 .nc-title {
+  font-weight: 400; /* h1 (was h2): keep the same look */
   font-family: "Bebas Neue", Impact, sans-serif;
   font-size: clamp(2rem, 5vw, 3.1rem);
   line-height: 0.95;
@@ -2876,8 +2883,8 @@ footer p { color: var(--muted); font-size: 0.8rem; }
   flex: 1 1 auto;
   min-width: 0;
   overflow: hidden;
-  mask-image: linear-gradient(90deg, transparent 0%, #000 6%, #000 88%, transparent 100%);
-  -webkit-mask-image: linear-gradient(90deg, transparent 0%, #000 6%, #000 88%, transparent 100%);
+  mask-image: linear-gradient(90deg, transparent 0%, #000 3%, #000 95%, transparent 100%);
+  -webkit-mask-image: linear-gradient(90deg, transparent 0%, #000 3%, #000 95%, transparent 100%);
 }
 .ncb-track {
   display: flex;
@@ -2994,6 +3001,27 @@ footer p { color: var(--muted); font-size: 0.8rem; }
   .ncb-kicker-full { display: none; }
   .ncb-kicker-short { display: inline; }
   .ncb-static { font-size: 0.8rem; }
+}
+
+/* Phones (<=600px): replace the scrolling marquee with a fixed, wrapping line (Dec 10, 2026) */
+@media (max-width: 600px) {
+  .ncb {
+    flex-wrap: wrap;
+    row-gap: 0.4rem;
+  }
+  .ncb-marquee { display: none; }
+  .ncb-track { animation: none; }
+  .ncb-static {
+    display: block;
+    order: 3;
+    flex: 1 0 100%;
+    font-size: 0.95rem;
+    line-height: 1.3;
+    white-space: normal;
+    overflow: visible;
+    text-overflow: clip;
+  }
+  .ncb-cta { margin-left: auto; }
 }
 
 /* Stacked UFC + boxing homepage banners */
@@ -4026,3 +4054,67 @@ a.pk-tab { text-decoration: none; display: inline-block; }
 .pk-home-link:not(.pk-home-link--fantasy) a:focus-visible { outline-color: #111111; }
 .pk-home-text .pk-brand-w { color: var(--red); font-weight: 800; }
 .pk-home-text .pk-brand-r { color: var(--red); font-weight: 800; }
+
+
+/* ---------- Follow links: footer + homepage strip (Dec 10, 2026) ---------- */
+.follow-links { display: inline-flex; flex-wrap: wrap; gap: 0.5rem; }
+.follow-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.38rem 0.8rem;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--card);
+  color: var(--text);
+  font-size: 0.8rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  line-height: 1;
+  transition: border-color 0.15s ease, background 0.15s ease, color 0.15s ease;
+}
+.follow-link svg { flex-shrink: 0; color: var(--red); }
+.follow-link:hover,
+.follow-link:focus-visible { border-color: var(--red); background: var(--red); color: #fff; }
+.follow-link:hover svg,
+.follow-link:focus-visible svg { color: #fff; }
+footer .footer-follow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6rem;
+  margin-top: 0.75rem;
+}
+.footer-follow-label {
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.follow-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem 1.25rem;
+  margin: 1.6rem 0 0.4rem;
+  padding: 0.85rem 1.1rem;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-left: 4px solid var(--red);
+  border-radius: 8px;
+}
+.follow-strip-text { margin: 0; font-size: 0.92rem; color: var(--muted); }
+.follow-strip-text strong {
+  display: block;
+  font-family: "Bebas Neue", Impact, sans-serif;
+  font-size: 1.35rem;
+  font-weight: 400;
+  letter-spacing: 0.05em;
+  color: var(--text);
+  line-height: 1.1;
+}
+@media (max-width: 600px) {
+  .follow-strip { padding: 0.75rem 0.85rem; }
+}

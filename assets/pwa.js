@@ -24,6 +24,11 @@
     } catch (e) { return null; }
   }
 
+  // Never show the install hint inside social in-app browsers (TikTok etc.): they can't install PWAs
+  // and the popup just covers the content visitors came for.
+  var ua0 = navigator.userAgent || "";
+  if (/musical_ly|tiktok|bytedance|trill/i.test(ua0)) return;
+
   var isStandalone =
     window.navigator.standalone === true ||
     (window.matchMedia && window.matchMedia("(display-mode: standalone)").matches);
@@ -102,20 +107,34 @@
     requestAnimationFrame(function () {
       requestAnimationFrame(function () { if (banner) banner.classList.add("is-visible"); });
     });
-    // Don't sit over content forever: auto-hide after 25s (shows again next session).
-    hideTimer = setTimeout(remove, 25000);
+    // Don't sit over content forever: auto-hide after 12s (shows again next session).
+    hideTimer = setTimeout(remove, 12000);
   }
 
-  var delay = visits >= 2 ? 1500 : 5000;
-
-  if (isIOSSafari) {
-    setTimeout(function () { show("ios"); }, delay);
+  // Be polite: wait ~20s on the page, or until the visitor has scrolled a good way down, whichever comes first.
+  var DELAY_MS = 20000;
+  var SCROLL_PX = Math.max(600, (window.innerHeight || 700) * 0.9);
+  var ready = false;
+  var queued = null;
+  function becomeReady() {
+    if (ready) return;
+    ready = true;
+    window.removeEventListener("scroll", onScroll);
+    if (queued) { var m = queued; queued = null; show(m); }
   }
+  function onScroll() {
+    if ((window.pageYOffset || document.documentElement.scrollTop || 0) > SCROLL_PX) becomeReady();
+  }
+  window.addEventListener("scroll", onScroll, { passive: true });
+  setTimeout(becomeReady, DELAY_MS);
+  function whenReady(mode) { if (ready) show(mode); else queued = mode; }
+
+  if (isIOSSafari) whenReady("ios");
 
   window.addEventListener("beforeinstallprompt", function (e) {
     e.preventDefault();
     deferredPrompt = e;
-    setTimeout(function () { show("prompt"); }, delay);
+    whenReady("prompt");
   });
 
   window.addEventListener("appinstalled", function () {
