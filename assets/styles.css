@@ -3935,3 +3935,5 @@ footer p { color: var(--muted); font-size: 0.8rem; }
 .pk-home-link--fantasy a { background: #1d4ed8; }
 .pk-home-link:has(+ .pk-home-link--fantasy) { margin-bottom: 0.75rem; }
 @media (max-width: 640px) { .pk-home-link:has(+ .pk-home-link--fantasy) { margin-bottom: 0.6rem; } }
+.pk-home-text .pk-brand-w { color: #ffffff; }
+.pk-home-text .pk-brand-r { color: var(--red); -webkit-text-stroke: 0; text-shadow: -1px -1px 0 #000, 1px -1px 0 #000, -1px 1px 0 #000, 1px 1px 0 #000, 0 0 3px #000; }
