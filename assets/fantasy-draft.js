@@ -41,6 +41,8 @@
   var LEAGUE = SEED.league || null;
   // Exactly one human (everyone else is an AI team): no pick clock, never auto-pick for the human.
   var NO_CLOCK = !!(LEAGUE && Number(LEAGUE.humanCount) === 1);
+  var COUNTDOWN_MS = 90 * 1000;
+  var serverOffset = 0; // RTDB .info/serverTimeOffset, so every client agrees on the countdown
   var ROOM_CODE = (SEED.roomCode || window.__TGR_DRAFT_ROOM_CODE__ || ROOM_DEFAULT).toUpperCase();
   DRAFT_PATH = SEED.draftPath || window.__TGR_DRAFT_PATH__ || DRAFT_PATH;
   var EVENT_KEY = SEED.eventKey || DRAFT_PATH.split("/").pop() || "event";
@@ -100,7 +102,32 @@
   }
 
   function now() {
-    return Date.now();
+    return Date.now() + serverOffset;
+  }
+  // Milliseconds until pick 1 goes on the clock (0 = no pre-draft countdown running).
+  function countdownLeft(d) {
+    var st = d && d.meta && Number(d.meta.startsAt);
+    if (!st || d.meta.status !== "drafting" || Number(d.meta.pickIndex) !== 0) return 0;
+    return Math.max(0, st + COUNTDOWN_MS - now());
+  }
+  function inCountdown(d) { return countdownLeft(d) > 0; }
+  var countdownEndedFor = null;
+  function endCountdown(d) {
+    // Countdown is over: arm pick 1's clock from the countdown's end (server time), so the first pick gets a full clock.
+    var key = d.meta.startsAt;
+    if (countdownEndedFor === key) return;
+    countdownEndedFor = key;
+    render();
+    if (!adapter || state.spectator || !state.session.teamId || NO_CLOCK) return;
+    adapter.transaction(function (cur) {
+      if (!cur || !cur.meta || cur.meta.status !== "drafting" || Number(cur.meta.pickIndex) !== 0) return;
+      if (!cur.meta.startsAt || cur.meta.pickDeadlineMs) return;
+      var begin = Number(cur.meta.startsAt) + COUNTDOWN_MS;
+      cur.meta.pickSeconds = PICK_SECONDS;
+      cur.meta.pickStartedAt = begin;
+      cur.meta.pickDeadlineMs = begin + PICK_SECONDS * 1000;
+      return cur;
+    }).catch(function () {});
   }
 
   function esc(s) {
@@ -662,6 +689,7 @@
       try {
         if (!firebase.apps.length) firebase.initializeApp(CONFIG);
         var db = firebase.database();
+        db.ref(".info/serverTimeOffset").on("value", function (sn) { serverOffset = Number(sn.val()) || 0; });
         adapter = new FirebaseAdapter(db, DRAFT_PATH);
         return "firebase";
       } catch (e) {
@@ -867,6 +895,7 @@
   function maybeDriveBot() {
     if (!LEAGUE || state.spectator || !adapter) return;
     var d = state.draft;
+    if (inCountdown(d)) { clearBot(); return; }
     if (!d || !d.meta || d.meta.status !== "drafting") {
       clearBot();
       return;
@@ -1064,6 +1093,7 @@
   function tryAutoExpire() {
     var d = state.draft;
     if (NO_CLOCK) return;
+    if (inCountdown(d)) return;
     if (!adapter || !d || !d.meta || d.meta.status !== "drafting") return;
     // League mode: only members can write. Spectators don't try, and any failed attempt
     // (offline, rules) backs off for 5 s instead of retrying every tick.
@@ -1137,6 +1167,19 @@
     if (!d || !d.meta || d.meta.status !== "drafting") {
       if (pin) pin.classList.remove("show");
       return;
+    }
+    if (d.meta.startsAt && Number(d.meta.pickIndex) === 0) {
+      var cd = countdownLeft(d);
+      if (cd > 0) {
+        var ct = formatClock(cd);
+        ["fd-countdown", "fd-countdown-banner", "fd-pin-timer"].forEach(function (id) {
+          var n = document.getElementById(id);
+          if (n && n.textContent !== ct) n.textContent = ct;
+        });
+        updatePinVisibility();
+        return;
+      }
+      if (!d.meta.pickDeadlineMs) endCountdown(d);
     }
     var left = remainingPickMs(d);
     if (left == null) return;
@@ -1336,6 +1379,7 @@
     if (!state.session.teamId || state.busy) return;
     var d = state.draft;
     if (!d) return;
+    if (inCountdown(d)) return;
     var expected = d.meta.pickIndex;
     state.busy = true;
     state.pendingFighter = null;
@@ -1828,7 +1872,8 @@
     var pickIndex = d.meta.pickIndex;
     var onClockId = teamForPick(d.meta.snakeOrder, pickIndex);
     var onClock = d.teams[onClockId];
-    var myTurn = !state.spectator && state.session.teamId === onClockId;
+    var cdLeft = countdownLeft(d);
+    var myTurn = !state.spectator && state.session.teamId === onClockId && !cdLeft;
     var round =
       d.meta.round || Math.floor(pickIndex / ((d.meta.snakeOrder || CONFIG_ORDER).length || NUM_TEAMS)) + 1;
 
@@ -1836,7 +1881,11 @@
     var confirm = "";
 
     var leftMs = remainingPickMs(d);
-    var clockHtml = NO_CLOCK
+    var clockHtml = cdLeft
+      ? '<div class="fd-timer-wrap fd-countdown" aria-live="polite"><span class="fd-timer-label">Draft starts in</span>' +
+        '<span id="fd-countdown" class="fd-timer">' + esc(formatClock(cdLeft)) + "</span>" +
+        '<span class="fd-timer-sub">Last chance to scout the card. Pick #1 goes on the clock when this hits 0:00, then the normal ' + esc(String(d.meta.pickSeconds || PICK_SECONDS)) + ' s pick clock starts.</span></div>'
+      : NO_CLOCK
       ? '<div class="fd-timer-wrap fd-noclock" aria-live="polite"><span class="fd-timer-label">No pick clock</span>' +
         '<span class="fd-timer-sub">You\u2019re the only human, so take all the time you want. Nothing auto-picks for you.</span>' +
         lastPickHtml(d) + "</div>"
@@ -1865,7 +1914,9 @@
       '" aria-hidden="true">' +
       '<div class="fd-pin-inner">' +
       '<span class="fd-pin-who">' +
-      (myTurn
+      (cdLeft
+        ? "<strong>Draft starts in</strong>"
+        : myTurn
         ? "<strong>Your pick</strong>"
         : '<span class="fd-pin-label">On the clock</span> <strong>' +
           displayTeamName(onClockId, (onClock && onClock.name) || onClockId) +
@@ -1882,7 +1933,7 @@
         : '<span id="fd-pin-timer" class="fd-pin-timer' +
           urgentCls +
           '">' +
-          esc(formatClock(leftMs != null ? leftMs : PICK_SECONDS * 1000)) +
+          esc(cdLeft ? formatClock(cdLeft) : formatClock(leftMs != null ? leftMs : PICK_SECONDS * 1000)) +
           "</span>") +
       "</div>" +
       '<div class="fd-pin-last">' + lastPickHtml(d, "pin") + "</div>" +
@@ -1894,7 +1945,9 @@
       '<div class="fd-turn-banner' +
       (myTurn ? " mine" : "") +
       '" role="status">' +
-      (myTurn
+      (cdLeft
+        ? "Draft starts in <strong id=\"fd-countdown-banner\">" + esc(formatClock(cdLeft)) + "</strong> · get ready"
+        : myTurn
         ? "<strong>Your pick</strong> · Round " +
           esc(String(round)) +
           " · Overall #" +

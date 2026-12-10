@@ -21,6 +21,7 @@
   var MAX_SLOTS = 5;
   var MAX_PER_TEAM = 8;
   var PICK_SECONDS = 90;
+  var COUNTDOWN_SECONDS = 90;
   var BLOCK = /(garciareport|thegarcia|tgrofficial|tgradmin|tgrstaff|[a4]dm[i1l]n|m[o0]d[e3]r[a4]t[o0]r|j[a4]k[e3]p[a4][uv][l1i]|f[u]+[c]?k|fvck|phuck|sh[i1]t|b[i1]tch|cunt|d[i1]ck|c[o0]cksuck|pussy|wh[o0]re|slut|twat|wank|[a4]ssh[o0]l|b[a4]st[a4]rd|p[o0]rn|p[e3]n[i1]s|v[a4]g[i1]n[a4]|n[a4]z[i1]|h[i1]tl[e3]r|n[i1]gg|n[i1]g[a4]|f[a4]gg|f[a4]g[o0]t|r[e3]t[a4]rd|k[i1]k[e3]|ch[i1]nk|w[e3]tb[a4]ck|b[e3][a4]n[e3]r|tr[a4]nny|dyk[e3]|sp[i1]ck|g[o0][o0]k|r[a4]gh[e3][a4]d|t[o0]w[e3]lh[e3][a4]d)/;
   var MAX_SOLO = 3; // active "Play vs AI" games per account (their own cap, separate from the 5 friend leagues)
   var BOT_NAMES = {
@@ -601,6 +602,42 @@
     if (!isFinite(raw)) raw = 0;
     return Math.max(b.min, Math.min(b.max, Math.round(raw)));
   }
+  // Solo: the human's chosen draft slot (1-based). 0 = Random/unset.
+  function chosenPos(total) {
+    var v = L.meta && L.meta.draftPos != null ? Number(L.meta.draftPos) : 0;
+    if (!v || !isFinite(v) || v < 1) return 0;
+    return Math.min(Math.round(v), total);
+  }
+  function ordinal(n) {
+    var s = n % 10, t = n % 100;
+    return n + (t >= 11 && t <= 13 ? "th" : s === 1 ? "st" : s === 2 ? "nd" : s === 3 ? "rd" : "th");
+  }
+  // Read-only scout view of the fight card for the lobby.
+  function lobbyCardHtml() {
+    var card = L.card;
+    if (!card || !card.bouts || !card.bouts.length) return "";
+    var groups = [["main", "Main Card"], ["prelims", "Prelims"], ["early", "Early Prelims"]];
+    function ml(f) {
+      var ln = f && f.odds && f.odds.moneyline ? String(f.odds.moneyline) : "";
+      return ln ? ' <span class="fd-ml ' + (/^-/.test(ln) ? "fav" : "dog") + '">' + esc(ln.replace(/^-/, "\u2212")) + "</span>" : "";
+    }
+    function side(f) {
+      if (!f) return "";
+      return '<div class="lg-scout-f"><strong>' + esc(f.name) + "</strong>" + ml(f) +
+        '<span class="lg-scout-meta">' + (f.record ? esc(f.record) : "") + (f.age != null ? (f.record ? " \u00b7 " : "") + "Age " + esc(String(f.age)) : "") + "</span></div>";
+    }
+    var h = "";
+    groups.forEach(function (g) {
+      var bs = card.bouts.filter(function (b) { return g[0] === "prelims" ? (b.card === "prelims" || (b.card !== "main" && b.card !== "early")) : b.card === g[0]; });
+      if (!bs.length) return;
+      h += '<h3 class="fx-group">' + g[1] + '</h3><div class="lg-scout-grid">' + bs.map(function (b) {
+        return '<article class="lg-scout-bout"><div class="fx-bout-meta"><span class="fx-wc">' + esc(b.weightClass || "") + "</span>" + (b.label ? '<span class="fx-card-tag">' + esc(b.label) + "</span>" : "") + "</div>" +
+          '<div class="lg-scout-row">' + side(b.fighterA) + '<span class="fx-vs">VS</span>' + side(b.fighterB) + "</div></article>";
+      }).join("") + "</div>";
+    });
+    return '<section class="lg-panel lg-scout" id="lg-card-lineup"><h2>Fight <em>card lineup</em></h2>' +
+      '<p class="lg-muted">Scout the card before you start. Nothing starts until the commissioner presses <strong>Start draft</strong> below.</p>' + h + "</section>";
+  }
   function teamsLabel() {
     if (L.draft && L.draft.meta && L.draft.meta.snakeOrder) return L.draft.meta.snakeOrder.length + " teams";
     if (L.meta.status === "lobby") { var k = aiCount(), h = humanCount(); return (h + k) + " teams" + (k ? " (" + h + " + " + k + " AI)" : ""); }
@@ -669,8 +706,20 @@
     var bounds = aiBounds();
     var total = n + ai;
     var openSeats = L.meta.solo ? 0 : Math.max(0, L.meta.teamCount - n - ai);
-    for (var e = 0; e < ai; e++) rows += '<li class="lg-empty lg-ai-row"><span class="lg-pos">' + (n + e + 1) + '</span><span class="lg-team"><strong>AI team' + AI_TAG + "</strong><span>Joins when the draft starts</span></span></li>";
-    for (var o = 0; o < openSeats; o++) rows += '<li class="lg-empty"><span class="lg-pos">' + (n + ai + o + 1) + '</span><span class="lg-team"><strong>Open seat</strong><span>Waiting for a friend\u2026</span></span></li>';
+    var soloHuman = !!L.meta.solo && n === 1;
+    var pos = soloHuman ? chosenPos(total) : 0;
+    if (soloHuman && pos) {
+      // Preview: you at your chosen slot, AI teams in the remaining slots (shuffled at Start).
+      rows = "";
+      var aiLeft = ai;
+      for (var k = 1; k <= total; k++) {
+        if (k === pos) { var mm = members[0]; rows += '<li><span class="lg-pos">' + k + '</span><span class="lg-team"><strong>' + esc(mm.team) + "</strong><span>" + esc(mm.name) + " \u00b7 you \u00b7 your chosen spot</span></span></li>"; }
+        else if (aiLeft-- > 0) rows += '<li class="lg-empty lg-ai-row"><span class="lg-pos">' + k + '</span><span class="lg-team"><strong>AI team' + AI_TAG + "</strong><span>Joins when the draft starts</span></span></li>";
+      }
+    } else {
+      for (var e = 0; e < ai; e++) rows += '<li class="lg-empty lg-ai-row"><span class="lg-pos">' + (n + e + 1) + '</span><span class="lg-team"><strong>AI team' + AI_TAG + "</strong><span>Joins when the draft starts</span></span></li>";
+      for (var o = 0; o < openSeats; o++) rows += '<li class="lg-empty"><span class="lg-pos">' + (n + ai + o + 1) + '</span><span class="lg-team"><strong>Open seat</strong><span>Waiting for a friend\u2026</span></span></li>';
+    }
     var h = '<section class="lg-panel"><h2>Draft <em>order</em></h2>';
     // How many AI opponents: a clear control for the commissioner, editable until Start is pressed.
     if (commish) {
@@ -683,13 +732,23 @@
     } else if (ai) {
       h += '<p class="lg-muted"><strong>' + ai + " A.I. team" + (ai === 1 ? "" : "s") + "</strong> will join when the commissioner starts the draft.</p>";
     }
+    if (soloHuman) {
+      var pb = "";
+      for (var q = 1; q <= total; q++) pb += '<button type="button" class="lg-pos-btn' + (pos === q ? " on" : "") + '" data-act="pos-set" data-pos="' + q + '" aria-pressed="' + (pos === q) + '"' + (L.busy ? " disabled" : "") + ' aria-label="Pick ' + ordinal(q) + '">' + q + "</button>";
+      h += '<div class="lg-ai-ctl lg-pos-ctl"><div class="lg-ai-ctl-txt"><strong>Your pick spot</strong><span>' +
+        (pos ? "You're locked in to pick <strong>" + ordinal(pos) + "</strong>" + (L.posRandom ? " (chosen by Random)" : "") + "." : "Pick a spot, or press Random.") +
+        " 1 to " + total + " (you + " + ai + " A.I.). You can change this until you press Start.</span></div>" +
+        '<div class="lg-pos-grid" role="group" aria-label="Your pick spot">' + pb +
+        '<button type="button" class="lg-pos-btn lg-pos-random' + (!pos ? " on" : "") + '" data-act="pos-random" aria-pressed="' + (!pos) + '"' + (L.busy ? " disabled" : "") + '>Random</button></div></div>';
+    }
     h += '<p class="lg-muted">Snake draft: this order in odd rounds, reversed in even rounds. ' +
       (total >= 2 ? "With " + total + " teams, each team drafts <strong>" + slotsFor(total) + " fighters</strong>. " : "Needs at least 2 teams to start. ") +
-      (ai ? "The order is shuffled when the draft starts. " : "") +
+      (ai ? (pos ? "The A.I. teams fill the other spots in a shuffled order at the start. " : soloHuman ? "Random: your spot is drawn when the draft starts. " : "The order is shuffled when the draft starts. ") : "") +
       (n === 1 && ai >= 1 ? "You're the only human, so there is no pick timer: take as long as you like. " : "") +
       (L.meta.autoStartAt ? "Scheduled for " + esc(fmtTime(L.meta.autoStartAt)) + " (the draft still only starts when the commissioner presses Start). " : "") +
       (L.meta.lockAt ? "Draft must start before " + esc(fmtTime(L.meta.lockAt)) + " (first fight)." : "") + "</p>" +
       '<ol class="lg-order">' + rows + "</ol>";
+    h += "</section>" + lobbyCardHtml() + '<section class="lg-panel lg-start-panel">';
     if (L.err) h += '<p class="lg-status lg-status-err" role="alert">' + esc(L.err) + "</p>";
     if (commish) {
       h += '<div class="lg-actions">' +
@@ -701,8 +760,8 @@
     } else if (mine) {
       h += '<p class="lg-muted lg-wait">Waiting for the commissioner (<strong>' + esc(L.meta.commishName) + "</strong>) to start the draft. Keep this page open, and it'll switch to the draft room on its own.</p>";
     }
-    if (mine && !commish && !L.meta.open) h += '<p><button type="button" class="lg-link" data-act="leave">Leave this league</button></p>';
     h += "</section>";
+    if (mine && !commish && !L.meta.open) h += '<section class="lg-panel"><p><button type="button" class="lg-link" data-act="leave">Leave this league</button></p></section>';
     if (!mine && authReady) h += joinHtml(members);
     return h;
   }
@@ -821,6 +880,11 @@
     if (act === "start") startLeagueDraft();
     if (act === "ai-inc") changeAi(1);
     if (act === "ai-dec") changeAi(-1);
+    if (act === "pos-set") setPos(Number(b.getAttribute("data-pos")), false);
+    if (act === "pos-random") {
+      var tot = humanCount() + aiCount();
+      setPos(1 + Math.floor(Math.random() * tot), true);
+    }
     if (act === "save-scoring") {
       if (!isCommish() || L.meta.status !== "lobby" || L.meta.open || L.draft) return;
       var sc = readScoring("lg-ed-sc");
@@ -861,6 +925,11 @@
     var meta = { leagueName: leagueName, updatedAt: now, status: "drafting", draftLockAt: "", snakeOrder: order, turns: turns, round: 1, pickIndex: 0, slots: slots, pickSeconds: PICK_SECONDS, pickStartedAt: now, pickDeadlineMs: now + PICK_SECONDS * 1000, version: 1 };
     // Exactly one human against A.I. teams: no pick clock at all.
     if (humanN === 1) { delete meta.pickStartedAt; delete meta.pickDeadlineMs; meta.noClock = true; }
+    else {
+      // 2+ humans: 90 s pre-draft countdown on server time. startsAt = the server time the commissioner pressed Start, + 90 s.
+      meta.startsAt = firebase.database.ServerValue.TIMESTAMP; // server time of Start; countdown ends COUNTDOWN_SECONDS later
+      delete meta.pickStartedAt; delete meta.pickDeadlineMs;
+    }
     return { meta: meta, teams: teams, pool: pool, lines: lines };
   }
   function cardFighterCount(card) {
@@ -882,7 +951,15 @@
       var free = [];
       for (var i = 1; i <= L.meta.teamCount && free.length < ai; i++) if (humans.indexOf("t" + i) === -1) free.push("t" + i);
       bots = makeBots(free);
-      order = shuffle(humans.concat(free));
+      var posN = humans.length === 1 && L.meta.solo ? chosenPos(humans.length + ai) : 0;
+      if (posN) {
+        // Solo: you take your chosen spot; the A.I. teams are shuffled into the rest.
+        var aiSh = shuffle(free.slice());
+        order = [];
+        for (var z = 1; z <= humans.length + ai; z++) order.push(z === posN ? humans[0] : aiSh.shift());
+      } else {
+        order = shuffle(humans.concat(free));
+      }
     }
     L.busy = true; L.err = ""; render();
     var by = {};
@@ -900,7 +977,23 @@
     var b = aiBounds(), cur = aiCount(), next = Math.max(b.min, Math.min(b.max, cur + delta));
     if (next === cur) return;
     L.err = "";
-    rdb.ref("leagues/" + L.code + "/meta/aiTeams").set(next).catch(function () { L.err = "Couldn't change the A.I. count. The draft may have started."; render(); });
+    rdb.ref("leagues/" + L.code + "/meta/aiTeams").set(next).then(function () { clampPosAfterAi(); }).catch(function () { L.err = "Couldn't change the A.I. count. The draft may have started."; render(); });
+  }
+  function setPos(v, viaRandom) {
+    if (!isCommish() || !L.meta || !L.meta.solo || L.meta.status !== "lobby" || L.draft || L.busy) return;
+    var tot = humanCount() + aiCount();
+    if (!(v >= 1 && v <= tot)) return;
+    L.err = "";
+    rdb.ref("leagues/" + L.code + "/meta/draftPos").set(v).then(function () {
+      L.posRandom = !!viaRandom;
+      render();
+    }).catch(function () { L.err = "Couldn't save your pick spot. The draft may have started."; render(); });
+  }
+  // The AI count changed: a chosen spot past the new team count moves to the last spot.
+  function clampPosAfterAi() {
+    if (!L.meta || !L.meta.solo || L.meta.status !== "lobby" || L.meta.draftPos == null || L.draft) return;
+    var tot = humanCount() + aiCount();
+    if (Number(L.meta.draftPos) > tot) rdb.ref("leagues/" + L.code + "/meta/draftPos").set(tot).catch(function () {});
   }
   function mountDraft() {
     if (L.mounted || !L.card || !L.draft || !L.draft.meta || !L.scoringLoaded || !$("fd-app")) return;
