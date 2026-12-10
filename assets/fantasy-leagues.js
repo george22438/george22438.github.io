@@ -398,7 +398,7 @@
   function soloFormHtml(compact) {
     var cards = openCards();
     var sx = compact ? "-h" : "";
-    var head = '<div class="lg-solo-head"><span class="lg-kicker">No friends needed</span><h2 class="lg-solo-title">Play against <em>A.I.</em></h2>' +
+    var head = '<div class="lg-solo-head"><p class="lg-solo-tagline">Friends that don\u2019t match your interests or don\u2019t have time? No worries! The Garcia Report is here for YOU.</p><h2 class="lg-solo-title">Play against <em>A.I.</em></h2>' +
       '<p class="lg-muted">Draft against A.I. teams right now, no waiting and no invite links. Each A.I. team plays differently: one leans on favorites, one hunts underdogs, one chases finishers, one grinds on the mat.</p></div>';
     if (!cards.length) return compact ? "" : head + '<p class="lg-muted">No upcoming UFC card is open for drafting right now. Check back when the next card is posted.</p>';
     if (!me) {

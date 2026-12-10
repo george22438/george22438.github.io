@@ -3819,3 +3819,5 @@ footer p { color: var(--muted); font-size: 0.8rem; }
 .lg-scout-f { flex: 1 1 0; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 0.15rem 0.4rem; }
 .lg-scout-f strong { color: #fff; font-size: 0.95rem; line-height: 1.2; }
 .lg-scout-meta { flex-basis: 100%; font-size: 0.74rem; color: var(--muted); }
+
+.lg-solo-head .lg-solo-tagline { color: var(--gold); font-size: 0.95rem; font-weight: 700; line-height: 1.4; margin: 0 0 0.45rem; }
