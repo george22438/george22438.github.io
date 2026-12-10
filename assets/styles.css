@@ -3001,25 +3001,25 @@ footer p { color: var(--muted); font-size: 0.8rem; }
   margin-top: -0.45rem;
 }
 
-/* White boxing banner: black lettering, dark-red accent */
+/* Red boxing banner: white lettering, black accents */
 .ncb-boxing {
-  --ncb-bg: #FFFFFF;
-  --ncb-fg: #111111;
+  --ncb-bg: var(--red);
+  --ncb-fg: #FFFFFF;
   --ncb-cta-bg: #111111;
   --ncb-cta-fg: #FFFFFF;
-  --ncb-kicker-bg: #7A0000;
+  --ncb-kicker-bg: #111111;
   --ncb-kicker-fg: #FFFFFF;
   --ncb-border: #111111;
-  --ncb-label: #7A0000;
-  box-shadow: 0 2px 0 #7A0000, 0 6px 18px rgba(0, 0, 0, 0.35);
+  --ncb-label: #111111;
+  box-shadow: 0 2px 0 #000, 0 6px 18px rgba(0, 0, 0, 0.35);
 }
 .ncb-boxing:hover,
 .ncb-boxing:focus-visible {
-  box-shadow: 0 2px 0 #7A0000, 0 8px 22px rgba(0, 0, 0, 0.45);
+  box-shadow: 0 2px 0 #000, 0 8px 22px rgba(0, 0, 0, 0.45);
 }
 .ncb-boxing:hover .ncb-cta,
 .ncb-boxing:focus-visible .ncb-cta {
-  background: #7A0000;
+  background: #000000;
   color: #FFFFFF;
 }
 
@@ -3935,5 +3935,8 @@ footer p { color: var(--muted); font-size: 0.8rem; }
 .pk-home-link--fantasy a { background: #1d4ed8; }
 .pk-home-link:has(+ .pk-home-link--fantasy) { margin-bottom: 0.75rem; }
 @media (max-width: 640px) { .pk-home-link:has(+ .pk-home-link--fantasy) { margin-bottom: 0.6rem; } }
-.pk-home-text .pk-brand-w { color: #ffffff; }
-.pk-home-text .pk-brand-r { color: var(--red); -webkit-text-stroke: 0; text-shadow: -1px -1px 0 #000, 1px -1px 0 #000, -1px 1px 0 #000, 1px 1px 0 #000, 0 0 3px #000; }
+/* White Pick'em banner */
+.pk-home-link:not(.pk-home-link--fantasy) a { background: #ffffff; color: #111111; }
+.pk-home-link:not(.pk-home-link--fantasy) a:focus-visible { outline-color: #111111; }
+.pk-home-text .pk-brand-w { color: #111111; font-weight: 800; }
+.pk-home-text .pk-brand-r { color: var(--red); font-weight: 800; }
