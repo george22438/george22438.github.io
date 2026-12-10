@@ -80,6 +80,32 @@
     for (var i = 0; i < (SEED.cards || []).length; i++) if (SEED.cards[i].key === k) return SEED.cards[i];
     return null;
   }
+  // ---------- Sport (UFC | Boxing, Dec 9, 2026): one engine, a sport flag on each card and league (meta.sport).
+  var SPORT_LS = "tgrFantasySport";
+  var PICK_SPORT = (function () {
+    var q = (location.search.match(/[?&]sport=(ufc|boxing)/) || [])[1];
+    if (q) return q;
+    try { var v = localStorage.getItem(SPORT_LS); if (v === "ufc" || v === "boxing") return v; } catch (e) {}
+    return "ufc";
+  })();
+  function sportOf(x) { return x && x.sport === "boxing" ? "boxing" : "ufc"; }
+  function SX(sport) { return SCR.sport(sport === "boxing" ? "boxing" : "ufc"); }
+  function sportName(sp) { return sp === "boxing" ? "boxing" : "UFC"; }
+  function sportChip(sp) { return '<span class="lg-chip lg-chip-sport lg-sp-' + (sp === "boxing" ? "boxing" : "ufc") + '">' + (sp === "boxing" ? "\uD83E\uDD4A Boxing" : "UFC") + "</span>"; }
+  function sportToggleHtml() {
+    return '<div class="lg-sport" role="group" aria-label="Sport">' + ["ufc", "boxing"].map(function (sp) {
+      var n = openCards(sp).length;
+      return '<button type="button" class="lg-sport-btn' + (PICK_SPORT === sp ? " on" : "") + '" data-act="sport" data-sport="' + sp + '" aria-pressed="' + (PICK_SPORT === sp) + '">' +
+        (sp === "boxing" ? "\uD83E\uDD4A Boxing" : "UFC") + "<small>" + (n ? n + " card" + (n === 1 ? "" : "s") + " open" : "No card open") + "</small></button>";
+    }).join("") + "</div>";
+  }
+  function setSport(sp) {
+    if (sp !== "ufc" && sp !== "boxing") return;
+    PICK_SPORT = sp;
+    try { localStorage.setItem(SPORT_LS, sp); } catch (e) {}
+    delete SC_EDIT["lg-new-sc"]; delete SC_EDIT["lg-solo-sc"]; // the two sports have different scoring fields
+    render();
+  }
   function leagueUrl(code) { return "/fantasy/league/?code=" + encodeURIComponent(code); }
   function absLeagueUrl(code) { return location.origin + leagueUrl(code); }
   function underdogMult(line) {
@@ -97,13 +123,22 @@
   }
   var AI_TAG = ' <span class="lg-ai" title="AI-controlled team">AI</span>';
   /** One AI team per seat, strategies mixed (never all alike), unique fun names. Names are all filter-safe. */
-  function makeBots(seats) {
-    var strategies = shuffle(["favorites", "underdogs", "finisher", "grappler", "balanced"]);
+  // Boxing A.I. styles: favorites, upset hunter (underdogs), KO hunter (finisher), balanced. No grappler.
+  var BOX_BOT_NAMES = {
+    favorites: ["Chalk Charlie", "Sure Thing Sid", "Favorite Frank", "Safe Hands Hank"],
+    underdogs: ["Upset Ursula", "Longshot Lou", "Underdog Uma", "Dark Horse Dana"],
+    finisher: ["Knockout Kenny", "Lights Out Larry", "Highlight Reel Rita", "One Punch Paulie"],
+    balanced: ["Balanced Bart", "Even Steven", "Ring Savvy Sue", "Ringside Casey"],
+  };
+  function makeBots(seats, sport) {
+    var boxing = sport === "boxing";
+    var NAMES = boxing ? BOX_BOT_NAMES : BOT_NAMES;
+    var strategies = shuffle(boxing ? ["favorites", "underdogs", "finisher", "balanced"] : ["favorites", "underdogs", "finisher", "grappler", "balanced"]);
     var used = {}, out = {};
     seats.forEach(function (seat, i) {
       var strat = strategies[i % strategies.length];
-      var pool = shuffle(BOT_NAMES[strat]).filter(function (n) { return !used[n]; });
-      if (!pool.length) pool = shuffle(BOT_NAMES.balanced).filter(function (n) { return !used[n]; });
+      var pool = shuffle(NAMES[strat]).filter(function (n) { return !used[n]; });
+      if (!pool.length) pool = shuffle(NAMES.balanced).filter(function (n) { return !used[n]; });
       var name = pool[0];
       used[name] = 1;
       out[seat] = { name: name, strategy: strat, ai: true };
@@ -115,7 +150,7 @@
     return Array.isArray(v) ? v.filter(Boolean) : Object.keys(v).map(function (k) { return v[k]; }).filter(Boolean);
   }
   // Standings math lives in league-scoring.js (the same file finalize uses on the box).
-  function computeStandings() { return SCR.computeStandings(L.draft, L.stats, L.points, L.members, L.scoring); }
+  function computeStandings() { return SCR.computeStandings(L.draft, L.stats, L.points, L.members, L.scoring, sportOf(L.meta)); }
 
   // ---------- Scoring settings (custom scoring per league)
   var SC_EDIT = {}; // in-progress form values by form prefix, so re-renders don't wipe what's typed
@@ -125,14 +160,15 @@
     return saved[key];
   }
   function fmtN(n) { return String(Math.round(Number(n) * 100) / 100); }
-  function scoringFormHtml(px, savedRaw) {
-    var saved = savedRaw && savedRaw.preset === "custom" ? SCR.normalize(savedRaw) : SCR.customDefaults();
+  function scoringFormHtml(px, savedRaw, sport) {
+    var X = SX(sport);
+    var saved = savedRaw && savedRaw.preset === "custom" ? X.normalize(savedRaw) : X.customDefaults();
     var preset = scVal(px, "preset", { preset: savedRaw && savedRaw.preset === "custom" ? "custom" : "standard" });
     var custom = preset === "custom";
     var groups = {};
-    SCR.FIELDS.forEach(function (f) { (groups[f.group] = groups[f.group] || []).push(f); });
+    X.FIELDS.forEach(function (f) { (groups[f.group] = groups[f.group] || []).push(f); });
     var grid = Object.keys(groups).map(function (g) {
-      return '<fieldset class="lg-sc-group"><legend>' + esc(g === "Win" ? "Win method" : g === "Bonus" ? "Bonuses" : "Fight stats") + "</legend>" + groups[g].map(function (f) {
+      return '<fieldset class="lg-sc-group"><legend>' + esc(g === "Win" ? "Win method" : g === "Bonus" ? "Bonuses" : g === "Penalty" ? "Penalties (subtracted)" : "Fight stats") + "</legend>" + groups[g].map(function (f) {
         return '<label class="lg-sc-f"><span class="lg-sc-l">' + esc(f.label) + (f.tip ? "<small>" + esc(f.tip) + "</small>" : "") + "</span>" +
           '<span class="lg-sc-in"><input type="number" inputmode="decimal" min="0" max="' + f.max + '" step="' + f.step + '" id="' + px + "-" + f.key + '" data-sc-in="' + px + '" data-sc-key="' + f.key + '" value="' + esc(fmtN(scVal(px, f.key, saved))) + '" /><em>' + esc(f.unit) + "</em></span></label>";
       }).join("") + "</fieldset>";
@@ -143,45 +179,50 @@
     return '<div class="lg-sc" id="' + px + '">' +
       '<label class="lg-field"><span>Scoring</span><select id="' + px + '-preset" data-sc-in="' + px + '" data-sc-key="preset" data-sc-preset="' + px + '">' +
       '<option value="standard"' + (custom ? "" : " selected") + '>Garcia Report standard</option><option value="custom"' + (custom ? " selected" : "") + ">Custom</option></select></label>" +
-      '<div class="lg-sc-grid" id="' + px + '-grid"' + (custom ? "" : " hidden") + ">" + grid + '<fieldset class="lg-sc-group"><legend>Boost</legend>' + dogSel + "</fieldset>" +
-      '<p class="lg-fine">Set any category to 0 to turn it off. Decimals are fine (like 0.25 per strike). Ground control is new: it pays per minute on top, prorated by the second.</p>' +
-      '<p class="lg-fine"><button type="button" class="lg-link" data-act="sc-reset" data-px="' + px + '">Reset to the standard values</button></p></div></div>';
+      '<div class="lg-sc-grid" id="' + px + '-grid"' + (custom ? "" : " hidden") + ">" + grid + (X.boost ? '<fieldset class="lg-sc-group"><legend>Boost</legend>' + dogSel + "</fieldset>" : "") +
+      (X.boost ? '<p class="lg-fine">Set any category to 0 to turn it off. Decimals are fine (like 0.25 per strike). Ground control is new: it pays per minute on top, prorated by the second.</p>'
+        : '<p class="lg-fine">Set any category to 0 to turn it off. Decimals are fine. KO bonuses add on top of the KO/TKO win. Penalties are entered as positive numbers and subtracted.</p>') +
+      '<p class="lg-fine"><button type="button" class="lg-link" data-act="sc-reset" data-px="' + px + '" data-sport="' + X.id + '">Reset to the standard values</button></p></div></div>';
   }
   /** -> {s: null} for standard, {s: settings} for custom, or {err}. */
-  function readScoring(px) {
+  function readScoring(px, sport) {
+    var X = SX(sport);
     var pr = $(px + "-preset");
     if (!pr || pr.value !== "custom") return { s: null };
-    var out = { preset: "custom", dog: ($(px + "-dog") || {}).value || "standard" };
-    SCR.FIELDS.forEach(function (f) {
+    var out = X.boost ? { preset: "custom", dog: ($(px + "-dog") || {}).value || "standard" } : { preset: "custom" };
+    X.FIELDS.forEach(function (f) {
       var el = $(px + "-" + f.key), raw = el ? String(el.value).trim() : "";
       out[f.key] = raw === "" ? NaN : Math.round(Number(raw) * 100) / 100;
     });
-    var err = SCR.validate(out);
+    var err = X.validate(out);
     if (err) return { err: err };
-    if (SCR.isStandard(out)) return { s: null }; // custom form left at the standard numbers
+    if (X.isStandard(out)) return { s: null }; // custom form left at the standard numbers
     return { s: out };
   }
-  function scoringListHtml(raw) {
-    var s = SCR.normalize(raw);
-    var items = SCR.FIELDS.map(function (f) {
+  function scoringListHtml(raw, sport) {
+    var X = SX(sport);
+    var s = X.normalize(raw);
+    var items = X.FIELDS.map(function (f) {
       var v = s[f.key];
-      return '<li class="' + (v > 0 ? "" : "off") + '"><span>' + esc(f.label) + "</span><strong>" + (v > 0 ? esc(fmtN(v)) + (f.unit === "per min" ? " / min" : f.unit === "each" ? " each" : "") : "Off") + "</strong></li>";
+      return '<li class="' + (v > 0 ? "" : "off") + '"><span>' + esc(f.label) + "</span><strong>" + (v > 0 ? (f.neg ? "\u2212" : "") + esc(fmtN(v)) + (f.unit === "per min" ? " / min" : f.unit === "each" ? " each" : "") : "Off") + "</strong></li>";
     }).join("");
-    items += '<li class="' + (s.dog === "off" ? "off" : "") + '"><span>\uD83D\uDC36 Underdog win boost</span><strong>' + (s.dog === "standard" ? "Standard" : s.dog === "mild" ? "Mild (half)" : "Off") + "</strong></li>";
+    if (X.boost) items += '<li class="' + (s.dog === "off" ? "off" : "") + '"><span>\uD83D\uDC36 Underdog win boost</span><strong>' + (s.dog === "standard" ? "Standard" : s.dog === "mild" ? "Mild (half)" : "Off") + "</strong></li>";
     return '<ul class="lg-sc-list">' + items + "</ul>" +
-      (s.gc > 0 ? '<p class="lg-fine"><strong>Ground control:</strong> ' + esc(SCR.FIELDS.filter(function (f) { return f.key === "gc"; })[0].tip) + "</p>" : "");
+      (X.boost && s.gc > 0 ? '<p class="lg-fine"><strong>Ground control:</strong> ' + esc(SCR.FIELDS.filter(function (f) { return f.key === "gc"; })[0].tip) + "</p>" : "") +
+      (X.boost ? "" : '<p class="lg-fine">Boxing points come from the official result (winner, method, round), title status and knockdowns from the fight reports. The upset win goes to a boxer who beats the pre-fight favorite (lines locked when your draft started).</p>');
   }
-  function scoringBadge(raw) {
-    return SCR.isStandard(raw) ? '<span class="lg-std">Garcia Report standard</span>' : '<span class="lg-custom">Custom scoring</span>';
+  function scoringBadge(raw, sport) {
+    return SX(sport).isStandard(raw) ? '<span class="lg-std">Garcia Report standard</span>' : '<span class="lg-custom">Custom scoring</span>';
   }
   function scoringPanelHtml() {
     var raw = L.scoring || null;
     var editable = isCommish() && L.meta.status === "lobby" && !L.meta.open && !L.draft;
-    var h = '<section class="lg-panel lg-sc-panel" id="lg-sc-panel"><h2>Scoring <em>rules</em> ' + scoringBadge(raw) + "</h2>";
+    var sp = sportOf(L.meta);
+    var h = '<section class="lg-panel lg-sc-panel" id="lg-sc-panel"><h2>Scoring <em>rules</em> ' + scoringBadge(raw, sp) + "</h2>";
     if (L.meta.open) h += '<p class="lg-muted">The Open always plays Garcia Report standard rules.</p>';
-    h += scoringListHtml(raw);
+    h += scoringListHtml(raw, sp);
     if (editable) {
-      h += '<details class="lg-sc-edit"' + (SC_EDIT["lg-ed-sc"] ? " open" : "") + "><summary>Change the scoring (commissioner)</summary>" + scoringFormHtml("lg-ed-sc", raw) +
+      h += '<details class="lg-sc-edit"' + (SC_EDIT["lg-ed-sc"] ? " open" : "") + "><summary>Change the scoring (commissioner)</summary>" + scoringFormHtml("lg-ed-sc", raw, sp) +
         '<div class="lg-actions"><button type="button" class="lg-btn lg-btn-primary" data-act="save-scoring">Save scoring</button></div>' +
         '<p class="lg-status" id="lg-sc-status" role="status"></p><p class="lg-fine">Everyone in the league sees these rules. They lock when the draft starts.</p></details>';
     } else if (L.meta.status !== "lobby" || L.draft) {
@@ -383,7 +424,7 @@
     if (myLeagues == null) return '<p class="lg-muted">Loading your leagues\u2026</p>';
     var rows = myLeagues.map(function (r) {
       var card = cardByKey(r.meta.cardKey);
-      return '<li><a href="' + leagueUrl(r.code) + '"><strong>' + esc(r.meta.name) + '</strong> ' + statusChip(r.meta, r.draft) + (r.meta.solo ? ' <span class="lg-chip lg-chip-ai">vs A.I.</span>' : "") +
+      return '<li><a href="' + leagueUrl(r.code) + '"><strong>' + esc(r.meta.name) + '</strong> ' + statusChip(r.meta, r.draft) + (r.meta.solo ? ' <span class="lg-chip lg-chip-ai">vs A.I.</span>' : "") + (sportOf(r.meta) === "boxing" ? " " + sportChip("boxing") : "") +
         '<span class="lg-muted">' + esc(card ? card.shortName + " \u00b7 " + card.dateLabel : r.meta.cardKey) + " \u00b7 " + esc(r.member.team) + (r.meta.commish === me.uid ? " \u00b7 Commissioner" : "") + "</span></a></li>";
     }).join("");
     var hist = (myHistory || []).slice(0, compact ? 3 : 10).map(function (h) {
@@ -398,14 +439,17 @@
   // ---------- Play against A.I. (solo league: you + A.I. teams, draft starts right away)
   // Replaced the public "Garcia Report Open" on Dec 9, 2026.
   function soloFormHtml(compact) {
-    var cards = openCards();
+    var cards = openCards(PICK_SPORT), boxing = PICK_SPORT === "boxing";
     var sx = compact ? "-h" : "";
     var head = '<div class="lg-solo-head"><p class="lg-solo-tagline">Friends that don\u2019t match your interests or don\u2019t have time? No worries! <span class="lg-tg-w">The Garcia</span> <span class="lg-tg-r">Report</span> is here for YOU.</p><h2 class="lg-solo-title">Play against <em>A.I.</em></h2>' +
-      '<p class="lg-muted">Draft against A.I. teams right now, no waiting and no invite links. Each A.I. team plays differently: one leans on favorites, one hunts underdogs, one chases finishers, one grinds on the mat.</p></div>';
-    if (!cards.length) return compact ? "" : head + '<p class="lg-muted">No upcoming UFC card is open for drafting right now. Check back when the next card is posted.</p>';
+      sportToggleHtml() +
+      '<p class="lg-muted">Draft against A.I. teams right now, no waiting and no invite links. ' + (boxing
+        ? "Each A.I. team plays differently: one leans on favorites, one hunts upsets, one chases knockouts, one keeps it balanced."
+        : "Each A.I. team plays differently: one leans on favorites, one hunts underdogs, one chases finishers, one grinds on the mat.") + "</p></div>";
+    if (!cards.length) return head + '<p class="lg-muted">' + esc(noCardText(PICK_SPORT)) + "</p>";
     if (!me) {
       // Signed out: one tap takes you to the sign-in box just below.
-      if (compact) return head + '<a class="lg-btn lg-btn-primary lg-solo-cta" href="/fantasy/leagues/#vs-ai">Play against A.I.</a><p class="lg-fine">Sign in or make a username in 10 seconds, then start.</p>';
+      if (compact) return head + '<a class="lg-btn lg-btn-primary lg-solo-cta" href="/fantasy/leagues/?sport=' + PICK_SPORT + '#vs-ai">Play against A.I.</a><p class="lg-fine">Sign in or make a username in 10 seconds, then start.</p>';
       return head + '<button type="button" class="lg-btn lg-btn-primary lg-solo-cta" data-act="solo-signin">Play against A.I.</button>' +
         '<p class="lg-fine">Sign in or pick a username below (10 seconds), then tap it again. Private to you: you + 7 A.I. teams by default.</p>';
     }
@@ -420,31 +464,35 @@
       '<p class="lg-status" id="lg-solo-status' + sx + '" role="status"></p>' +
       '<details class="lg-solo-opts"' + (SC_EDIT["lg-solo-sc" + sx] ? " open" : "") + '><summary>Options: team count' + (compact ? "" : " and scoring") + "</summary>" +
       '<label class="lg-field"><span>Starting A.I. teams (you can change this before you start)</span><select id="lg-solo-teams' + sx + '">' + teamOpts + "</select></label>" +
-      (compact ? "" : scoringFormHtml("lg-solo-sc", null)) + "</details>" +
+      (compact ? "" : scoringFormHtml("lg-solo-sc", null, PICK_SPORT)) + "</details>" +
       '<p class="lg-fine">Private to you. ' + (cards[0].shortName ? esc(cards[0].shortName) + " \u00b7 " : "") + "8 teams by default (you + 7 A.I.). Up to " + MAX_SOLO + " A.I. games at a time." +
       (compact ? ' <a href="/fantasy/leagues/#vs-ai">Custom scoring on the Leagues page</a>.' : "") + "</p>";
   }
 
   // ---------- /fantasy/leagues/ : create + join
-  function openCards() {
+  function openCards(sport) {
     var now = Date.now();
-    return (SEED.cards || []).filter(function (c) { return c.lockAt && c.lockAt > now; });
+    return (SEED.cards || []).filter(function (c) { return c.lockAt && c.lockAt > now && (!sport || sportOf(c) === sport); });
+  }
+  function noCardText(sp) {
+    var other = sp === "boxing" ? "ufc" : "boxing";
+    return "No upcoming " + sportName(sp) + " card is open for drafting right now." + (openCards(other).length ? " Switch to " + (other === "boxing" ? "Boxing" : "UFC") + " above, or check back when the next card is posted." : " Check back when the next card is posted.");
   }
   function leaguesPageHtml() {
-    var cards = openCards();
+    var cards = openCards(PICK_SPORT);
     var cardOpts = cards.map(function (c) { return '<option value="' + esc(c.key) + '">' + esc(c.shortName + " \u00b7 " + c.dateLabel + " (" + c.fighters + " fighters)") + "</option>"; }).join("");
     var teamOpts = "";
     for (var n = 2; n <= 8; n++) teamOpts += '<option value="' + n + '"' + (n === 4 ? " selected" : "") + ">" + n + " teams</option>";
     var createForm = !me
       ? '<p class="lg-muted">Sign in above to create a league.</p>'
       : !cards.length
-        ? '<p class="lg-muted">No upcoming UFC card is open for drafting right now. Check back when the next card is posted.</p>'
-        : '<div class="lg-form">' +
+        ? sportToggleHtml() + '<p class="lg-muted">' + esc(noCardText(PICK_SPORT)) + "</p>"
+        : sportToggleHtml() + '<div class="lg-form">' +
           '<label class="lg-field"><span>League name</span><input id="lg-new-name" type="text" maxlength="32" placeholder="e.g. Fresno Fight Club" /></label>' +
-          '<label class="lg-field"><span>UFC card</span><select id="lg-new-card">' + cardOpts + "</select></label>" +
+          '<label class="lg-field"><span>' + (PICK_SPORT === "boxing" ? "Boxing card" : "UFC card") + '</span><select id="lg-new-card">' + cardOpts + "</select></label>" +
           '<label class="lg-field"><span>Max teams</span><select id="lg-new-teams">' + teamOpts + "</select></label>" +
           '<label class="lg-field"><span>Your team name</span><input id="lg-new-team" type="text" maxlength="24" value="' + esc(me.name) + '" /></label>' +
-          scoringFormHtml("lg-new-sc", null) +
+          scoringFormHtml("lg-new-sc", null, PICK_SPORT) +
           '<button type="button" class="lg-btn lg-btn-primary" data-act="create-league">Create league</button>' +
           '<p class="lg-status" id="lg-create-status" role="status"></p>' +
           '<p class="lg-fine">You\'ll get a join link to text your friends. You\'re the commissioner: you set the draft order and press Start. Picks per team depend on how many join (up to ' + MAX_PER_TEAM + ").</p></div>";
@@ -461,14 +509,15 @@
   function rulesHtml(leaguePage) {
     return '<section class="lg-panel lg-rules"><h2>How it <em>works</em></h2><ol class="lg-steps">' +
       "<li><strong>Sign in</strong> with your Pick'em username and PIN, or make one in 10 seconds.</li>" +
-      "<li><strong>Create a league</strong> for the next UFC card and text the join link to your friends.</li>" +
+      "<li><strong>Create a league</strong> for the next UFC or boxing card and text the join link to your friends.</li>" +
       "<li><strong>Friends join</strong> from the link and name their team. The commissioner sets the draft order and presses Start.</li>" +
       "<li><strong>No friends yet?</strong> Tap <em>Play against A.I.</em> and A.I. teams fill the other seats.</li>" +
       "<li><strong>Live snake draft:</strong> 90 seconds a pick, auto-pick if the clock runs out. You can draft both fighters from one bout.</li>" +
       "<li><strong>Scoring is automatic</strong> after the card. Standings show up on your league page.</li></ol>" +
       (leaguePage ? '<p class="lg-muted">This league\'s point values are in <a href="#lg-sc-panel">Scoring rules</a> above.</p></section>' :
       '<p class="lg-muted"><strong>Commissioners can customize scoring:</strong> change any point value, turn categories off, add ground control (points per minute on top), and pick a standard, mild or no underdog boost.</p>' +
-      '<p class="lg-muted"><strong>Garcia Report standard scoring:</strong> UD win 10 \u00b7 MD 8 \u00b7 SD 6 \u00b7 KO/TKO or submission 25 \u00b7 draw 5 \u00b7 knockdown 5 \u00b7 takedown 3 \u00b7 takedown stopped 3 \u00b7 significant strike 0.25 \u00b7 FOTN / POTN +5 each.</p>' +
+      '<p class="lg-muted"><strong>\uD83E\uDD4A Boxing standard scoring:</strong> ' + esc(SX("boxing").summary(null)) + ". Commissioners can change any value.</p>" +
+      '<p class="lg-muted"><strong>UFC standard scoring:</strong> UD win 10 \u00b7 MD 8 \u00b7 SD 6 \u00b7 KO/TKO or submission 25 \u00b7 draw 5 \u00b7 knockdown 5 \u00b7 takedown 3 \u00b7 takedown stopped 3 \u00b7 significant strike 0.25 \u00b7 FOTN / POTN +5 each.</p>' +
       '<p class="lg-muted"><strong>\uD83D\uDC36 Underdog win boost:</strong> ' + esc(DOG_SUMMARY) + "</p></section>");
   }
   function genCode() {
@@ -497,7 +546,7 @@
     if (err) return setStatus("lg-create-status", "Team name: " + err, "err");
     var card = cardByKey(cardKey);
     if (!card) return setStatus("lg-create-status", "Pick a card.", "err");
-    var sc = readScoring("lg-new-sc");
+    var sc = readScoring("lg-new-sc", sportOf(card));
     if (sc.err) return setStatus("lg-create-status", "Scoring: " + sc.err, "err");
     setStatus("lg-create-status", "Creating\u2026");
     var code, slot;
@@ -515,7 +564,7 @@
           if (m.exists() && ++tries < 5) return attempt();
           var p = {};
           var sv = firebase.database.ServerValue.TIMESTAMP;
-          p["leagues/" + code + "/meta"] = { name: name, cardKey: cardKey, lockAt: fc.lockAt, teamCount: teams, maxSeat: "t" + teams, commish: me.uid, commishName: me.name, createdAt: sv, status: "lobby", slot: slot };
+          p["leagues/" + code + "/meta"] = { name: name, cardKey: cardKey, lockAt: fc.lockAt, teamCount: teams, maxSeat: "t" + teams, commish: me.uid, commishName: me.name, createdAt: sv, status: "lobby", slot: slot, sport: sportOf(card) };
           p["leagues/" + code + "/seats/t1"] = me.uid;
           p["leagues/" + code + "/members/" + me.uid] = { name: me.name, team: team, seat: "t1", joinedAt: sv, slot: slot };
           p["userLeagues/" + me.uid + "/" + slot] = code;
@@ -540,7 +589,7 @@
     var card = cardByKey(cardKey);
     var st = "lg-solo-status" + suffix;
     if (!me || !card) return setStatus(st, "Sign in first.", "err");
-    var sc = suffix ? { s: null } : readScoring("lg-solo-sc");
+    var sc = suffix ? { s: null } : readScoring("lg-solo-sc", sportOf(card));
     if (sc.err) return setStatus(st, "Scoring: " + sc.err, "err");
     setStatus(st, "Setting up your game\u2026");
     var code, slot, cardData, fc;
@@ -553,7 +602,7 @@
       if (!fc || fc.status !== "open") throw new Error("card");
       code = genCode();
       var p = {}, sv = firebase.database.ServerValue.TIMESTAMP;
-      p["leagues/" + code + "/meta"] = { name: "Play against A.I.", cardKey: cardKey, lockAt: fc.lockAt, teamCount: 8, maxSeat: "t8", aiTeams: Math.max(1, Math.min(7, teams - 1)), commish: me.uid, commishName: me.name, createdAt: sv, status: "lobby", slot: slot, solo: true };
+      p["leagues/" + code + "/meta"] = { name: "Play against A.I.", cardKey: cardKey, lockAt: fc.lockAt, teamCount: 8, maxSeat: "t8", aiTeams: Math.max(1, Math.min(7, teams - 1)), commish: me.uid, commishName: me.name, createdAt: sv, status: "lobby", slot: slot, solo: true, sport: sportOf(card) };
       p["leagues/" + code + "/seats/t1"] = me.uid;
       p["leagues/" + code + "/members/" + me.uid] = { name: me.name, team: me.name, seat: "t1", joinedAt: sv, slot: slot };
       p["userLeagues/" + me.uid + "/" + slot] = code;
@@ -648,7 +697,7 @@
 
   function inviteText() {
     var card = L.card || cardByKey(L.meta.cardKey) || {};
-    return "Join my Garcia Report Fantasy league \"" + L.meta.name + "\" for " + (card.shortName || "the next UFC card") + "! Code " + L.code + ": " + absLeagueUrl(L.code);
+    return "Join my Garcia Report Fantasy league \"" + L.meta.name + "\" for " + (card.shortName || "the next card") + "! Code " + L.code + ": " + absLeagueUrl(L.code);
   }
   function leagueHtml() {
     if (L.meta === undefined) return '<p class="lg-muted">Loading league\u2026</p>';
@@ -661,7 +710,7 @@
     var mine = myMember();
     var status = L.meta.status;
     var draftStatus = L.draft && L.draft.meta && L.draft.meta.status;
-    var h = '<div class="lg-hero"><span class="badge">' + (L.meta.solo ? "Play against A.I." : L.meta.open ? "Retired public league" : "Fantasy league") + "</span><h1>" + esc(L.meta.name) + "</h1>" +
+    var h = '<div class="lg-hero"><span class="badge">' + (L.meta.solo ? "Play against A.I." : L.meta.open ? "Retired public league" : "Fantasy league") + "</span> " + sportChip(sportOf(L.meta)) + "<h1>" + esc(L.meta.name) + "</h1>" +
       '<p class="lead">' + esc((card.name || L.meta.cardKey) + (card.dateLabel ? " \u00b7 " + card.dateLabel : "")) + "</p>" +
       '<p class="lg-meta" id="lg-meta-line">' + metaLineInner(members, draftStatus) + "</p></div>";
 
@@ -792,7 +841,7 @@
       }).join("");
       return '<li class="lg-st-row' + (me && myMember() && myMember().seat === t.seat ? " mine" : "") + '"><details><summary><span class="lg-pos">' + (i + 1) + '</span><span class="lg-team"><strong>' + esc(t.team) + (t.ai ? AI_TAG : "") + "</strong><span>" + (t.ai ? "AI team" : esc(t.owner)) + '</span></span><span class="lg-pts">' + (scored ? esc(String(t.pts)) : "0") + '</span></summary><ul class="lg-fighters">' + fighters + "</ul></details></li>";
     }).join("");
-    return '<h2>League <em>standings</em> ' + (SCR.isStandard(L.scoring) ? "" : '<span class="lg-custom">Custom scoring</span>') + "</h2>" +
+    return '<h2>League <em>standings</em> ' + (SX(sportOf(L.meta)).isStandard(L.scoring) ? "" : '<span class="lg-custom">Custom scoring</span>') + "</h2>" +
       (scored ? '<p class="lg-muted">Points are in. Tap a team to see each fighter.</p>' : '<p class="lg-muted">Points post automatically after the card is scored. Tap a team to see its roster.</p>') +
       '<ol class="lg-standings">' + rows + "</ol>";
   }
@@ -889,7 +938,7 @@
     }
     if (act === "save-scoring") {
       if (!isCommish() || L.meta.status !== "lobby" || L.meta.open || L.draft) return;
-      var sc = readScoring("lg-ed-sc");
+      var sc = readScoring("lg-ed-sc", sportOf(L.meta));
       if (sc.err) return setStatus("lg-sc-status", sc.err, "err");
       setStatus("lg-sc-status", "Saving\u2026");
       rdb.ref("leagues/" + code + "/scoring").set(sc.s).then(function () {
@@ -952,7 +1001,7 @@
       // The chosen number of A.I. teams take free seats, then the whole table is shuffled.
       var free = [];
       for (var i = 1; i <= L.meta.teamCount && free.length < ai; i++) if (humans.indexOf("t" + i) === -1) free.push("t" + i);
-      bots = makeBots(free);
+      bots = makeBots(free, sportOf(L.meta));
       var posN = humans.length === 1 && L.meta.solo ? chosenPos(humans.length + ai) : 0;
       if (posN) {
         // Solo: you take your chosen spot; the A.I. teams are shuffled into the rest.
@@ -1017,7 +1066,7 @@
     var seed = {
       leagueName: L.meta.name,
       title: L.meta.name,
-      draftTitle: L.meta.name + " \u00b7 Live draft",
+      draftTitle: L.meta.name + " \u00b7 " + (sportOf(L.meta) === "boxing" ? "Boxing" : "UFC") + " live draft",
       subtitle: (L.card.name || "") + (L.card.dateLabel ? " \u00b7 " + L.card.dateLabel : ""),
       event: { aka: L.card.shortName },
       format: { fightersPerTeam: d.meta.slots, pickSeconds: d.meta.pickSeconds || PICK_SECONDS, rounds: d.meta.slots, draftType: "snake" },
@@ -1029,8 +1078,8 @@
       crowned: [],
       teams: d.meta.snakeOrder.map(function (s) { var m = bySeat[s] || {}; var t = (d.teams || {})[s] || {}; return { id: s, name: m.team || t.name || s, coach: m.name || t.owner || "", ai: !m.name && !!t.ai, strategy: t.strategy || null }; }),
       bouts: bouts,
-      scoring: SCR.normalize(L.scoring).dog === "off" ? {} : { underdogBoost: { summary: dogSummary(SCR.normalize(L.scoring).dog), formula: { type: "banded", minLine: DOG.minLine, firstBandMax: DOG.firstBandMax, firstBandMult: DOG.firstBandMult, stepStart: DOG.stepStart, stepSize: DOG.stepSize, stepStartMult: DOG.stepStartMult, stepIncrement: DOG.stepIncrement } } },
-      league: { code: L.code, scoring: L.scoring || null, humanCount: d.meta.snakeOrder.filter(function (sd) { return !(d.teams && d.teams[sd] && d.teams[sd].ai); }).length, myTeamId: mine ? mine.seat : null, myName: mine ? mine.name : (me ? me.name : "Spectator") },
+      scoring: !SX(sportOf(L.meta)).boost || SCR.normalize(L.scoring).dog === "off" ? {} : { underdogBoost: { summary: dogSummary(SCR.normalize(L.scoring).dog), formula: { type: "banded", minLine: DOG.minLine, firstBandMax: DOG.firstBandMax, firstBandMult: DOG.firstBandMult, stepStart: DOG.stepStart, stepSize: DOG.stepSize, stepStartMult: DOG.stepStartMult, stepIncrement: DOG.stepIncrement } } },
+      league: { code: L.code, sport: sportOf(L.meta), scoring: L.scoring || null, humanCount: d.meta.snakeOrder.filter(function (sd) { return !(d.teams && d.teams[sd] && d.teams[sd].ai); }).length, myTeamId: mine ? mine.seat : null, myName: mine ? mine.name : (me ? me.name : "Spectator") },
     };
     var s = document.createElement("script");
     s.type = "application/json"; s.id = "fd-seed";
@@ -1112,15 +1161,16 @@
   function cardHead(key, stored) {
     var c = cardByKey(key) || {}, st = stored || {};
     var name = c.shortName || st.cardName || "";
+    var sport = c.sport ? sportOf(c) : st.sport === "boxing" ? "boxing" : /^ufc-/.test(String(key || "")) ? "ufc" : st.sport || "ufc";
     if (!name) { var m = String(key || "").match(/^ufc-(\d+)-/); name = m ? "UFC " + m[1] : String(key || "Other"); }
     var date = c.dateLabel || st.dateLabel || "";
     if (!date) { var d = String(key || "").match(/(\d{4})-(\d\d)-(\d\d)$/); if (d) date = new Date(Date.parse(d[1] + "-" + d[2] + "-" + d[3] + "T20:00:00Z")).toLocaleDateString(undefined, { weekday: "long", month: "short", day: "numeric", year: "numeric" }); }
-    return { name: name, main: c.mainEvent || st.mainEvent || "", date: date, when: cardWhen(key, c.lockAt) };
+    return { name: name, main: c.mainEvent || st.mainEvent || "", date: date, when: cardWhen(key, c.lockAt), sport: sport };
   }
   function cardSectionHtml(id, key, stored, n, inner, isNewest) {
     var h = cardHead(key, stored);
     var open = Object.prototype.hasOwnProperty.call(PF_SEC, id) ? PF_SEC[id] : isNewest;
-    return '<details class="pf-card" data-sec="' + esc(id) + '"' + (open ? " open" : "") + '><summary class="pf-card-sum"><span class="pf-card-t"><span class="pf-card-ev">' + esc(h.name) + "</span>" +
+    return '<details class="pf-card" data-sec="' + esc(id) + '"' + (open ? " open" : "") + '><summary class="pf-card-sum"><span class="pf-card-t"><span class="pf-card-ev">' + sportChip(h.sport) + " " + esc(h.name) + "</span>" +
       (h.main ? '<span class="pf-card-me">' + esc(h.main) + "</span>" : "") +
       (h.date ? '<span class="pf-card-dt">' + esc(h.date) + "</span>" : "") + "</span>" +
       '<span class="pf-card-n">' + n + "</span></summary><div class=\"pf-list\">" + inner + "</div></details>";
@@ -1159,7 +1209,7 @@
           PF.detail[code] = { roster: [], note: "The draft hasn't started yet.", opp: names.join(", ") };
           return;
         }
-        var st = SCR.computeStandings(lg.draft, r[0].val(), r[1].val(), members, lg.scoring || null);
+        var st = SCR.computeStandings(lg.draft, r[0].val(), r[1].val(), members, lg.scoring || null, sportOf(lg.meta));
         var mineT = st.filter(function (t) { return t.seat === mine.seat; })[0];
         var log = SCR.list(lg.draft.log), n = lg.draft.meta.snakeOrder.length, pool = lg.draft.pool || {};
         var roster = mineT ? mineT.fighters.map(function (f) {
@@ -1231,7 +1281,7 @@
   }
   function pickemHtml() {
     var pk = PF.pk;
-    if (!pk) return '<p class="lg-muted">Your weekly UFC winner and method picks.</p><button type="button" class="lg-btn" data-act="pf-pickem">Show my Pick\'em history</button>';
+    if (!pk) return '<p class="lg-muted">Your UFC and boxing winner and method picks.</p><button type="button" class="lg-btn" data-act="pf-pickem">Show my Pick\'em history</button>';
     if (pk.loading) return '<p class="lg-muted">Loading your Pick\'em picks\u2026</p>';
     if (pk.err) return '<p class="lg-muted">Couldn\'t load Pick\'em right now.</p><button type="button" class="lg-btn" data-act="pf-pickem">Try again</button>';
     if (!pk.rows.length) return '<p class="lg-muted">No Pick\'em picks yet.</p><a class="lg-btn lg-btn-primary" href="/pickem/">Make your picks</a>';
@@ -1247,7 +1297,7 @@
         return "<li><span><strong>" + esc(who) + "</strong>" + esc(lab) + ' <em>over ' + esc(other) + "</em></span>" + mark + "</li>";
       }).join("");
       var status = fin ? (r.entry ? esc(String(r.entry.points)) + " pts \u00b7 #" + r.entry.rank + " of " + r.entry.of : "Scored") : (Date.now() >= c.lockAt.toMillis() ? "Locked" : "Open");
-      var stored = { cardName: c.shortName || c.name, mainEvent: pickemMain(c) };
+      var stored = { cardName: c.shortName || c.name, mainEvent: pickemMain(c), sport: c.kind === "boxing" || (!c.kind && !/^ufc-/.test(r.id)) ? "boxing" : "ufc" };
       var n = (c.bouts || []).filter(function (b) { return r.picks[b.id]; }).length;
       return cardSectionHtml("pk-" + r.id, r.id, stored, status, '<ul class="pf-pklist">' + items + "</ul>", idx === 0);
     }).join("");
@@ -1270,16 +1320,16 @@
     // One section per UFC card (finished + in-progress leagues together), newest card first.
     var groups = {}, groupList = [];
     function grp(key) { if (!groups[key]) { groups[key] = { key: key, stored: null, rows: [], live: 0 }; groupList.push(groups[key]); } return groups[key]; }
-    act.forEach(function (r) { var g = grp(r.meta.cardKey); g.live++; g.rows.push({ live: true, html: activeRowHtml(r) }); });
-    fin.forEach(function (e) { var g = grp(e.cardKey); if (!g.stored && (e.mainEvent || e.cardName)) g.stored = e; g.rows.push({ live: false, html: finishedRowHtml(e) }); });
+    act.forEach(function (r) { var g = grp(r.meta.cardKey); g.live++; if (!g.stored) g.stored = { sport: sportOf(r.meta) }; g.rows.push({ live: true, html: activeRowHtml(r) }); });
+    fin.forEach(function (e) { var g = grp(e.cardKey); if (!g.stored || (!g.stored.mainEvent && (e.mainEvent || e.cardName))) g.stored = e; g.rows.push({ live: false, html: finishedRowHtml(e) }); });
     groupList.forEach(function (g) { g.when = cardHead(g.key, g.stored).when; });
     groupList.sort(function (a, b) { return b.when - a.when; });
-    var lgSec = '<section class="lg-panel"><h2>Draft history by <em>UFC card</em></h2>' + (groupList.length
+    var lgSec = '<section class="lg-panel"><h2>Draft history by <em>card</em></h2>' + (groupList.length
       ? groupList.map(function (g, i) {
           g.rows.sort(function (a, b) { return (b.live ? 1 : 0) - (a.live ? 1 : 0); });
           return cardSectionHtml("lg-" + g.key, g.key, g.stored, g.rows.length + " league" + (g.rows.length === 1 ? "" : "s"), g.rows.map(function (r) { return r.html; }).join(""), i === 0);
         }).join("")
-      : '<p class="lg-muted">Your leagues show up here, grouped by UFC card. Finished leagues show your place, points and every fighter you drafted after each card is scored.</p>') + "</section>";
+      : '<p class="lg-muted">Your leagues show up here, grouped by UFC and boxing card. Finished leagues show your place, points and every fighter you drafted after each card is scored.</p>') + "</section>";
     var pkSec = '<section class="lg-panel"><h2>Pick\'em <em>history</em></h2>' + pickemHtml() + "</section>";
     return ov + mine + lgSec + pkSec;
   }
@@ -1325,10 +1375,11 @@
     var act = b.getAttribute("data-act");
     if (["signout", "back", "uname", "signin", "create"].indexOf(act) !== -1) return onAccountClick(e);
     if (act.indexOf("pf-") === 0) return profileAct(act, b);
+    if (act === "sport") return setSport(b.getAttribute("data-sport"));
     if (act === "create-league") return createLeague();
     if (act === "sc-reset") {
-      var px = b.getAttribute("data-px"), d0 = SCR.standard();
-      SCR.FIELDS.forEach(function (f) { var el = $(px + "-" + f.key); if (el) el.value = fmtN(d0[f.key]); });
+      var px = b.getAttribute("data-px"), X0 = SX(b.getAttribute("data-sport")), d0 = X0.standard();
+      X0.FIELDS.forEach(function (f) { var el = $(px + "-" + f.key); if (el) el.value = fmtN(d0[f.key]); });
       var dg = $(px + "-dog"); if (dg) dg.value = "standard";
       captureScoring(px);
       return;

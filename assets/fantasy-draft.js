@@ -315,8 +315,9 @@
   });
 
   // Record + age (age computed from verified DOB at build time) from the page seed.
-  var FMETA = {};
+  var FMETA = {}, BOUT_INFO = {};
   (SEED.bouts || []).forEach(function (bout) {
+    BOUT_INFO[bout.id] = { title: !!bout.title, rounds: bout.rounds || null };
     ["fighterA", "fighterB"].forEach(function (side) {
       var f = bout[side];
       if (f && f.id) FMETA[f.id] = { record: f.record || "", age: f.age != null ? f.age : null, fin: f.fin == null ? null : Number(f.fin), sig: f.sig == null ? null : Number(f.sig),
@@ -371,10 +372,12 @@
   }
 
   // League custom scoring (fantasy-leagues.js passes SEED.league.scoring; shared rules in league-scoring.js).
-  var SC = (LEAGUE && window.TGRScoring) ? window.TGRScoring.normalize(LEAGUE.scoring || null) : null;
+  // Sport (Dec 9, 2026): LEAGUE.sport is "boxing" or "ufc" (absent = ufc); boxing has its own fields and no boost.
+  var SPORT = LEAGUE && LEAGUE.sport === "boxing" ? "boxing" : "ufc";
+  var SC = (LEAGUE && window.TGRScoring) ? window.TGRScoring.sport(SPORT).normalize(LEAGUE.scoring || null) : null;
   // Banded formula from SEED.scoring.underdogBoost.formula (mirrors the scoring script).
   function underdogMult(line) {
-    if (SC) return window.TGRScoring.dogMult(line, SC.dog);
+    if (SC) return SPORT === "boxing" ? 1 : window.TGRScoring.dogMult(line, SC.dog);
     var F = SEED.scoring && SEED.scoring.underdogBoost && SEED.scoring.underdogBoost.formula;
     if (!F || line == null) return 1;
     var n = Number(String(line).replace(/\u2212/g, "-").replace(/[^0-9+\-.]/g, ""));
@@ -836,7 +839,26 @@
     return xs.length ? xs.reduce(function (a, b) { return a + b; }, 0) / xs.length : fallback;
   }
   var BOT_AVG = null;
+  /* Boxing: win chance from the locked lines; KO share of wins from the record; title and upset bonuses;
+   * knockdowns expected roughly with KO power. Strategies: favorites, underdogs (upset hunter),
+   * finisher (KO hunter), balanced. */
+  function boxParts(f, sc) {
+    var m = FMETA[f.id] || {};
+    var p = winProb(f);
+    var line = ODDS[f.id] ? ODDS[f.id].moneyline : null;
+    var ln = line == null ? null : Number(String(line).replace(/\u2212/g, "-").replace(/[^0-9+\-.]/g, ""));
+    var dog = ln != null && isFinite(ln) && ln >= 100;
+    var kor = m.kor != null && isFinite(m.kor) ? m.kor : 0.5;
+    var bi = BOUT_INFO[f.boutId] || {};
+    var koPts = sc.ko + 0.35 * sc.e13 + 0.3 * sc.e46;
+    var winPts = kor * koPts + (1 - kor) * (0.75 * sc.ud + 0.1 * sc.md + 0.15 * sc.sd) + (bi.title ? sc.title : 0);
+    var kdF = 0.3 + 0.9 * kor;
+    var ev = p * winPts + kdF * sc.kd - (1 - p) * (sc.loss + 0.5 * sc.kdl);
+    var evDog = ev + (dog ? p * sc.upset : 0);
+    return { p: p, mult: dog ? 1.5 : 1, ev: evDog, evDog: evDog, finish: p * kor * koPts + kdF * sc.kd, grapple: 0 };
+  }
   function botParts(f, sc) {
+    if (SPORT === "boxing") return boxParts(f, sc);
     if (!BOT_AVG) BOT_AVG = { fin: poolAvg("fin", 0.5), sig: poolAvg("sig", 30), kd: poolAvg("kd", 0.2), td: poolAvg("td", 0.8), tds: poolAvg("tds", 0.8), gc: poolAvg("gc", 90) };
     var m = FMETA[f.id] || {};
     function v(k) { return m[k] == null || !isFinite(m[k]) ? BOT_AVG[k] : m[k]; }
@@ -863,7 +885,8 @@
     var legal = legalFightersForTeam(d, teamId);
     if (!legal.length) return null;
     var strat = AI_STRATEGY[teamId] || (d.teams[teamId] && d.teams[teamId].strategy) || "balanced";
-    var sc = SC || { ko: 25, sub: 25, ud: 10, md: 8, sd: 6, kd: 5, td: 3, tdd: 3, sig: 0.25, gc: 0 };
+    var sc = SC || (SPORT === "boxing" ? { ko: 20, ud: 10, md: 8, sd: 6, draw: 4, e13: 8, e46: 4, title: 8, upset: 6, kd: 4, kdl: 2, loss: 2 } : { ko: 25, sub: 25, ud: 10, md: 8, sd: 6, kd: 5, td: 3, tdd: 3, sig: 0.25, gc: 0 });
+    if (SPORT === "boxing" && strat === "grappler") strat = "balanced";
     var parts = legal.map(function (f) { return { id: f.id, x: botParts(f, sc) }; });
     var max = { ev: 0, evDog: 0, finish: 0, grapple: 0 };
     parts.forEach(function (o) { Object.keys(max).forEach(function (k) { if (o.x[k] > max[k]) max[k] = o.x[k]; }); });

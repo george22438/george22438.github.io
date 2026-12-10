@@ -3890,3 +3890,15 @@ footer p { color: var(--muted); font-size: 0.8rem; }
 .pf-card[open] > summary::after { transform: rotate(180deg); }
 .pf-card > .pf-list, .pf-card > ul.pf-pklist { padding: 0.7rem; }
 .pf-card > .pf-list { padding-top: 0.7rem; }
+
+/* ---------- Fantasy sport toggle (UFC | Boxing), Dec 9, 2026 ---------- */
+.lg-sport { display: grid; grid-template-columns: 1fr 1fr; gap: 0.4rem; margin: 0.6rem 0 0.7rem; max-width: 420px; }
+.lg-sport-btn { display: flex; flex-direction: column; align-items: center; gap: 0.1rem; padding: 0.55rem 0.5rem; border-radius: 8px; border: 1px solid var(--border); background: #160b0b; color: var(--muted); font-weight: 800; font-size: 0.95rem; letter-spacing: 0.04em; cursor: pointer; font-family: inherit; }
+.lg-sport-btn small { font-size: 0.68rem; font-weight: 600; letter-spacing: 0; color: var(--muted); }
+.lg-sport-btn.on { background: linear-gradient(135deg, #7f1d1d, #b91c1c); border-color: #ef4444; color: #fff; box-shadow: 0 0 0 1px rgba(239, 68, 68, 0.35); }
+.lg-sport-btn.on small { color: #fde68a; }
+.lg-chip-sport { vertical-align: middle; }
+.lg-sp-boxing { background: #3b0d0d; color: #fca5a5; border: 1px solid #7f1d1d; }
+.lg-sp-ufc { background: #1f1f1f; color: #e5e7eb; border: 1px solid #3f3f46; }
+.lg-hero .lg-chip-sport { margin-left: 0.3rem; }
+.pf-card-ev .lg-chip-sport { font-size: 0.62rem; margin-right: 0.15rem; }
