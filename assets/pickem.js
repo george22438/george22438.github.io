@@ -477,7 +477,7 @@
       '<p class="pk-when">' + esc(card.dateLabel) + (card.venue ? " · " + esc(card.venue) : "") + "</p>" +
       '<p class="pk-lock ' + (locked ? "is-locked" : "") + '">' + (locked ? "🔒 Picks locked " : "Picks lock ") + esc(fmtLock(new Date(lockMs(card)).toISOString())) + "</p>" +
       '<p class="pk-odds">' + (card.oddsLabel ? esc(card.oddsLabel) + '. ' : 'BetOnline lines not posted yet. ') + '<span class="pk-fav-key">Red = favorite</span> · <span class="pk-dog-key">Green = underdog</span>. Under each fighter: BetOnline moneyline, then age and pro record.</p>' +
-      (player ? '<div class="pk-progress"><span><strong id="pk-count-' + esc(card.id) + '">' + count + "</strong> of " + card.bouts.length + ' picked</span><span class="pk-save-group"><span class="pk-status" id="pk-save-' + esc(card.id) + '" role="status" aria-live="polite">' + esc(saveLabel(card.id)) + '</span>' +
+      (player ? '<div class="pk-progress"><span><strong id="pk-count-' + esc(card.id) + '">' + count + "</strong> of " + card.bouts.length + ' picked</span><span class="pk-save-group"><span class="pk-status" id="pk-save-' + esc(card.id) + '" data-save-status="' + esc(card.id) + '" role="status" aria-live="polite">' + esc(saveLabel(card.id)) + '</span>' +
         (locked ? "" : '<button type="button" class="pk-save-btn" data-save="' + esc(card.id) + '">Save picks</button>') + '</span><div class="pk-total-row">' + totalLineHtml(card) + '</div></div>' +
         '<p class="pk-fine pk-partial-note">Pick as many or as few fights as you want. Picks save automatically, and you can come back to add more before lock.</p>' : '<p class="pk-fine">Pick a username above to unlock picks.</p>') +
       "</header>" + group("Main Card", main) + group("Prelims", pre) + cardSummaryHtml(card) + "</section>";
@@ -496,11 +496,17 @@
 
   function cardSummaryHtml(card) {
     var t = cardTotals(card);
-    if (!player || !t.n) return "";
+    var locked = isLocked(card);
+    // Bottom Save picks button: same red button + same data-save handler as the top bar.
+    var signedIn = !!player && !!uid;
+    var saveRow = '<div class="pk-summary-save"><span class="pk-save-group"><span class="pk-status" data-save-status="' + esc(card.id) + '" aria-live="polite">' + esc(saveLabel(card.id)) + '</span>' +
+      (locked ? "" : '<button type="button" class="pk-save-btn pk-save-btn-bottom" data-save="' + esc(card.id) + '"' + (signedIn ? "" : " disabled") + ">Save picks</button>") + "</span>" +
+      (!signedIn && !locked ? '<p class="pk-fine">Pick a username above to unlock picks.</p>' : "") + "</div>";
+    if (!t.n) return player && !locked ? '<div class="pk-summary pk-summary-noscore">' + saveRow + "</div>" : "";
     return '<div class="pk-summary"><p class="pk-summary-title">Your card: ' + t.n + (t.n === 1 ? " fight" : " fights") + ' picked</p>' +
       '<p class="pk-summary-line"><span>Most you can earn</span><b class="pk-pos">' + plusPts(t.best) + ' pts</b></p>' +
       '<p class="pk-summary-line"><span>Most you can lose</span><b class="pk-neg">' + minusPts(t.worst) + ' pts</b></p>' +
-      '<p class="pk-fine">A wrong winner costs what a right one would have earned. Draws and no contests score 0.</p></div>';
+      '<p class="pk-fine">A wrong winner costs what a right one would have earned. Draws and no contests score 0.</p>' + saveRow + "</div>";
   }
 
   function saveLabel(cardId) {
@@ -509,7 +515,14 @@
   }
   function showSave(cardId) {
     var st = saveState[cardId];
-    setStatus("pk-save-" + cardId, saveLabel(cardId), st === "saved" ? "ok" : (st === "error" || st === "locked") ? "err" : "");
+    // Top bar and bottom-of-card status share data-save-status, so both stay in sync.
+    Array.prototype.forEach.call(document.querySelectorAll('[data-save-status="' + cardId + '"]'), function (s) {
+      s.textContent = saveLabel(cardId) || "";
+      s.className = "pk-status" + (st === "saved" ? " pk-status-ok" : (st === "error" || st === "locked") ? " pk-status-err" : "");
+    });
+    Array.prototype.forEach.call(document.querySelectorAll('button[data-save="' + cardId + '"]'), function (b) {
+      b.disabled = !player || !uid || st === "locked";
+    });
   }
   function updateTiles() {
     Array.prototype.forEach.call(document.querySelectorAll("[data-card]"), function (a) {

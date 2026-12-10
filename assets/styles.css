@@ -3436,6 +3436,14 @@ footer p { color: var(--muted); font-size: 0.8rem; }
 .pk-save-group { display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; justify-content: flex-end; }
 .pk-save-btn { background: var(--red); color: #fff; border: 0; border-radius: 8px; padding: 0.4rem 0.75rem; font: inherit; font-size: 0.8rem; font-weight: 700; cursor: pointer; }
 .pk-save-btn:hover { background: #ff1a14; }
+.pk-save-btn:disabled { opacity: 0.45; cursor: default; }
+.pk-save-btn:disabled:hover { background: var(--red); }
+.pk-summary-save { display: flex; flex-wrap: wrap; align-items: center; gap: 0.3rem 0.6rem; margin-top: 0.7rem; padding-top: 0.7rem; border-top: 1px solid var(--border); }
+.pk-summary-save .pk-save-group { display: inline-flex; align-items: center; gap: 0.6rem; margin-left: auto; }
+.pk-summary-save .pk-fine { margin: 0; flex-basis: 100%; text-align: right; }
+.pk-summary-noscore { padding-top: 0.1rem; }
+.pk-summary-noscore .pk-summary-save { border-top: 0; margin-top: 0; }
+.pk-save-btn-bottom { padding: 0.5rem 1rem; font-size: 0.85rem; }
 .pk-save-btn:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
 .pk-back-all { margin: 0 0 0.6rem; font-size: 0.86rem; font-weight: 700; }
 .pk-back-all a { color: var(--muted); }
