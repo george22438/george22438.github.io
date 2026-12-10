@@ -39,6 +39,8 @@
   // the draft lives at leagues/<CODE>/draft, seats are pre-claimed by league
   // membership, and the signed-in member is put straight into their own seat.
   var LEAGUE = SEED.league || null;
+  // Exactly one human (everyone else is an AI team): no pick clock, never auto-pick for the human.
+  var NO_CLOCK = !!(LEAGUE && Number(LEAGUE.humanCount) === 1);
   var ROOM_CODE = (SEED.roomCode || window.__TGR_DRAFT_ROOM_CODE__ || ROOM_DEFAULT).toUpperCase();
   DRAFT_PATH = SEED.draftPath || window.__TGR_DRAFT_PATH__ || DRAFT_PATH;
   var EVENT_KEY = SEED.eventKey || DRAFT_PATH.split("/").pop() || "event";
@@ -920,6 +922,11 @@
 
   function armPickClock(d, ts) {
     ts = ts || now();
+    if (NO_CLOCK) {
+      d.meta.pickStartedAt = null;
+      d.meta.pickDeadlineMs = null;
+      return;
+    }
     d.meta.pickSeconds = PICK_SECONDS;
     d.meta.pickStartedAt = ts;
     d.meta.pickDeadlineMs = ts + PICK_SECONDS * 1000;
@@ -1020,6 +1027,7 @@
     if (!d || !d.meta || d.meta.status !== "drafting") {
       return { ok: false, error: "Not drafting" };
     }
+    if (NO_CLOCK) return { ok: false, error: "No pick clock" };
     var deadline = Number(d.meta.pickDeadlineMs);
     if (!deadline || !Number.isFinite(deadline)) {
       // Legacy draft without a clock — arm one and wait.
@@ -1055,6 +1063,7 @@
   var expireCooldownUntil = 0;
   function tryAutoExpire() {
     var d = state.draft;
+    if (NO_CLOCK) return;
     if (!adapter || !d || !d.meta || d.meta.status !== "drafting") return;
     // League mode: only members can write. Spectators don't try, and any failed attempt
     // (offline, rules) backs off for 5 s instead of retrying every tick.
@@ -1105,6 +1114,7 @@
   }
 
   function remainingPickMs(d) {
+    if (NO_CLOCK) return null;
     if (!d || !d.meta || d.meta.status !== "drafting") return null;
     var deadline = Number(d.meta.pickDeadlineMs);
     if (!deadline || !Number.isFinite(deadline)) return PICK_SECONDS * 1000;
@@ -1690,25 +1700,33 @@
         if (myTeam && p && p.opponentId) {
           oppOnMyRoster = (myTeam.roster || []).indexOf(p.opponentId) !== -1;
         }
-        var disabled = !canPick || !avail || state.busy;
+        var canDraft = !!(canPick && avail && !state.busy);
         var byId = !avail ? draftedByTeam(d, f.id) : null;
         var byTeam = byId && d.teams[byId];
         var byName = byTeam
           ? displayTeamName(byId, byTeam.name || byTeam.owner || byId)
           : "";
+        var pending = state.pendingFighter === f.id && canDraft;
         var cls =
           "fd-fighter-btn" +
           (avail ? " avail" : " taken") +
           (avail && canPick ? " pickable" : "") +
-          (state.pendingFighter === f.id ? " pending" : "");
+          (pending ? " pending" : "");
+        // The Draft button only exists on available fighters while it is your turn.
+        // Tap Draft -> the same spot shows Confirm / Cancel (light confirm, right under your thumb).
+        var action = "";
+        if (avail && canPick) {
+          action = pending
+            ? '<span class="fd-fighter-act">' +
+              '<button type="button" class="fd-draft-btn confirm" id="fd-confirm-yes" aria-label="Confirm drafting ' + esc(f.name) + '">Confirm</button>' +
+              '<button type="button" class="fd-draft-cancel" id="fd-confirm-no" aria-label="Cancel">\u2715</button></span>'
+            : '<span class="fd-fighter-act"><button type="button" class="fd-draft-btn" data-pick="' + esc(f.id) + '"' + (state.busy ? " disabled" : "") +
+              ' aria-label="Draft ' + esc(f.name) + '">Draft</button></span>';
+        }
         return (
-          '<button type="button" class="' +
+          '<div class="' +
           cls +
-          '" data-pick="' +
-          esc(f.id) +
-          '" ' +
-          (disabled ? "disabled" : "") +
-          ">" +
+          '" data-fighter="' + esc(f.id) + '">' +
           '<span class="fx-avatar">' +
           esc(initials(f.name, f.initials)) +
           "</span>" +
@@ -1723,8 +1741,8 @@
           '<span class="fd-fighter-sub">' +
           (!avail
             ? "Drafted" + (byName ? " · " + byName : "")
-            : (canPick ? "Tap to draft" : "Available") + (oppOnMyRoster ? " · opponent on your roster" : "")) +
-          "</span></span></button>"
+            : (pending ? "Confirm this pick?" : canPick ? "Your pick" : "Available") + (oppOnMyRoster ? " · opponent on your roster" : "")) +
+          "</span></span>" + action + "</div>"
         );
       }
       return (
@@ -1814,25 +1832,15 @@
     var round =
       d.meta.round || Math.floor(pickIndex / ((d.meta.snakeOrder || CONFIG_ORDER).length || NUM_TEAMS)) + 1;
 
-    var confirm =
-      state.pendingFighter && myTurn
-        ? (function () {
-            var f = d.pool[state.pendingFighter];
-            return (
-              '<div class="fd-confirm" role="dialog" aria-label="Confirm pick">' +
-              "<p>Draft <strong>" +
-              esc(f ? f.name : state.pendingFighter) +
-              "</strong>?</p>" +
-              '<div class="fd-join-actions">' +
-              '<button type="button" class="fd-btn primary" id="fd-confirm-yes">Confirm pick</button>' +
-              '<button type="button" class="fd-btn ghost" id="fd-confirm-no">Cancel</button>' +
-              "</div></div>"
-            );
-          })()
-        : "";
+    if (state.pendingFighter && (!myTurn || !d.pool[state.pendingFighter] || !d.pool[state.pendingFighter].available)) state.pendingFighter = null;
+    var confirm = "";
 
     var leftMs = remainingPickMs(d);
-    var clockHtml =
+    var clockHtml = NO_CLOCK
+      ? '<div class="fd-timer-wrap fd-noclock" aria-live="polite"><span class="fd-timer-label">No pick clock</span>' +
+        '<span class="fd-timer-sub">You\u2019re the only human, so take all the time you want. Nothing auto-picks for you.</span>' +
+        lastPickHtml(d) + "</div>"
+      :
       '<div class="fd-timer-wrap" aria-live="polite">' +
       '<span class="fd-timer-label">Pick clock</span>' +
       '<span id="fd-pick-timer" class="fd-timer' +
@@ -1869,11 +1877,14 @@
       "/" +
       totalPicks(d) +
       "</span></span>" +
-      '<span id="fd-pin-timer" class="fd-pin-timer' +
-      urgentCls +
-      '">' +
-      esc(formatClock(leftMs != null ? leftMs : PICK_SECONDS * 1000)) +
-      "</span></div>" +
+      (NO_CLOCK
+        ? ""
+        : '<span id="fd-pin-timer" class="fd-pin-timer' +
+          urgentCls +
+          '">' +
+          esc(formatClock(leftMs != null ? leftMs : PICK_SECONDS * 1000)) +
+          "</span>") +
+      "</div>" +
       '<div class="fd-pin-last">' + lastPickHtml(d, "pin") + "</div>" +
       "</div>";
 

@@ -416,7 +416,7 @@
       '<button type="button" class="lg-btn lg-btn-primary lg-solo-cta" data-act="solo" data-suffix="' + sx + '">Play against A.I.</button>' +
       '<p class="lg-status" id="lg-solo-status' + sx + '" role="status"></p>' +
       '<details class="lg-solo-opts"' + (SC_EDIT["lg-solo-sc" + sx] ? " open" : "") + '><summary>Options: team count' + (compact ? "" : " and scoring") + "</summary>" +
-      '<label class="lg-field"><span>Teams</span><select id="lg-solo-teams' + sx + '">' + teamOpts + "</select></label>" +
+      '<label class="lg-field"><span>Starting A.I. teams (you can change this before you start)</span><select id="lg-solo-teams' + sx + '">' + teamOpts + "</select></label>" +
       (compact ? "" : scoringFormHtml("lg-solo-sc", null)) + "</details>" +
       '<p class="lg-fine">Private to you. ' + (cards[0].shortName ? esc(cards[0].shortName) + " \u00b7 " : "") + "8 teams by default (you + 7 A.I.). Up to " + MAX_SOLO + " A.I. games at a time." +
       (compact ? ' <a href="/fantasy/leagues/#vs-ai">Custom scoring on the Leagues page</a>.' : "") + "</p>";
@@ -539,7 +539,7 @@
     if (!me || !card) return setStatus(st, "Sign in first.", "err");
     var sc = suffix ? { s: null } : readScoring("lg-solo-sc");
     if (sc.err) return setStatus(st, "Scoring: " + sc.err, "err");
-    setStatus(st, "Setting up your draft\u2026");
+    setStatus(st, "Setting up your game\u2026");
     var code, slot, cardData, fc;
     freeSlot("a", MAX_SOLO).then(function (sl) {
       if (!sl) throw new Error("cap");
@@ -550,7 +550,7 @@
       if (!fc || fc.status !== "open") throw new Error("card");
       code = genCode();
       var p = {}, sv = firebase.database.ServerValue.TIMESTAMP;
-      p["leagues/" + code + "/meta"] = { name: "Play against A.I.", cardKey: cardKey, lockAt: fc.lockAt, teamCount: teams, maxSeat: "t" + teams, commish: me.uid, commishName: me.name, createdAt: sv, status: "lobby", slot: slot, solo: true };
+      p["leagues/" + code + "/meta"] = { name: "Play against A.I.", cardKey: cardKey, lockAt: fc.lockAt, teamCount: 8, maxSeat: "t8", aiTeams: Math.max(1, Math.min(7, teams - 1)), commish: me.uid, commishName: me.name, createdAt: sv, status: "lobby", slot: slot, solo: true };
       p["leagues/" + code + "/seats/t1"] = me.uid;
       p["leagues/" + code + "/members/" + me.uid] = { name: me.name, team: me.name, seat: "t1", joinedAt: sv, slot: slot };
       p["userLeagues/" + me.uid + "/" + slot] = code;
@@ -558,23 +558,11 @@
       if (sc.s) p["leagues/" + code + "/scoring"] = sc.s;
       return rdb.ref().update(p);
     }).then(function () {
-      setStatus(st, "Dealing the A.I. teams\u2026");
-      var seats = [];
-      for (var i = 2; i <= teams; i++) seats.push("t" + i);
-      var bots = makeBots(seats);
-      var order = shuffle(["t1"].concat(seats));
-      var by = { t1: { team: me.name, name: me.name } };
-      var u = {};
-      u["leagues/" + code + "/bots"] = bots;
-      u["leagues/" + code + "/draft"] = makeDraft(cardData, "Play against A.I.", order, by, bots);
-      u["leagues/" + code + "/meta/status"] = "drafting";
-      return rdb.ref().update(u);
-    }).then(function () {
       location.href = leagueUrl(code);
     }).catch(function (e) {
       if (e && e.message === "cap") setStatus(st, "You already have " + MAX_SOLO + " A.I. games going. Finish one (they clear after the card is scored) to start another.", "err");
       else if (e && e.message === "card") setStatus(st, "That card isn't open for new drafts anymore.", "err");
-      else if (code) location.href = leagueUrl(code); // league exists; its page can finish the start
+      else if (code) location.href = leagueUrl(code); // league exists; open it (the draft starts from its page)
       else setStatus(st, "Couldn't start that right now. Try again.", "err");
     });
   }
@@ -600,7 +588,24 @@
     return out;
   }
   function slotsFor(n) { return Math.max(1, Math.min(MAX_PER_TEAM, Math.floor(poolFighters().length / Math.max(1, n)))); }
-  function canAutoStart() { return !!(L.meta && L.meta.autoStartAt && Date.now() >= L.meta.autoStartAt); }
+  // AI teams: the commissioner picks how many before Start. teamCount is the table's capacity (humans + AI).
+  function humanCount() { return Object.keys(L.members || {}).length; }
+  function aiBounds() {
+    var max = Math.max(0, (L.meta.teamCount || 2) - humanCount());
+    var min = L.meta.solo ? Math.min(1, max) : 0;
+    return { min: min, max: max };
+  }
+  function aiCount() {
+    var b = aiBounds();
+    var raw = L.meta.aiTeams != null ? Number(L.meta.aiTeams) : (L.meta.solo ? (L.meta.teamCount || 2) - humanCount() : 0);
+    if (!isFinite(raw)) raw = 0;
+    return Math.max(b.min, Math.min(b.max, Math.round(raw)));
+  }
+  function teamsLabel() {
+    if (L.draft && L.draft.meta && L.draft.meta.snakeOrder) return L.draft.meta.snakeOrder.length + " teams";
+    if (L.meta.status === "lobby") { var k = aiCount(), h = humanCount(); return (h + k) + " teams" + (k ? " (" + h + " + " + k + " AI)" : ""); }
+    return humanCount() + " teams";
+  }
 
   function inviteText() {
     var card = L.card || cardByKey(L.meta.cardKey) || {};
@@ -643,7 +648,7 @@
     return h;
   }
   function metaLineInner(members, draftStatus) {
-    return statusChip(L.meta, draftStatus) + " <span>Commissioner: <strong>" + esc(L.meta.commishName) + "</strong></span> <span>" + members.length + " / " + L.meta.teamCount + " teams</span> <span>Code <code>" + esc(L.code) + "</code></span>";
+    return statusChip(L.meta, draftStatus) + " <span>Commissioner: <strong>" + esc(L.meta.commishName) + "</strong></span> <span>" + teamsLabel() + "</span> <span>Code <code>" + esc(L.code) + "</code></span>";
   }
   function lobbyHtml(members, mine) {
     var commish = isCommish();
@@ -659,31 +664,42 @@
       }
       return '<li><span class="lg-pos">' + (i + 1) + '</span><span class="lg-team"><strong>' + esc(m.team) + "</strong><span>" + esc(m.name) + (me && m.uid === me.uid ? " \u00b7 you" : "") + (m.uid === L.meta.commish ? " \u00b7 commissioner" : "") + "</span></span>" + tools + "</li>";
     }).join("");
-    var empty = L.meta.teamCount - members.length;
-    var aiFill = !!(L.meta.open || L.meta.solo);
-    for (var e = 0; e < empty; e++) rows += '<li class="lg-empty"><span class="lg-pos">' + (members.length + e + 1) + '</span><span class="lg-team"><strong>' + (aiFill ? "AI team" + AI_TAG : "Open seat") + "</strong><span>" + (aiFill ? "Fills this seat when the draft starts" : "Waiting for a friend\u2026") + "</span></span></li>";
     var n = members.length;
-    var h = '<section class="lg-panel"><h2>Draft <em>order</em></h2>' +
-      '<p class="lg-muted">Snake draft: this order in odd rounds, reversed in even rounds. ' +
-      (aiFill ? "With all " + L.meta.teamCount + " seats filled (AI teams take the empty ones), each team drafts <strong>" + slotsFor(L.meta.teamCount) + " fighters</strong>. The order is shuffled at the start. " : n >= 2 ? "With " + n + " teams, each coach drafts <strong>" + slotsFor(n) + " fighters</strong>." : "Needs at least 2 teams to start.") +
-      (L.meta.lockAt ? " Draft must start before " + esc(fmtTime(L.meta.lockAt)) + " (first fight)." : "") + "</p>" +
+    var ai = aiCount();
+    var bounds = aiBounds();
+    var total = n + ai;
+    var openSeats = L.meta.solo ? 0 : Math.max(0, L.meta.teamCount - n - ai);
+    for (var e = 0; e < ai; e++) rows += '<li class="lg-empty lg-ai-row"><span class="lg-pos">' + (n + e + 1) + '</span><span class="lg-team"><strong>AI team' + AI_TAG + "</strong><span>Joins when the draft starts</span></span></li>";
+    for (var o = 0; o < openSeats; o++) rows += '<li class="lg-empty"><span class="lg-pos">' + (n + ai + o + 1) + '</span><span class="lg-team"><strong>Open seat</strong><span>Waiting for a friend\u2026</span></span></li>';
+    var h = '<section class="lg-panel"><h2>Draft <em>order</em></h2>';
+    // How many AI opponents: a clear control for the commissioner, editable until Start is pressed.
+    if (commish) {
+      h += '<div class="lg-ai-ctl"><div class="lg-ai-ctl-txt"><strong>AI opponents</strong><span>' + (L.meta.solo ? "Choose how many A.I. teams you play against." : "A.I. teams fill empty seats when you start.") + ' You can change this until you press Start.</span></div>' +
+        '<div class="lg-stepper" role="group" aria-label="Number of AI teams">' +
+        '<button type="button" class="lg-step" data-act="ai-dec" aria-label="Fewer AI teams"' + (ai <= bounds.min || L.busy ? " disabled" : "") + ">\u2212</button>" +
+        '<output id="lg-ai-n" class="lg-step-n" aria-live="polite">' + ai + "</output>" +
+        '<button type="button" class="lg-step" data-act="ai-inc" aria-label="More AI teams"' + (ai >= bounds.max || L.busy ? " disabled" : "") + ">+</button></div></div>" +
+        '<p class="lg-fine">' + (L.meta.solo ? "1 to " + bounds.max + " A.I. teams (you + up to " + bounds.max + ")." : "0 to " + bounds.max + " A.I. teams (seats not taken by friends).") + "</p>";
+    } else if (ai) {
+      h += '<p class="lg-muted"><strong>' + ai + " A.I. team" + (ai === 1 ? "" : "s") + "</strong> will join when the commissioner starts the draft.</p>";
+    }
+    h += '<p class="lg-muted">Snake draft: this order in odd rounds, reversed in even rounds. ' +
+      (total >= 2 ? "With " + total + " teams, each team drafts <strong>" + slotsFor(total) + " fighters</strong>. " : "Needs at least 2 teams to start. ") +
+      (ai ? "The order is shuffled when the draft starts. " : "") +
+      (n === 1 && ai >= 1 ? "You're the only human, so there is no pick timer: take as long as you like. " : "") +
+      (L.meta.autoStartAt ? "Scheduled for " + esc(fmtTime(L.meta.autoStartAt)) + " (the draft still only starts when the commissioner presses Start). " : "") +
+      (L.meta.lockAt ? "Draft must start before " + esc(fmtTime(L.meta.lockAt)) + " (first fight)." : "") + "</p>" +
       '<ol class="lg-order">' + rows + "</ol>";
     if (L.err) h += '<p class="lg-status lg-status-err" role="alert">' + esc(L.err) + "</p>";
-    if (L.meta.solo && commish) {
-      h += '<div class="lg-actions"><button type="button" class="lg-btn lg-btn-primary" data-act="start"' + (L.busy ? " disabled" : "") + ">Start the draft vs " + (L.meta.teamCount - 1) + " AI</button></div>";
-    } else if (commish) {
+    if (commish) {
       h += '<div class="lg-actions">' +
-        '<button type="button" class="lg-btn" data-act="shuffle"' + (n < 2 || L.busy ? " disabled" : "") + ">Randomize order</button>" +
-        '<button type="button" class="lg-btn lg-btn-primary" data-act="start"' + (n < 2 || L.busy || lockPassed ? " disabled" : "") + ">Start draft" + (n < 2 ? " (need 2+ teams)" : " with " + n + " teams") + "</button></div>" +
-        '<p class="lg-fine">Start puts everyone into the live draft. Make sure your friends have the page open. Anyone who isn\'t there gets auto-picks when their 90-second clock runs out.</p>';
-    } else if (L.meta.open && !mine && L.meta.autoStartAt && !canAutoStart()) {
-      h += '<p class="lg-muted">Join below. The Open draft starts ' + esc(fmtTime(L.meta.autoStartAt)) + ", and AI teams fill every empty seat. Draft order is random.</p>";
-    } else if (L.meta.open && mine) {
-      h += canAutoStart()
-        ? '<p class="lg-ok">The Open draft is about to start. AI teams are filling the empty seats\u2026</p><div class="lg-actions"><button type="button" class="lg-btn lg-btn-primary" data-act="start"' + (L.busy ? " disabled" : "") + ">Start now with " + (L.meta.teamCount - n) + " AI team" + (L.meta.teamCount - n === 1 ? "" : "s") + "</button></div>"
-        : '<p class="lg-muted">The Open draft starts ' + esc(fmtTime(L.meta.autoStartAt)) + ". Keep this page open and it starts on its own, with AI teams in every empty seat.</p>";
+        (L.meta.solo ? "" : '<button type="button" class="lg-btn" data-act="shuffle"' + (n < 2 || L.busy ? " disabled" : "") + ">Randomize order</button>") +
+        '<button type="button" class="lg-btn lg-btn-primary lg-start" data-act="start"' + (total < 2 || L.busy || lockPassed ? " disabled" : "") + ">" +
+        (L.meta.solo ? "Start draft vs " + ai + " AI" : "Start draft" + (total < 2 ? " (need 2+ teams)" : " with " + total + " teams")) + "</button></div>" +
+        (L.meta.solo ? '<p class="lg-fine">Nothing starts until you press Start draft. Once it starts, the A.I. count and scoring lock.</p>'
+          : '<p class="lg-fine">Nothing starts until you press Start draft. Make sure your friends have the page open. ' + (n >= 2 ? "Anyone who isn't there gets auto-picks when their 90-second clock runs out. " : "") + "Once it starts, the A.I. count and scoring lock.</p>");
     } else if (mine) {
-      h += '<p class="lg-muted">Waiting for <strong>' + esc(L.meta.commishName) + "</strong> to start the draft. Keep this page open, and it'll switch to the draft room on its own.</p>";
+      h += '<p class="lg-muted lg-wait">Waiting for the commissioner (<strong>' + esc(L.meta.commishName) + "</strong>) to start the draft. Keep this page open, and it'll switch to the draft room on its own.</p>";
     }
     if (mine && !commish && !L.meta.open) h += '<p><button type="button" class="lg-link" data-act="leave">Leave this league</button></p>';
     h += "</section>";
@@ -732,17 +748,6 @@
         (best ? " Best human: <strong>" + esc(best.team) + "</strong> with " + esc(String(best.pts)) + " pts." : "") + "</p></section>";
     }
     return '<section class="lg-panel lg-final"><span class="lg-kicker">League champion</span><h2>\uD83D\uDC51 ' + esc(f.champion.team) + '</h2><p class="lg-muted">' + esc(f.champion.owner) + " \u00b7 " + esc(String(f.champion.pts)) + " pts" + ((f.standings || []).some(function (t) { return t.ai; }) ? " \u00b7 beat the AI" : "") + "</p></section>";
-  }
-
-  // Open league: once the start time has passed, a member with the page open starts the draft
-  // (after a short beat so a few more people can slip in). AI teams take every empty seat.
-  var autoStartTimer = null;
-  function maybeAutoStart() {
-    if (autoStartTimer || !L.meta || L.meta.status !== "lobby" || !L.meta.open || !canAutoStart() || !myMember() || !L.card || L.busy) return;
-    autoStartTimer = setTimeout(function () {
-      autoStartTimer = null;
-      if (L.meta && L.meta.status === "lobby" && canAutoStart() && myMember()) startLeagueDraft();
-    }, 8000 + Math.random() * 4000);
   }
 
   function leagueAct(act, b) {
@@ -814,6 +819,8 @@
       return;
     }
     if (act === "start") startLeagueDraft();
+    if (act === "ai-inc") changeAi(1);
+    if (act === "ai-dec") changeAi(-1);
     if (act === "save-scoring") {
       if (!isCommish() || L.meta.status !== "lobby" || L.meta.open || L.draft) return;
       var sc = readScoring("lg-ed-sc");
@@ -850,10 +857,11 @@
       if (bots[sd]) teams[sd] = { id: sd, name: bots[sd].name, owner: "AI", claimed: true, ai: true, strategy: bots[sd].strategy };
       else teams[sd] = { id: sd, name: bySeat[sd].team, owner: bySeat[sd].name, claimed: true };
     });
-    return {
-      meta: { leagueName: leagueName, updatedAt: now, status: "drafting", draftLockAt: "", snakeOrder: order, turns: turns, round: 1, pickIndex: 0, slots: slots, pickSeconds: PICK_SECONDS, pickStartedAt: now, pickDeadlineMs: now + PICK_SECONDS * 1000, version: 1 },
-      teams: teams, pool: pool, lines: lines,
-    };
+    var humanN = order.filter(function (sd) { return !bots[sd]; }).length;
+    var meta = { leagueName: leagueName, updatedAt: now, status: "drafting", draftLockAt: "", snakeOrder: order, turns: turns, round: 1, pickIndex: 0, slots: slots, pickSeconds: PICK_SECONDS, pickStartedAt: now, pickDeadlineMs: now + PICK_SECONDS * 1000, version: 1 };
+    // Exactly one human against A.I. teams: no pick clock at all.
+    if (humanN === 1) { delete meta.pickStartedAt; delete meta.pickDeadlineMs; meta.noClock = true; }
+    return { meta: meta, teams: teams, pool: pool, lines: lines };
   }
   function cardFighterCount(card) {
     var c = 0;
@@ -861,17 +869,18 @@
     return c;
   }
   function startLeagueDraft() {
-    if (!L.meta || L.meta.status !== "lobby" || L.busy) return;
-    var aiFill = !!(L.meta.open || L.meta.solo);
+    // Only the commissioner's button starts a draft (never a timer or a schedule).
+    if (!L.meta || L.meta.status !== "lobby" || L.busy || !isCommish()) return;
     var humans = seatList().map(function (m) { return m.seat; });
     var order = humans.slice(), bots = {};
-    if (!aiFill && order.length < 2) { L.err = "You need at least 2 teams."; render(); return; }
-    if (aiFill && order.length < 1) { L.err = "Join the league first."; render(); return; }
+    var ai = aiCount();
+    if (humans.length + ai < 2) { L.err = L.meta.solo ? "Add at least one A.I. team." : "You need at least 2 teams (friends or A.I.)."; render(); return; }
+    if (humans.length < 1) { L.err = "Join the league first."; render(); return; }
     if (!L.card) { L.err = "Card data is still loading. Try again in a second."; render(); return; }
-    if (aiFill) {
-      // Every empty seat becomes an AI team, then the whole table is shuffled.
+    if (ai) {
+      // The chosen number of A.I. teams take free seats, then the whole table is shuffled.
       var free = [];
-      for (var i = 1; i <= L.meta.teamCount; i++) if (humans.indexOf("t" + i) === -1) free.push("t" + i);
+      for (var i = 1; i <= L.meta.teamCount && free.length < ai; i++) if (humans.indexOf("t" + i) === -1) free.push("t" + i);
       bots = makeBots(free);
       order = shuffle(humans.concat(free));
     }
@@ -885,6 +894,13 @@
     rdb.ref().update(p).then(function () { L.busy = false; }).catch(function () {
       L.busy = false; L.err = "Couldn't start the draft. Someone may have just joined or left. Try again."; render();
     });
+  }
+  function changeAi(delta) {
+    if (!isCommish() || !L.meta || L.meta.status !== "lobby" || L.draft || L.busy) return;
+    var b = aiBounds(), cur = aiCount(), next = Math.max(b.min, Math.min(b.max, cur + delta));
+    if (next === cur) return;
+    L.err = "";
+    rdb.ref("leagues/" + L.code + "/meta/aiTeams").set(next).catch(function () { L.err = "Couldn't change the A.I. count. The draft may have started."; render(); });
   }
   function mountDraft() {
     if (L.mounted || !L.card || !L.draft || !L.draft.meta || !L.scoringLoaded || !$("fd-app")) return;
@@ -919,7 +935,7 @@
       teams: d.meta.snakeOrder.map(function (s) { var m = bySeat[s] || {}; var t = (d.teams || {})[s] || {}; return { id: s, name: m.team || t.name || s, coach: m.name || t.owner || "", ai: !m.name && !!t.ai, strategy: t.strategy || null }; }),
       bouts: bouts,
       scoring: SCR.normalize(L.scoring).dog === "off" ? {} : { underdogBoost: { summary: dogSummary(SCR.normalize(L.scoring).dog), formula: { type: "banded", minLine: DOG.minLine, firstBandMax: DOG.firstBandMax, firstBandMult: DOG.firstBandMult, stepStart: DOG.stepStart, stepSize: DOG.stepSize, stepStartMult: DOG.stepStartMult, stepIncrement: DOG.stepIncrement } } },
-      league: { code: L.code, scoring: L.scoring || null, myTeamId: mine ? mine.seat : null, myName: mine ? mine.name : (me ? me.name : "Spectator") },
+      league: { code: L.code, scoring: L.scoring || null, humanCount: d.meta.snakeOrder.filter(function (sd) { return !(d.teams && d.teams[sd] && d.teams[sd].ai); }).length, myTeamId: mine ? mine.seat : null, myName: mine ? mine.name : (me ? me.name : "Spectator") },
     };
     var s = document.createElement("script");
     s.type = "application/json"; s.id = "fd-seed";
@@ -948,7 +964,7 @@
     var y = window.scrollY;
     app.innerHTML = MODE === "leagues" ? leaguesPageHtml() : leagueHtml();
     window.scrollTo(0, y);
-    if (MODE === "league") { mountDraft(); maybeAutoStart(); }
+    if (MODE === "league") mountDraft();
   }
   function onClick(e) {
     var b = e.target.closest("[data-act]");
@@ -1026,8 +1042,6 @@
     base.child("kicked").on("value", function (s) { L.kicked = s.val() || {}; if (!L.mounted) render(); });
     base.child("final").on("value", function (s) { var had = !!L.final; L.final = s.val(); if (!L.mounted || (!had && L.final)) { if (L.mounted && !had && L.final) location.reload(); else render(); } });
     base.child("draft").on("value", function (s) { L.draft = s.val(); render(); });
-    // Open league: re-check the auto-start time every 20s while in the lobby.
-    setInterval(function () { if (L.meta && L.meta.status === "lobby" && L.meta.autoStartAt && !L.mounted) render(); }, 5000);
   }
 
   function boot() {
