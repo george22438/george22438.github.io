@@ -3876,3 +3876,17 @@ footer p { color: var(--muted); font-size: 0.8rem; }
 .pf-mark.is-ok { color: #4ade80; }
 .pf-mark.is-bad { color: #f87171; }
 @media (min-width: 640px) { .pf-stats { grid-template-columns: repeat(3, 1fr); } .pf-stats-sm { grid-template-columns: repeat(4, 1fr); } }
+
+/* ---------- Profile: UFC-card sections ---------- */
+.pf-card { border: 1px solid var(--border); border-radius: 10px; margin: 0 0 0.7rem; background: #101014; overflow: hidden; }
+.pf-card > summary.pf-card-sum { display: flex; align-items: flex-start; gap: 0.6rem; cursor: pointer; list-style: none; padding: 0.8rem 0.85rem; background: linear-gradient(90deg, #3a0a0d, #141418 70%); border-left: 4px solid var(--red); }
+.pf-card > summary.pf-card-sum::-webkit-details-marker { display: none; }
+.pf-card-t { display: grid; gap: 0.1rem; flex: 1; min-width: 0; }
+.pf-card-ev { font-size: 0.72rem; letter-spacing: 0.08em; text-transform: uppercase; color: var(--gold); font-weight: 800; }
+.pf-card-me { font-size: 1.08rem; font-weight: 800; color: #fff; line-height: 1.25; }
+.pf-card-dt { font-size: 0.8rem; color: var(--muted); }
+.pf-card-n { flex: none; font-size: 0.72rem; font-weight: 800; color: #fff; background: #2a2a30; border-radius: 999px; padding: 0.2rem 0.55rem; white-space: nowrap; }
+.pf-card > summary::after { content: "\25BE"; color: var(--gold); font-size: 1rem; line-height: 1.4; transition: transform 0.15s; flex: none; }
+.pf-card[open] > summary::after { transform: rotate(180deg); }
+.pf-card > .pf-list, .pf-card > ul.pf-pklist { padding: 0.7rem; }
+.pf-card > .pf-list { padding-top: 0.7rem; }

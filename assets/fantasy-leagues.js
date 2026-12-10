@@ -1094,10 +1094,42 @@
         '<span class="pf-pk-pts' + (r.w ? " is-win" : "") + '">' + (r.scored === false ? "Not scored yet" : esc(fmtN(r.pts)) + " pts") + (r.w ? " \u00b7 W" : "") + "</span></li>";
     }).join("") + "</ol>";
   }
+  // ---------- UFC-card sections: draft history grouped by event, headed "UFC 335 · Fighter A vs. Fighter B · date"
+  var PF_SEC = {}; // section id -> user's explicit open/closed choice (survives re-renders)
+  function cardWhen(key, lockAt) {
+    if (lockAt) return Number(lockAt);
+    var m = String(key || "").match(/(\d{4})-(\d\d)-(\d\d)$/);
+    return m ? Date.parse(m[1] + "-" + m[2] + "-" + m[3] + "T20:00:00Z") : 0;
+  }
+  function msOf(v) {
+    if (!v) return 0;
+    if (typeof v === "number") return v;
+    if (v.toMillis) return v.toMillis();
+    if (v.seconds) return v.seconds * 1000;
+    return 0;
+  }
+  /** Card heading info: the site's card list first, then whatever the history summary stored, then the key. */
+  function cardHead(key, stored) {
+    var c = cardByKey(key) || {}, st = stored || {};
+    var name = c.shortName || st.cardName || "";
+    if (!name) { var m = String(key || "").match(/^ufc-(\d+)-/); name = m ? "UFC " + m[1] : String(key || "Other"); }
+    var date = c.dateLabel || st.dateLabel || "";
+    if (!date) { var d = String(key || "").match(/(\d{4})-(\d\d)-(\d\d)$/); if (d) date = new Date(Date.parse(d[1] + "-" + d[2] + "-" + d[3] + "T20:00:00Z")).toLocaleDateString(undefined, { weekday: "long", month: "short", day: "numeric", year: "numeric" }); }
+    return { name: name, main: c.mainEvent || st.mainEvent || "", date: date, when: cardWhen(key, c.lockAt) };
+  }
+  function cardSectionHtml(id, key, stored, n, inner, isNewest) {
+    var h = cardHead(key, stored);
+    var open = Object.prototype.hasOwnProperty.call(PF_SEC, id) ? PF_SEC[id] : isNewest;
+    return '<details class="pf-card" data-sec="' + esc(id) + '"' + (open ? " open" : "") + '><summary class="pf-card-sum"><span class="pf-card-t"><span class="pf-card-ev">' + esc(h.name) + "</span>" +
+      (h.main ? '<span class="pf-card-me">' + esc(h.main) + "</span>" : "") +
+      (h.date ? '<span class="pf-card-dt">' + esc(h.date) + "</span>" : "") + "</span>" +
+      '<span class="pf-card-n">' + n + "</span></summary><div class=\"pf-list\">" + inner + "</div></details>";
+  }
+
   function finishedRowHtml(e) {
     var place = e.place ? (e.champ ? "\uD83C\uDFC6 1st" : ordinal(e.place)) + " of " + e.of : (e.note || "No result");
     var opp = oppText(e);
-    return '<article class="pf-lg"><header><div><h3>' + esc(e.name) + '</h3><p class="lg-muted">' + esc(cardLabel(e.cardKey)) + " \u00b7 " + (e.solo ? "vs A.I." : "With friends") + (e.custom ? " \u00b7 Custom scoring" : "") + (e.at ? " \u00b7 " + esc(fmtDate(e.at)) : "") + '</p></div>' +
+    return '<article class="pf-lg"><header><div><h3>' + esc(e.name) + '</h3><p class="lg-muted">' + (e.solo ? "vs A.I." : "With friends") + (e.custom ? " \u00b7 Custom scoring" : "") + (e.at ? " \u00b7 " + esc(fmtDate(e.at)) : "") + '</p></div>' +
       '<span class="pf-place' + (e.champ ? " is-champ" : "") + '">' + esc(place) + "</span></header>" +
       '<p class="pf-line"><span><strong>' + (e.pts != null ? esc(fmtN(e.pts)) : "\u2014") + "</strong> pts</span>" + (e.team ? '<span>Team: ' + esc(e.team) + "</span>" : "") + (opp ? "<span>vs " + opp + "</span>" : "") + '<span>Code ' + esc(e.code) + "</span></p>" +
       '<details class="pf-det"><summary>Draft picks (' + ((e.roster || []).length) + ')</summary>' + rosterHtml(e.roster) + "</details>" +
@@ -1112,7 +1144,7 @@
       else body = '<p class="pf-line">' + (d.rank ? "<span><strong>" + esc(ordinal(d.rank)) + "</strong> of " + d.of + " right now</span>" : "") + (d.pts != null ? "<span><strong>" + esc(fmtN(d.pts)) + "</strong> pts so far</span>" : "") + (d.opp ? "<span>vs " + d.opp + "</span>" : "") + "</p>" +
         (d.roster && d.roster.length ? rosterHtml(d.roster) : '<p class="lg-fine">' + esc(d.note || "No picks yet.") + "</p>");
     }
-    return '<article class="pf-lg"><header><div><h3>' + esc(m.name) + '</h3><p class="lg-muted">' + esc(cardLabel(m.cardKey)) + " \u00b7 " + (m.solo ? "vs A.I." : "With friends") + " \u00b7 " + esc(r.member.team) + (m.commish === me.uid ? " \u00b7 Commissioner" : "") + "</p></div>" + statusChip(m, r.draft) + "</header>" +
+    return '<article class="pf-lg"><header><div><h3>' + esc(m.name) + '</h3><p class="lg-muted">' + (m.solo ? "vs A.I." : "With friends") + " \u00b7 " + esc(r.member.team) + (m.commish === me.uid ? " \u00b7 Commissioner" : "") + "</p></div>" + statusChip(m, r.draft) + "</header>" +
       '<div class="pf-btns"><button type="button" class="lg-btn" data-act="pf-toggle" data-code="' + esc(r.code) + '" aria-expanded="' + open + '">' + (open ? "Hide picks" : "Show picks") + '</button><a class="lg-btn pf-open" href="' + leagueUrl(r.code) + '">Open league</a></div>' + body + "</article>";
   }
   function loadActiveDetail(code) {
@@ -1191,6 +1223,12 @@
       PF.pk = { rows: rows, ok: ok, bad: bad, pts: pts, cards: cardsScored };
     }).catch(function () { PF.pk = { err: true }; }).then(render);
   }
+  /** Main-event headliner of a Pick'em card: its bout labelled "Main Event" (else the first bout). */
+  function pickemMain(c) {
+    var b = (c.bouts || []).filter(function (x) { return x.label === "Main Event"; })[0] || (c.bouts || [])[0];
+    if (!b || !b.a || !b.b) return "";
+    return (b.a.name || b.a) + " vs. " + (b.b.name || b.b);
+  }
   function pickemHtml() {
     var pk = PF.pk;
     if (!pk) return '<p class="lg-muted">Your weekly UFC winner and method picks.</p><button type="button" class="lg-btn" data-act="pf-pickem">Show my Pick\'em history</button>';
@@ -1199,7 +1237,7 @@
     if (!pk.rows.length) return '<p class="lg-muted">No Pick\'em picks yet.</p><a class="lg-btn lg-btn-primary" href="/pickem/">Make your picks</a>';
     var tot = pk.ok + pk.bad;
     var head = '<div class="pf-stats pf-stats-sm"><div><span>Record</span><strong>' + pk.ok + "\u2013" + pk.bad + '</strong></div><div><span>Winners right</span><strong>' + (tot ? Math.round(pk.ok / tot * 100) + "%" : "\u2014") + '</strong></div><div><span>Points</span><strong>' + (pk.cards ? (pk.pts < 0 ? "\u2212" + Math.abs(pk.pts) : pk.pts) : "\u2014") + '</strong></div><div><span>Cards scored</span><strong>' + pk.cards + "</strong></div></div>";
-    return head + pk.rows.map(function (r) {
+    return head + pk.rows.map(function (r, idx) {
       var c = r.card, res = c.results || {}, fin = c.status === "final";
       var items = (c.bouts || []).filter(function (b) { return r.picks[b.id]; }).map(function (b) {
         var p = pkParse(r.picks[b.id]), who = p.w === "A" ? b.a : b.b, other = p.w === "A" ? b.b : b.a;
@@ -1209,7 +1247,9 @@
         return "<li><span><strong>" + esc(who) + "</strong>" + esc(lab) + ' <em>over ' + esc(other) + "</em></span>" + mark + "</li>";
       }).join("");
       var status = fin ? (r.entry ? esc(String(r.entry.points)) + " pts \u00b7 #" + r.entry.rank + " of " + r.entry.of : "Scored") : (Date.now() >= c.lockAt.toMillis() ? "Locked" : "Open");
-      return '<details class="pf-det pf-pkcard"><summary><span>' + esc(c.name) + '</span><span class="pf-pk-status">' + status + "</span></summary><ul class=\"pf-pklist\">" + items + "</ul></details>";
+      var stored = { cardName: c.shortName || c.name, mainEvent: pickemMain(c) };
+      var n = (c.bouts || []).filter(function (b) { return r.picks[b.id]; }).length;
+      return cardSectionHtml("pk-" + r.id, r.id, stored, status, '<ul class="pf-pklist">' + items + "</ul>", idx === 0);
     }).join("");
   }
   function profilePageHtml() {
@@ -1227,10 +1267,21 @@
       "<li><span>Best single pick</span><strong>" + (st.top ? esc(st.top.name) + " \u00b7 " + esc(fmtN(st.top.pts)) + " pts" : "\u2014") + "</strong></li>" +
       "<li><span>Win rate vs A.I.</span><strong>" + esc(rateText(st.bySolo.ai)) + "</strong></li>" +
       "<li><span>Win rate vs friends</span><strong>" + esc(rateText(st.bySolo.fr)) + "</strong></li></ul></section>";
-    var actSec = act.length ? '<section class="lg-panel"><h2>Leagues <em>in progress</em></h2><div class="pf-list">' + act.map(activeRowHtml).join("") + "</div></section>" : "";
-    var finSec = '<section class="lg-panel"><h2>League <em>history</em></h2>' + (fin.length ? '<div class="pf-list">' + fin.map(finishedRowHtml).join("") + "</div>" : '<p class="lg-muted">Finished leagues show up here after each card is scored, with your place, points and every fighter you drafted.</p>') + "</section>";
+    // One section per UFC card (finished + in-progress leagues together), newest card first.
+    var groups = {}, groupList = [];
+    function grp(key) { if (!groups[key]) { groups[key] = { key: key, stored: null, rows: [], live: 0 }; groupList.push(groups[key]); } return groups[key]; }
+    act.forEach(function (r) { var g = grp(r.meta.cardKey); g.live++; g.rows.push({ live: true, html: activeRowHtml(r) }); });
+    fin.forEach(function (e) { var g = grp(e.cardKey); if (!g.stored && (e.mainEvent || e.cardName)) g.stored = e; g.rows.push({ live: false, html: finishedRowHtml(e) }); });
+    groupList.forEach(function (g) { g.when = cardHead(g.key, g.stored).when; });
+    groupList.sort(function (a, b) { return b.when - a.when; });
+    var lgSec = '<section class="lg-panel"><h2>Draft history by <em>UFC card</em></h2>' + (groupList.length
+      ? groupList.map(function (g, i) {
+          g.rows.sort(function (a, b) { return (b.live ? 1 : 0) - (a.live ? 1 : 0); });
+          return cardSectionHtml("lg-" + g.key, g.key, g.stored, g.rows.length + " league" + (g.rows.length === 1 ? "" : "s"), g.rows.map(function (r) { return r.html; }).join(""), i === 0);
+        }).join("")
+      : '<p class="lg-muted">Your leagues show up here, grouped by UFC card. Finished leagues show your place, points and every fighter you drafted after each card is scored.</p>') + "</section>";
     var pkSec = '<section class="lg-panel"><h2>Pick\'em <em>history</em></h2>' + pickemHtml() + "</section>";
-    return ov + actSec + mine + finSec + pkSec;
+    return ov + mine + lgSec + pkSec;
   }
   function profileAct(act, b) {
     if (act === "pf-toggle") {
@@ -1240,6 +1291,11 @@
       render();
     } else if (act === "pf-pickem") loadPickem();
   }
+
+  document.addEventListener("toggle", function (e) {
+    var d = e.target;
+    if (d && d.classList && d.classList.contains("pf-card") && d.getAttribute("data-sec")) PF_SEC[d.getAttribute("data-sec")] = d.open;
+  }, true);
 
   // ---------- render + boot
   var joinStepRendered = null;
