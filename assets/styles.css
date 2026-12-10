@@ -3902,3 +3902,32 @@ footer p { color: var(--muted); font-size: 0.8rem; }
 .lg-sp-ufc { background: #1f1f1f; color: #e5e7eb; border: 1px solid #3f3f46; }
 .lg-hero .lg-chip-sport { margin-left: 0.3rem; }
 .pf-card-ev .lg-chip-sport { font-size: 0.62rem; margin-right: 0.15rem; }
+
+/* ---------- Boxing Main Event board (fighter x method combos), Dec 9, 2026 ---------- */
+.fd-me { margin: 0.9rem 0 1.1rem; padding: 0.8rem 0.7rem; border: 1px solid #7f1d1d; border-left: 4px solid var(--red); border-radius: 10px; background: linear-gradient(180deg, #1a0b0b, #120808); }
+.fd-me > h2, .fd-me > summary { margin: 0 0 0.4rem; }
+.fd-me > summary { cursor: pointer; font-weight: 800; color: #fff; }
+.fd-me-done { margin-bottom: 0.8rem; }
+.fd-me-done[open] > summary { margin-bottom: 0.5rem; }
+.fd-me-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 0.5rem; margin-top: 0.5rem; }
+.fd-me-col { display: grid; gap: 0.35rem; align-content: start; min-width: 0; }
+.fd-me-col-h { padding: 0.35rem 0.1rem; border-bottom: 2px solid var(--red); font-size: 0.95rem; line-height: 1.25; min-width: 0; overflow-wrap: anywhere; }
+.fd-me-cell { display: flex; flex-direction: column; justify-content: space-between; gap: 0.35rem; padding: 0.45rem 0.5rem; border-radius: 8px; border: 1px solid #3f1d1d; background: #160c0c; min-width: 0; }
+.fd-me-cell strong { display: block; font-size: 0.82rem; line-height: 1.2; color: #fff; }
+.fd-me-cell small { display: block; font-size: 0.68rem; color: var(--muted); margin-top: 0.1rem; overflow-wrap: anywhere; }
+.fd-me-cell.pickable { border-color: #b91c1c; }
+.fd-me-cell.pending { background: #2a0e0e; border-color: #ef4444; box-shadow: 0 0 0 1px rgba(239, 68, 68, 0.4); }
+.fd-me-cell.taken { opacity: 0.5; background: #101010; border-style: dashed; }
+.fd-me-cell.taken strong { text-decoration: line-through; color: var(--muted); }
+.fd-me-cell.taken small { color: #fca5a5; }
+.fd-me-act { display: flex; gap: 0.3rem; align-items: center; }
+.fd-me-act .fd-draft-btn { padding: 0.3rem 0.6rem; font-size: 0.78rem; }
+.fd-me-drawrow { margin-top: 0.5rem; }
+.fd-me-drawrow .fd-me-cell { flex-direction: row; align-items: center; justify-content: space-between; }
+.fd-me-line { color: #fde68a; }
+.fd-me-tag { display: inline-block; font-size: 0.62rem; font-weight: 800; text-transform: uppercase; letter-spacing: 0.06em; padding: 0.05rem 0.35rem; border-radius: 4px; background: #3b0d0d; color: #fca5a5; vertical-align: middle; }
+.lg-me-row { color: #fde68a; }
+.lg-me-tier { font-size: 0.62rem; font-weight: 800; text-transform: uppercase; letter-spacing: 0.05em; padding: 0.05rem 0.3rem; border-radius: 4px; background: #2a2a30; color: var(--muted); }
+.lg-me-exact, .lg-me-draw { background: #14351f; color: #86efac; }
+.lg-me-miss { background: #3b0d0d; color: #fca5a5; }
+.pf-me { display: flex; gap: 0.5rem; flex-wrap: wrap; align-items: baseline; margin: 0.4rem 0; padding: 0.4rem 0.5rem; border-radius: 8px; background: #1a0b0b; border: 1px solid #3f1d1d; font-size: 0.85rem; }

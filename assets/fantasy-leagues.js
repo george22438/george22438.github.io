@@ -84,7 +84,7 @@
   var SPORT_LS = "tgrFantasySport";
   var PICK_SPORT = (function () {
     var q = (location.search.match(/[?&]sport=(ufc|boxing)/) || [])[1];
-    if (q) return q;
+    if (q) { try { localStorage.setItem(SPORT_LS, q); } catch (e) {} return q; }
     try { var v = localStorage.getItem(SPORT_LS); if (v === "ufc" || v === "boxing") return v; } catch (e) {}
     return "ufc";
   })();
@@ -168,7 +168,7 @@
     var groups = {};
     X.FIELDS.forEach(function (f) { (groups[f.group] = groups[f.group] || []).push(f); });
     var grid = Object.keys(groups).map(function (g) {
-      return '<fieldset class="lg-sc-group"><legend>' + esc(g === "Win" ? "Win method" : g === "Bonus" ? "Bonuses" : g === "Penalty" ? "Penalties (subtracted)" : "Fight stats") + "</legend>" + groups[g].map(function (f) {
+      return '<fieldset class="lg-sc-group"><legend>' + esc(g === "Win" ? "Win method" : g === "Bonus" ? "Bonuses" : g === "Penalty" ? "Penalties (subtracted)" : g === "Main event" ? "Main event pick" : "Fight stats") + "</legend>" + groups[g].map(function (f) {
         return '<label class="lg-sc-f"><span class="lg-sc-l">' + esc(f.label) + (f.tip ? "<small>" + esc(f.tip) + "</small>" : "") + "</span>" +
           '<span class="lg-sc-in"><input type="number" inputmode="decimal" min="0" max="' + f.max + '" step="' + f.step + '" id="' + px + "-" + f.key + '" data-sc-in="' + px + '" data-sc-key="' + f.key + '" value="' + esc(fmtN(scVal(px, f.key, saved))) + '" /><em>' + esc(f.unit) + "</em></span></label>";
       }).join("") + "</fieldset>";
@@ -209,7 +209,7 @@
     if (X.boost) items += '<li class="' + (s.dog === "off" ? "off" : "") + '"><span>\uD83D\uDC36 Underdog win boost</span><strong>' + (s.dog === "standard" ? "Standard" : s.dog === "mild" ? "Mild (half)" : "Off") + "</strong></li>";
     return '<ul class="lg-sc-list">' + items + "</ul>" +
       (X.boost && s.gc > 0 ? '<p class="lg-fine"><strong>Ground control:</strong> ' + esc(SCR.FIELDS.filter(function (f) { return f.key === "gc"; })[0].tip) + "</p>" : "") +
-      (X.boost ? "" : '<p class="lg-fine">Boxing points come from the official result (winner, method, round), title status and knockdowns from the fight reports. The upset win goes to a boxer who beats the pre-fight favorite (lines locked when your draft started).</p>');
+      (X.boost ? "" : '<p class="lg-fine">Boxing points come from the official result (winner, method, round), title status and knockdowns from the fight reports. The upset win goes to a boxer who beats the pre-fight favorite (lines locked when your draft started). Round 1 of a boxing draft is the Main Event pick: a fighter plus a method (KO/TKO round window, or UD/MD/SD, or the shared Draw). Each combo can be taken once. A DQ win counts as a KO/TKO in the round it ended (a decision if no round was given); a technical decision counts as a unanimous decision.</p>');
   }
   function scoringBadge(raw, sport) {
     return SX(sport).isStandard(raw) ? '<span class="lg-std">Garcia Report standard</span>' : '<span class="lg-custom">Custom scoring</span>';
@@ -826,6 +826,7 @@
     else body = '<div class="lg-row"><label class="lg-field lg-grow"><span>Your team name</span><input id="lg-team" type="text" maxlength="24" value="' + esc(me.name) + '" /></label><button type="button" class="lg-btn lg-btn-primary" data-act="join">Join league</button></div><p class="lg-status" id="lg-join-status" role="status"></p>';
     return '<section class="lg-panel"><h2>Join <em>' + esc(L.meta.name) + "</em></h2>" + body + "</section>";
   }
+  var MeTier = { exact: "exact", family: "right method", fighter: "right fighter", draw: "draw", miss: "missed", "void": "no contest" };
   function standingsHtml() {
     if (!L.draft || !L.draft.meta) return "<h2>Standings</h2><p class=\"lg-muted\">Waiting for the draft\u2026</p>";
     var st = computeStandings();
@@ -839,6 +840,7 @@
         return "<li><span>" + esc(nm) + (ln ? ' <span class="fd-ml ' + (/^-/.test(ln) ? "fav" : "dog") + '">' + esc(String(ln).replace(/^-/, "\u2212")) + "</span>" : "") + "</span><span>" +
           (f.scored ? esc(String(f.pts)) + (f.mult > 1 ? ' <span class="lg-dog">\uD83D\uDC36 ' + f.mult + "x</span>" : "") : "\u2014") + "</span></li>";
       }).join("");
+      if (t.me) fighters = '<li class="lg-me-row"><span>\uD83E\uDD4A Main event: ' + esc(t.me.label) + '</span><span>' + (t.me.scored ? esc(String(t.me.pts)) + (t.me.tier ? ' <span class="lg-me-tier lg-me-' + esc(t.me.tier) + '">' + esc(MeTier[t.me.tier] || "") + "</span>" : "") : "\u2014") + "</span></li>" + fighters;
       return '<li class="lg-st-row' + (me && myMember() && myMember().seat === t.seat ? " mine" : "") + '"><details><summary><span class="lg-pos">' + (i + 1) + '</span><span class="lg-team"><strong>' + esc(t.team) + (t.ai ? AI_TAG : "") + "</strong><span>" + (t.ai ? "AI team" : esc(t.owner)) + '</span></span><span class="lg-pts">' + (scored ? esc(String(t.pts)) : "0") + '</span></summary><ul class="lg-fighters">' + fighters + "</ul></details></li>";
     }).join("");
     return '<h2>League <em>standings</em> ' + (SX(sportOf(L.meta)).isStandard(L.scoring) ? "" : '<span class="lg-custom">Custom scoring</span>') + "</h2>" +
@@ -857,7 +859,10 @@
       return '<section class="lg-panel lg-final"><span class="lg-kicker">League champion</span><h2>\uD83E\uDD16 ' + esc(f.champion.team) + AI_TAG + '</h2><p class="lg-ai-taunt"><strong>And you thought you could be champion? You got KO\u2019d by a sparring partner buddy! Better luck next time.</strong></p><p class="lg-muted">' + esc(f.champion.team) + " won with " + esc(String(f.champion.pts)) + " pts." +
         (best ? " Best human: <strong>" + esc(best.team) + "</strong> with " + esc(String(best.pts)) + " pts." : "") + "</p></section>";
     }
-    return '<section class="lg-panel lg-final"><span class="lg-kicker">League champion</span><h2>\uD83D\uDC51 ' + esc(f.champion.team) + '</h2><p class="lg-muted">' + esc(f.champion.owner) + " \u00b7 " + esc(String(f.champion.pts)) + " pts" + ((f.standings || []).some(function (t) { return t.ai; }) ? " \u00b7 beat the AI" : "") + "</p></section>";
+    var cme = (f.standings || []).filter(function (t) { return t.seat === f.champion.seat; })[0];
+    cme = cme && cme.me;
+    return '<section class="lg-panel lg-final"><span class="lg-kicker">League champion</span><h2>\uD83D\uDC51 ' + esc(f.champion.team) + '</h2><p class="lg-muted">' + esc(f.champion.owner) + " \u00b7 " + esc(String(f.champion.pts)) + " pts" + ((f.standings || []).some(function (t) { return t.ai; }) ? " \u00b7 beat the AI" : "") + "</p>" +
+      (cme ? '<p class="lg-fine">\uD83E\uDD4A Main event pick: <strong>' + esc(cme.label) + "</strong> \u00b7 " + esc(String(cme.pts)) + " pts" + (cme.tier ? " (" + esc(MeTier[cme.tier] || cme.tier) + ")" : "") + "</p>" : "") + "</section>";
   }
 
   function leagueAct(act, b) {
@@ -949,11 +954,21 @@
     }
   }
   /** The whole draft document: snake turns, the fighter pool, BetOnline lines (locked now), team shells. */
+  /** Boxing: the card's main event (label "Main Event", else the first bout) with both boxers, or null. */
+  function mainBout(card) {
+    var bs = (card.bouts || []).filter(function (b) { return b.fighterA && b.fighterA.id && b.fighterB && b.fighterB.id; });
+    return bs.filter(function (b) { return b.label === "Main Event"; })[0] || bs[0] || null;
+  }
   function makeDraft(card, leagueName, order, bySeat, bots) {
-    var n = order.length, slots = Math.max(1, Math.min(MAX_PER_TEAM, Math.floor(cardFighterCount(card) / n))), now = Date.now();
+    var n = order.length, now = Date.now();
     bots = bots || {};
+    // Boxing: round 1 is the Main Event round (fighter + method combos, each exclusive); both main-event boxers leave the regular pool.
+    var mb = card.sport === "boxing" ? mainBout(card) : null;
+    var me = mb ? SCR.meBoard([{ id: mb.fighterA.id, name: mb.fighterA.name }, { id: mb.fighterB.id, name: mb.fighterB.name }], mb.rounds || 12, n) : null;
+    var fCount = cardFighterCount(card) - (me ? 2 : 0);
+    var slots = Math.max(1, Math.min(MAX_PER_TEAM, Math.floor(fCount / n)));
     var turns = [];
-    for (var i = 0; i < n * slots; i++) {
+    for (var i = 0; i < n * (slots + (me ? 1 : 0)); i++) {
       var r = Math.floor(i / n), pos = i % n;
       turns.push(order[r % 2 === 0 ? pos : n - 1 - pos]);
     }
@@ -963,8 +978,9 @@
         var f = b[side];
         if (!f || !f.id) return;
         var opp = b[side === "fighterA" ? "fighterB" : "fighterA"];
-        pool[f.id] = { id: f.id, name: f.name, rank: f.rank == null ? null : f.rank, boutId: b.id, opponentId: opp ? opp.id : null, weight: b.weightClass || "", card: b.card || "prelims", available: true };
         if (f.odds && f.odds.moneyline) lines[f.id] = String(f.odds.moneyline);
+        if (me && mb && b.id === mb.id) return; // main-event boxers are drafted through the Main Event board, not the pool
+        pool[f.id] = { id: f.id, name: f.name, rank: f.rank == null ? null : f.rank, boutId: b.id, opponentId: opp ? opp.id : null, weight: b.weightClass || "", card: b.card || "prelims", available: true };
       });
     });
     var teams = {};
@@ -981,7 +997,10 @@
       meta.startsAt = firebase.database.ServerValue.TIMESTAMP; // server time of Start; countdown ends COUNTDOWN_SECONDS later
       delete meta.pickStartedAt; delete meta.pickDeadlineMs;
     }
-    return { meta: meta, teams: teams, pool: pool, lines: lines };
+    if (me) { meta.meCount = n; me.picks = {}; }
+    var out = { meta: meta, teams: teams, pool: pool, lines: lines };
+    if (me) out.me = me;
+    return out;
   }
   function cardFighterCount(card) {
     var c = 0;
@@ -1079,7 +1098,7 @@
       teams: d.meta.snakeOrder.map(function (s) { var m = bySeat[s] || {}; var t = (d.teams || {})[s] || {}; return { id: s, name: m.team || t.name || s, coach: m.name || t.owner || "", ai: !m.name && !!t.ai, strategy: t.strategy || null }; }),
       bouts: bouts,
       scoring: !SX(sportOf(L.meta)).boost || SCR.normalize(L.scoring).dog === "off" ? {} : { underdogBoost: { summary: dogSummary(SCR.normalize(L.scoring).dog), formula: { type: "banded", minLine: DOG.minLine, firstBandMax: DOG.firstBandMax, firstBandMult: DOG.firstBandMult, stepStart: DOG.stepStart, stepSize: DOG.stepSize, stepStartMult: DOG.stepStartMult, stepIncrement: DOG.stepIncrement } } },
-      league: { code: L.code, sport: sportOf(L.meta), scoring: L.scoring || null, humanCount: d.meta.snakeOrder.filter(function (sd) { return !(d.teams && d.teams[sd] && d.teams[sd].ai); }).length, myTeamId: mine ? mine.seat : null, myName: mine ? mine.name : (me ? me.name : "Spectator") },
+      league: { code: L.code, sport: sportOf(L.meta), me: !!(d.me && d.me.combos), scoring: L.scoring || null, humanCount: d.meta.snakeOrder.filter(function (sd) { return !(d.teams && d.teams[sd] && d.teams[sd].ai); }).length, myTeamId: mine ? mine.seat : null, myName: mine ? mine.name : (me ? me.name : "Spectator") },
     };
     var s = document.createElement("script");
     s.type = "application/json"; s.id = "fd-seed";
@@ -1136,9 +1155,14 @@
     if (e.aiN) parts.push(e.aiN + " A.I. team" + (e.aiN === 1 ? "" : "s"));
     return parts.length ? parts.join(" + ") : (e.of ? "No opponents" : "");
   }
-  function rosterHtml(roster) {
-    if (!roster || !roster.length) return '<p class="lg-fine">No fighters drafted.</p>';
-    return '<ol class="pf-picks">' + roster.map(function (r) {
+  function meLineHtml(m) {
+    if (!m) return "";
+    return '<p class="pf-me"><span class="pf-pk-n">\uD83E\uDD4A Main event pick</span><strong>' + esc(m.label) + '</strong><span class="pf-pk-pts' + (m.tier === "exact" || m.tier === "draw" ? " is-win" : "") + '">' +
+      (m.scored === false ? "Not scored yet" : esc(fmtN(m.pts)) + " pts" + (m.tier ? " \u00b7 " + esc(MeTier[m.tier] || m.tier) : "")) + "</span></p>";
+  }
+  function rosterHtml(roster, meInfo) {
+    if (!roster || !roster.length) return meLineHtml(meInfo) + '<p class="lg-fine">No fighters drafted.</p>';
+    return meLineHtml(meInfo) + '<ol class="pf-picks">' + roster.map(function (r) {
       return '<li><span class="pf-pk-n">' + (r.r ? "Round " + r.r + " \u00b7 Pick " + r.p : "") + '</span><strong>' + esc(r.n) + '</strong>' +
         '<span class="pf-pk-pts' + (r.w ? " is-win" : "") + '">' + (r.scored === false ? "Not scored yet" : esc(fmtN(r.pts)) + " pts") + (r.w ? " \u00b7 W" : "") + "</span></li>";
     }).join("") + "</ol>";
@@ -1182,7 +1206,7 @@
     return '<article class="pf-lg"><header><div><h3>' + esc(e.name) + '</h3><p class="lg-muted">' + (e.solo ? "vs A.I." : "With friends") + (e.custom ? " \u00b7 Custom scoring" : "") + (e.at ? " \u00b7 " + esc(fmtDate(e.at)) : "") + '</p></div>' +
       '<span class="pf-place' + (e.champ ? " is-champ" : "") + '">' + esc(place) + "</span></header>" +
       '<p class="pf-line"><span><strong>' + (e.pts != null ? esc(fmtN(e.pts)) : "\u2014") + "</strong> pts</span>" + (e.team ? '<span>Team: ' + esc(e.team) + "</span>" : "") + (opp ? "<span>vs " + opp + "</span>" : "") + '<span>Code ' + esc(e.code) + "</span></p>" +
-      '<details class="pf-det"><summary>Draft picks (' + ((e.roster || []).length) + ')</summary>' + rosterHtml(e.roster) + "</details>" +
+      '<details class="pf-det"><summary>Draft picks (' + ((e.roster || []).length + (e.me ? 1 : 0)) + ')</summary>' + rosterHtml(e.roster, e.me) + "</details>" +
       '<a class="lg-btn pf-open" href="' + leagueUrl(e.code) + '">Open league</a></article>';
   }
   function activeRowHtml(r) {
@@ -1192,7 +1216,7 @@
       if (!d) body = '<p class="lg-fine">Loading\u2026</p>';
       else if (d.err) body = '<p class="lg-fine">Couldn\'t load this league right now.</p>';
       else body = '<p class="pf-line">' + (d.rank ? "<span><strong>" + esc(ordinal(d.rank)) + "</strong> of " + d.of + " right now</span>" : "") + (d.pts != null ? "<span><strong>" + esc(fmtN(d.pts)) + "</strong> pts so far</span>" : "") + (d.opp ? "<span>vs " + d.opp + "</span>" : "") + "</p>" +
-        (d.roster && d.roster.length ? rosterHtml(d.roster) : '<p class="lg-fine">' + esc(d.note || "No picks yet.") + "</p>");
+        (d.roster && d.roster.length || d.me ? rosterHtml(d.roster, d.me) : '<p class="lg-fine">' + esc(d.note || "No picks yet.") + "</p>");
     }
     return '<article class="pf-lg"><header><div><h3>' + esc(m.name) + '</h3><p class="lg-muted">' + (m.solo ? "vs A.I." : "With friends") + " \u00b7 " + esc(r.member.team) + (m.commish === me.uid ? " \u00b7 Commissioner" : "") + "</p></div>" + statusChip(m, r.draft) + "</header>" +
       '<div class="pf-btns"><button type="button" class="lg-btn" data-act="pf-toggle" data-code="' + esc(r.code) + '" aria-expanded="' + open + '">' + (open ? "Hide picks" : "Show picks") + '</button><a class="lg-btn pf-open" href="' + leagueUrl(r.code) + '">Open league</a></div>' + body + "</article>";
@@ -1215,13 +1239,13 @@
         var roster = mineT ? mineT.fighters.map(function (f) {
           var le = log.filter(function (x) { return x.fighterId === f.id && x.teamId === mine.seat; })[0] || {};
           var pick = Number(le.pickNumber) || 0;
-          return { id: f.id, n: (pool[f.id] && pool[f.id].name) || f.id, r: pick ? Math.ceil(pick / n) : 0, p: pick, pts: f.pts, w: f.won, scored: f.scored };
+          return { id: f.id, n: (pool[f.id] && pool[f.id].name) || f.id, r: pick ? Math.ceil(pick / n) - (lg.draft.meta.meCount ? 1 : 0) : 0, p: pick, pts: f.pts, w: f.won, scored: f.scored };
         }).sort(function (a, b) { return a.p - b.p; }) : [];
-        var anyScored = roster.some(function (f) { return f.scored; });
+        var anyScored = roster.some(function (f) { return f.scored; }) || !!(mineT && mineT.me && mineT.me.scored);
         var ai = st.filter(function (t) { return t.ai; }).length;
         var hum = st.filter(function (t) { return !t.ai && t.seat !== mine.seat && t.owner; }).map(function (t) { return esc(t.owner); });
         PF.detail[code] = {
-          roster: roster, of: st.length,
+          roster: roster, of: st.length, me: mineT && mineT.me ? { label: mineT.me.label, pts: mineT.me.pts, tier: mineT.me.tier, scored: mineT.me.scored } : null,
           pts: mineT && anyScored ? mineT.pts : null,
           rank: mineT && anyScored ? 1 + st.filter(function (t) { return t.pts > mineT.pts; }).length : null,
           opp: hum.concat(ai ? [ai + " A.I. team" + (ai === 1 ? "" : "s")] : []).join(" + "),

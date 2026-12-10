@@ -268,8 +268,29 @@
   /** Total picks for this room: coaches in the (frozen) snake order × roster slots. */
   function totalPicks(d) {
     var order = (d && d.meta && d.meta.snakeOrder) || CONFIG_ORDER;
-    return (order.length || NUM_TEAMS) * SLOTS;
+    return (order.length || NUM_TEAMS) * SLOTS + ((d && d.meta && Number(d.meta.meCount)) || 0);
   }
+  /* Boxing Main Event round (draft.me, draft.meta.meCount): the first meCount picks each take ONE exclusive combo of
+   * (fighter x method/round window | shared Draw) instead of a fighter. Rules enforce one open combo per pick and one pick per team. */
+  function ME(d) { return d && d.me && d.me.combos ? d.me : null; }
+  function isMeTurn(d) { return !!(ME(d) && d.meta && Number(d.meta.meCount) > 0 && d.meta.pickIndex < d.meta.meCount); }
+  function meOrdered(me) {
+    return Object.keys(me.combos).sort(function (a, b) { return me.combos[a].ord - me.combos[b].ord; });
+  }
+  function meOwner(d, cid) {
+    var p = (d.me && d.me.picks) || {};
+    var ids = Object.keys(p);
+    for (var i = 0; i < ids.length; i++) if (p[ids[i]] === cid) return ids[i];
+    var log = d.log || [];
+    for (var j = 0; j < log.length; j++) if (log[j] && log[j].comboId === cid) return log[j].teamId;
+    return null;
+  }
+  function meCtxFor(d) {
+    var kor = {};
+    Object.keys(FMETA).forEach(function (id) { kor[id] = FMETA[id].kor; });
+    return window.TGRScoring.meCtx(d.me, d.lines || {}, kor);
+  }
+  function meSettings() { return (LEAGUE && LEAGUE.scoring) || null; }
 
   function teamForPick(snakeOrder, pickIndex) {
     var order = snakeOrder || [];
@@ -343,10 +364,16 @@
     if (!Array.isArray(log)) log = Object.keys(log).map(function (k) { return log[k]; });
     var e = null;
     for (var i = log.length - 1; i >= 0; i--) {
-      if (log[i] && log[i].fighterId && !log[i].skipped) { e = log[i]; break; }
+      if (log[i] && (log[i].fighterId || log[i].comboId) && !log[i].skipped) { e = log[i]; break; }
     }
     var cls = "fd-lastpick" + (extraCls ? " " + extraCls : "");
     if (!e) return '<span class="' + cls + ' none">Last pick: —</span>';
+    if (e.comboId) {
+      var tm = d.teams && d.teams[e.teamId];
+      return '<span class="' + cls + '"><span class="fd-lastpick-label">Last pick' + (e.pickNumber ? " #" + esc(String(e.pickNumber)) : "") + ':</span> <strong>' +
+        esc(window.TGRScoring.meLabel(d.me, e.comboId)) + '</strong> <span class="fd-lastpick-to"><span class="fd-lastpick-arrow">\u2192</span> <strong>' +
+        displayTeamName(e.teamId, (tm && (tm.name || tm.owner)) || e.teamId) + "</strong>" + (e.auto ? ' <em class="fd-lastpick-auto">auto</em>' : "") + "</span></span>";
+    }
     var f = d.pool && d.pool[e.fighterId];
     var t = d.teams && d.teams[e.teamId];
     return (
@@ -942,11 +969,12 @@
   function runBot(idx, teamId) {
     var d = state.draft;
     if (!d || !d.meta || d.meta.status !== "drafting" || d.meta.pickIndex !== idx) return;
-    var fid = botChoose(d, teamId);
+    var meT = isMeTurn(d);
+    var fid = meT ? window.TGRScoring.meAuto(d.me, meCtxFor(d), meSettings(), AI_STRATEGY[teamId] || (d.teams[teamId] && d.teams[teamId].strategy) || "balanced", Math.random) : botChoose(d, teamId);
     if (!fid) return;
     adapter
       .transaction(function (cur) {
-        var res = applyPick(cur, teamId, fid, idx, { auto: false });
+        var res = meT ? applyMePick(cur, teamId, fid, idx, { auto: false }) : applyPick(cur, teamId, fid, idx, { auto: false });
         if (!res.ok) return;
         return cur;
       })
@@ -986,7 +1014,7 @@
 
   function advanceAfterPick(d, ts) {
     d.meta.pickIndex += 1;
-    d.meta.round = Math.min(SLOTS, Math.floor(d.meta.pickIndex / d.meta.snakeOrder.length) + 1);
+    d.meta.round = Math.min(SLOTS + (Number(d.meta.meCount) ? 1 : 0), Math.floor(d.meta.pickIndex / d.meta.snakeOrder.length) + 1);
     d.meta.updatedAt = ts;
     d.meta.version = (d.meta.version || 0) + 1;
     if (d.meta.pickIndex >= totalPicks(d)) {
@@ -1009,6 +1037,7 @@
     if (onClock !== teamId) return { ok: false, error: "Not your turn" };
     var team = d.teams[teamId];
     if (!team || !team.claimed) return { ok: false, error: "Team not claimed" };
+    if (isMeTurn(d)) return { ok: false, error: "Pick your Main Event combo first" };
     var fighter = d.pool[fighterId];
     if (!fighter || !fighter.available) return { ok: false, error: "Fighter unavailable" };
     // No same-bout rule for UFC 332: drafting both fighters from one bout is allowed.
@@ -1038,6 +1067,29 @@
       auto: !!opts.auto,
     });
 
+    advanceAfterPick(d, ts);
+    return { ok: true };
+  }
+
+  /** Main Event round: take one open combo for the team on the clock. */
+  function applyMePick(d, teamId, comboId, expectedPickIndex, opts) {
+    opts = opts || {};
+    if (!d || !ME(d)) return { ok: false, error: "No main event board" };
+    if (d.meta.status !== "drafting") return { ok: false, error: "Draft not in progress" };
+    if (typeof expectedPickIndex === "number" && d.meta.pickIndex !== expectedPickIndex) return { ok: false, error: "Pick already taken \u2014 refresh" };
+    if (!isMeTurn(d)) return { ok: false, error: "The Main Event round is over" };
+    if (teamForPick(d.meta.snakeOrder, d.meta.pickIndex) !== teamId) return { ok: false, error: "Not your turn" };
+    var team = d.teams[teamId];
+    if (!team || !team.claimed) return { ok: false, error: "Team not claimed" };
+    var c = d.me.combos[comboId];
+    if (!c || c.available === false) return { ok: false, error: "That combo was just taken \u2014 pick another" };
+    if (d.me.picks && d.me.picks[teamId]) return { ok: false, error: "You already made your Main Event pick" };
+    var ts = now();
+    c.available = false;
+    if (!d.me.picks) d.me.picks = {};
+    d.me.picks[teamId] = comboId;
+    if (!d.log) d.log = [];
+    d.log.push({ pickNumber: d.meta.pickIndex + 1, teamId: teamId, comboId: comboId, ts: ts, auto: !!opts.auto });
     advanceAfterPick(d, ts);
     return { ok: true };
   }
@@ -1093,6 +1145,10 @@
     var teamId = teamForPick(d.meta.snakeOrder, d.meta.pickIndex);
     if (!teamId) return { ok: false, error: "No team on clock" };
     var expected = d.meta.pickIndex;
+    if (isMeTurn(d)) {
+      var cid = window.TGRScoring.meAuto(d.me, meCtxFor(d), meSettings(), "balanced", null);
+      return cid ? applyMePick(d, teamId, cid, expected, { auto: true }) : { ok: false, error: "No open combo" };
+    }
     var fighterId = chooseAutoPick(d, teamId);
     if (fighterId) {
       return applyPick(d, teamId, fighterId, expected, { auto: true });
@@ -1431,6 +1487,33 @@
       });
   }
 
+  function confirmMe(comboId) {
+    if (!state.session.teamId || state.busy) return;
+    var d = state.draft;
+    if (!d || inCountdown(d)) return;
+    var expected = d.meta.pickIndex;
+    state.busy = true;
+    state.pendingCombo = null;
+    state.error = "";
+    render();
+    adapter
+      .transaction(function (cur) {
+        var res = applyMePick(cur, state.session.teamId, comboId, expected);
+        if (!res.ok) { state.error = res.error; return; }
+        return cur;
+      })
+      .then(function (result) {
+        state.busy = false;
+        if (!result.committed && !state.error) state.error = "That combo was just taken or the turn moved on \u2014 pick another.";
+        render();
+      })
+      .catch(function (err) {
+        state.busy = false;
+        state.error = (err && err.message) || "Pick failed";
+        render();
+      });
+  }
+
   function leaveSeat() {
     state.session.teamId = null;
     state.spectator = false;
@@ -1507,11 +1590,11 @@
       .join("");
     var n = order.length;
     var rounds = [];
-    for (var r = 0; r < SLOTS && n; r++) {
+    var meOff = ME(d) ? 1 : 0;
+    for (var r = 0; r < SLOTS + meOff && n; r++) {
       var ids = r % 2 === 0 ? order.slice() : order.slice().reverse();
       rounds.push(
-        "<li><strong>R" +
-          (r + 1) +
+        "<li><strong>" + (meOff && r === 0 ? "Main Event" : "R" + (r + 1 - meOff)) +
           "</strong> " +
           esc(
             ids
@@ -1537,7 +1620,7 @@
       '<ol class="fd-order-list">' +
       items +
       "</ol>" +
-      '<details class="fd-snake"><summary>Full snake (' + n * SLOTS + " picks)</summary><ul>" +
+      '<details class="fd-snake"><summary>Full snake (' + totalPicks(d) + " picks)</summary><ul>" +
       rounds.join("") +
       "</ul></details>" +
       dogRuleHtml() +
@@ -1723,6 +1806,9 @@
               );
             })
             .join("");
+          var mePick = ME(d) && d.me.picks && d.me.picks[id]
+            ? '<li class="fd-me-line"><span class="fx-round">ME</span><span>' + esc(window.TGRScoring.meLabel(d.me, d.me.picks[id])) + "</span></li>"
+            : ME(d) ? '<li class="fd-me-line"><span class="fx-round">ME</span><span class="fx-empty">\u2014</span></li>' : "";
           return (
             '<article class="fx-team-card fd-roster-card' +
             (mine ? " mine" : "") +
@@ -1734,6 +1820,7 @@
             (AI_IDS[id] ? "AI-controlled" : t.owner ? displayTeamName(id, t.owner) : "Unclaimed") +
             (mine ? " · you" : "") +
             "</p></header><ul class=\"fx-roster\">" +
+            mePick +
             slots +
             "</ul></article>"
           );
@@ -1744,7 +1831,10 @@
   }
 
   function renderPool(d, canPick) {
-    var bouts = SEED.bouts || [];
+    var bouts = (SEED.bouts || []).filter(function (b) {
+      // Boxing: the main-event boxers are taken through the Main Event board, not the regular pool.
+      return !(ME(d) && b.fighterA && b.fighterB && d.me.fighters.some(function (x) { return x.id === b.fighterA.id; }) && d.me.fighters.some(function (x) { return x.id === b.fighterB.id; }));
+    });
     var main = bouts.filter(function (b) {
       return b.card === "main";
     });
@@ -1870,6 +1960,9 @@
               "</li>"
             );
           }
+          if (entry.comboId) {
+            return "<li>" + num + "<strong>" + teamName + "</strong> " + (entry.auto ? "auto-picks" : "selects") + " <em>" + esc(window.TGRScoring.meLabel(d.me, entry.comboId)) + '</em> <span class="fd-me-tag">Main Event</span></li>';
+          }
           var f = entry.fighterId ? d.pool[entry.fighterId] : null;
           return (
             "<li>" +
@@ -1890,6 +1983,46 @@
     );
   }
 
+  /** The Main Event board: a grid of fighter x method buttons (+ one shared Draw). Taken combos grey out with the owner's name. */
+  function renderMeBoard(d, canPick) {
+    var me = ME(d), SCR = window.TGRScoring, sc = SC || SCR.sport("boxing").standard();
+    var cells = function (fid) {
+      return meOrdered(me).filter(function (id) { return me.combos[id].fid === fid; }).map(function (id) { return cell(id); }).join("");
+    };
+    function pts(c) { return c.m === "ko" ? SCR.r2(sc.mex * SCR.meKoMult(me.size)) : sc.mex; }
+    function cell(id) {
+      var c = me.combos[id], owner = meOwner(d, id), taken = c.available === false || !!owner;
+      var pending = state.pendingCombo === id && canPick && !taken;
+      var t = owner && d.teams[owner];
+      var cls = "fd-me-cell" + (taken ? " taken" : " avail") + (!taken && canPick ? " pickable" : "") + (pending ? " pending" : "") + (c.m === "draw" ? " draw" : "");
+      var sub = taken ? "Taken" + (t ? " \u00b7 " + displayTeamName(owner, t.name || t.owner || owner) : "") : pending ? "Confirm this pick?" : esc(String(pts(c))) + " pts if exact";
+      var act = "";
+      if (!taken && canPick) {
+        act = pending
+          ? '<span class="fd-me-act"><button type="button" class="fd-draft-btn confirm" id="fd-me-yes" aria-label="Confirm ' + esc(SCR.meLabel(me, id)) + '">Confirm</button><button type="button" class="fd-draft-cancel" id="fd-me-no" aria-label="Cancel">\u2715</button></span>'
+          : '<span class="fd-me-act"><button type="button" class="fd-draft-btn" data-mepick="' + esc(id) + '"' + (state.busy ? " disabled" : "") + ' aria-label="Draft ' + esc(SCR.meLabel(me, id)) + '">Draft</button></span>';
+      }
+      return '<div class="' + cls + '" data-combo="' + esc(id) + '"><span class="fd-me-txt"><strong>' + esc(c.label) + '</strong><small>' + sub + "</small></span>" + act + "</div>";
+    }
+    function colHead(f) {
+      return '<div class="fd-me-col-h"><strong>' + esc(f.name) + "</strong> " + oddsPill(f.id) + "</div>";
+    }
+    var f0 = me.fighters[0], f1 = me.fighters[1];
+    var wins = [];
+    for (var lo = 1; lo <= me.rounds; lo += me.size) wins.push(me.size === 1 ? String(lo) : lo + "\u2013" + (lo + me.size - 1));
+    var info = esc(me.rounds + " rounds") + " \u00b7 KO/TKO windows: " + esc(wins.join(" \u00b7 ")) + " (" + me.size + " round" + (me.size === 1 ? "" : "s") + " each; " + Object.keys(me.combos).length + " combos)";
+    var draw = Object.keys(me.combos).filter(function (id) { return me.combos[id].m === "draw"; })[0];
+    var open = isMeTurn(d);
+    var inner =
+      '<p class="fd-muted">' + info + '. Everyone picks a fighter <em>and</em> a method; each combo can be taken once. ' +
+      "Scoring: <strong>" + esc(String(sc.mex)) + "</strong> exact method/round window (KO windows under 4 rounds pay more), <strong>" + esc(String(sc.mef)) + "</strong> right method family, <strong>" + esc(String(sc.mew)) + "</strong> right fighter only, <strong>" +
+      esc(String(sc.mdr)) + "</strong> for a called draw.</p>" +
+      '<div class="fd-me-grid"><div class="fd-me-col">' + colHead(f0) + cells(f0.id) + '</div><div class="fd-me-col">' + colHead(f1) + cells(f1.id) + "</div></div>" +
+      (draw ? '<div class="fd-me-drawrow">' + cell(draw) + "</div>" : "");
+    if (open) return '<section class="fd-me fd-me-open"><h2>Main Event <em>pick</em></h2>' + inner + "</section>";
+    return '<details class="fd-me fd-me-done"><summary>Main Event board \u00b7 ' + esc(f0.name) + " vs. " + esc(f1.name) + "</summary>" + inner + "</details>";
+  }
+
   function renderDrafting() {
     var d = state.draft;
     var pickIndex = d.meta.pickIndex;
@@ -1899,7 +2032,10 @@
     var myTurn = !state.spectator && state.session.teamId === onClockId && !cdLeft;
     var round =
       d.meta.round || Math.floor(pickIndex / ((d.meta.snakeOrder || CONFIG_ORDER).length || NUM_TEAMS)) + 1;
+    var meTurnNow = isMeTurn(d);
+    if (ME(d)) round = meTurnNow ? "Main Event" : round - 1;
 
+    if (state.pendingCombo && (!myTurn || !meTurnNow || !ME(d) || d.me.combos[state.pendingCombo].available === false)) state.pendingCombo = null;
     if (state.pendingFighter && (!myTurn || !d.pool[state.pendingFighter] || !d.pool[state.pendingFighter].available)) state.pendingFighter = null;
     var confirm = "";
 
@@ -1944,7 +2080,7 @@
         : '<span class="fd-pin-label">On the clock</span> <strong>' +
           displayTeamName(onClockId, (onClock && onClock.name) || onClockId) +
           "</strong>") +
-      '<span class="fd-pin-meta">Rd ' +
+      '<span class="fd-pin-meta">' + (meTurnNow ? "" : "Rd ") +
       esc(String(round)) +
       " · #" +
       esc(String(pickIndex + 1)) +
@@ -1971,13 +2107,13 @@
       (cdLeft
         ? "Draft starts in <strong id=\"fd-countdown-banner\">" + esc(formatClock(cdLeft)) + "</strong> · get ready"
         : myTurn
-        ? "<strong>Your pick</strong> · Round " +
+        ? "<strong>Your pick</strong> · " + (meTurnNow ? "" : "Round ") +
           esc(String(round)) +
           " · Overall #" +
           esc(String(pickIndex + 1))
         : "On the clock: <strong>" +
           displayTeamName(onClockId, (onClock && onClock.name) || onClockId) +
-          "</strong> · Round " +
+          "</strong> · " + (meTurnNow ? "" : "Round ") +
           esc(String(round)) +
           " · Pick #" +
           esc(String(pickIndex + 1)) +
@@ -1988,11 +2124,12 @@
       clockHtml +
       (state.error ? '<p class="fd-error" role="alert">' + crownText(state.error) + "</p>" : "") +
       confirm +
+      (ME(d) ? renderMeBoard(d, myTurn && meTurnNow) : "") +
       "<h2>Available <em>fighters</em></h2>" +
       '<p class="fd-muted">Grouped by bout. No same-bout rule this week — you can draft both fighters from the same fight.' +
         (SEED.scoring && SEED.scoring.underdogBoost ? " \uD83D\uDC36 tags = winning-underdog multiplier on that fighter\u2019s points." : "") +
         "</p>" +
-      renderPool(d, myTurn) +
+      renderPool(d, myTurn && !meTurnNow) +
       "<h2>Rosters</h2>" +
       renderRosters(d, state.session.teamId) +
       "<h2>Pick <em>history</em></h2>" +
@@ -2088,6 +2225,18 @@
         render();
       });
     });
+
+    appEl.querySelectorAll("[data-mepick]").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        state.pendingCombo = btn.getAttribute("data-mepick");
+        state.error = "";
+        render();
+      });
+    });
+    var meYes = document.getElementById("fd-me-yes");
+    if (meYes) meYes.addEventListener("click", function () { if (state.pendingCombo) confirmMe(state.pendingCombo); });
+    var meNo = document.getElementById("fd-me-no");
+    if (meNo) meNo.addEventListener("click", function () { state.pendingCombo = null; render(); });
 
     var yes = document.getElementById("fd-confirm-yes");
     if (yes) {
