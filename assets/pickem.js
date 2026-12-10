@@ -111,7 +111,7 @@
     if (!bar) return;
     if (player) {
       var needsPin = auth && auth.currentUser && !hasPinProvider(auth.currentUser);
-      var html = '<div class="pk-you"><span class="pk-you-label">Playing as</span> <strong>' + esc(player.name) + '</strong>' +
+      var html = '<div class="pk-you"><span class="pk-you-label">Playing as</span> <strong>' + esc(player.name) + '</strong> <a class="pk-you-link pk-profile-link" href="/fantasy/profile/">My profile</a>' +
         (MODE === "picks" ? ' <a class="pk-you-link" href="/pickem/leaderboard/">Leaderboard →</a>' : ' <a class="pk-you-link" href="/pickem/">Make your picks →</a>') +
         '</div>';
       if (needsPin && !pinPromptDismissed) {

@@ -11,7 +11,7 @@
   var app = document.getElementById("lg-app");
   if (!seedEl || !app) return;
   var SEED = JSON.parse(seedEl.textContent);
-  var MODE = SEED.mode; // "leagues" | "league" | "hub"
+  var MODE = SEED.mode; // "leagues" | "league" | "hub" | "profile"
   var LS_NAME = "tgrPickemName";
   var NAME_RE = /^[A-Za-z0-9_]{3,20}$/;
   var TEAM_RE = /^[A-Za-z0-9][A-Za-z0-9 _.-]*$/;
@@ -236,7 +236,7 @@
       if (!user) { me = null; authReady = true; cb(); return; }
       fsdb.collection("players").doc(user.uid).get().then(function (s) {
         if (s.exists && hasPinProvider(user)) {
-          me = { uid: user.uid, name: s.data().name };
+          me = { uid: user.uid, name: s.data().name, since: s.data().createdAt || null };
           try { localStorage.setItem(LS_NAME, me.name); } catch (e) {}
         } else {
           me = null;
@@ -253,7 +253,7 @@
   function accountHtml() {
     if (!authReady) return '<div class="lg-account"><p class="lg-muted">Connecting\u2026</p></div>';
     if (me) {
-      return '<div class="lg-account lg-account-in"><span>Signed in as <strong>' + esc(me.name) + '</strong></span> <button type="button" class="lg-link" data-act="signout">Sign out</button></div>';
+      return '<div class="lg-account lg-account-in"><span>Signed in as <strong>' + esc(me.name) + '</strong></span>' + (MODE === "profile" ? "" : ' <a class="lg-btn lg-btn-gold lg-profile-link" href="/fantasy/profile/">My profile</a>') + ' <button type="button" class="lg-link" data-act="signout">Sign out</button></div>';
     }
     if (legacyNoPin) {
       return '<div class="lg-account"><p>Your Pick\'em username doesn\'t have a PIN yet. <a href="/pickem/">Set a PIN on Pick\'em</a>, then come back here.</p></div>';
@@ -342,14 +342,16 @@
   // ---------- my leagues (hub + leagues page)
   var myLeagues = null; // [{code, meta, slot, drafted}]
   var myHistory = null;
+  var myHistRaw = null; // userLeagueHistory/<uid> as stored (profile page)
   function loadMyLeagues() {
-    if (!me) { myLeagues = null; myHistory = null; return Promise.resolve(); }
+    if (!me) { myLeagues = null; myHistory = null; myHistRaw = null; return Promise.resolve(); }
     return Promise.all([
       rdb.ref("userLeagues/" + me.uid).once("value"),
       rdb.ref("userLeagueHistory/" + me.uid).once("value").catch(function () { return null; }),
     ]).then(function (res) {
       var slots = res[0].val() || {};
       var hist = (res[1] && res[1].val()) || {};
+      myHistRaw = hist;
       var codes = Object.keys(slots).map(function (s) { return { slot: s, code: slots[s] }; });
       return Promise.all(codes.map(function (c) {
         return Promise.all([
@@ -368,7 +370,7 @@
         myHistory = Object.keys(hist).map(function (k) { return { code: k, name: hist[k].name, cardKey: hist[k].cardKey, at: hist[k].at }; })
           .sort(function (a, b) { return (b.at || 0) - (a.at || 0); });
       });
-    }).catch(function () { myLeagues = []; myHistory = []; });
+    }).catch(function () { myLeagues = []; myHistory = []; myHistRaw = {}; });
   }
   function statusChip(meta, draftStatus) {
     if (meta.status === "archived") return '<span class="lg-chip">Final</span>';
@@ -387,7 +389,7 @@
     var hist = (myHistory || []).slice(0, compact ? 3 : 10).map(function (h) {
       return '<li><a href="' + leagueUrl(h.code) + '"><strong>' + esc(h.name) + '</strong> <span class="lg-chip">Final</span></a></li>';
     }).join("");
-    return '<div class="lg-my"><h2>My <em>leagues</em></h2>' +
+    return '<div class="lg-my"><div class="lg-my-head"><h2>My <em>leagues</em></h2>' + (compact ? '<a class="lg-profile-link lg-btn lg-btn-gold" href="/fantasy/profile/">My profile \u2192</a>' : "") + '</div>' +
       (rows ? '<ul class="lg-list">' + rows + "</ul>" : '<p class="lg-muted">You\'re not in a league yet.' + (compact ? ' <a href="/fantasy/leagues/">Create or join one \u2192</a>' : "") + "</p>") +
       (hist ? '<h3 class="lg-h3">Past leagues</h3><ul class="lg-list">' + hist + "</ul>" : "") +
       '<p class="lg-fine">' + myLeagues.filter(function (r) { return !r.meta.solo; }).length + " of " + MAX_SLOTS + " friend-league spots used \u00b7 " + myLeagues.filter(function (r) { return r.meta.solo; }).length + " of " + MAX_SOLO + " A.I. games used.</p></div>";
@@ -398,7 +400,7 @@
   function soloFormHtml(compact) {
     var cards = openCards();
     var sx = compact ? "-h" : "";
-    var head = '<div class="lg-solo-head"><p class="lg-solo-tagline">Friends that don\u2019t match your interests or don\u2019t have time? No worries! The Garcia Report is here for YOU.</p><h2 class="lg-solo-title">Play against <em>A.I.</em></h2>' +
+    var head = '<div class="lg-solo-head"><p class="lg-solo-tagline">Friends that don\u2019t match your interests or don\u2019t have time? No worries! <span class="lg-tg-w">The Garcia</span> <span class="lg-tg-r">Report</span> is here for YOU.</p><h2 class="lg-solo-title">Play against <em>A.I.</em></h2>' +
       '<p class="lg-muted">Draft against A.I. teams right now, no waiting and no invite links. Each A.I. team plays differently: one leans on favorites, one hunts underdogs, one chases finishers, one grinds on the mat.</p></div>';
     if (!cards.length) return compact ? "" : head + '<p class="lg-muted">No upcoming UFC card is open for drafting right now. Check back when the next card is posted.</p>';
     if (!me) {
@@ -1037,6 +1039,208 @@
     loadScript(SEED.draftJs);
   }
 
+  // ---------- My profile (/fantasy/profile/): everything one signed-in player has done on the site.
+  // Cheap by design: finished leagues come from ONE read (userLeagueHistory/<uid>, a compact summary the
+  // scoring job writes per player: place, points, opponents, drafted fighters). Active leagues use the
+  // userLeagues slots already loaded for the hub. Details of an active league and Pick'em load only on tap.
+  var PF = { open: {}, detail: {}, pk: null };
+  var METHOD_LABEL_PF = { KO: "KO/TKO", SUB: "Submission", DEC: "Decision" };
+  function ordinal(n) { var s = ["th", "st", "nd", "rd"], v = n % 100; return n + (s[(v - 20) % 10] || s[v] || s[0]); }
+  function cardLabel(key) {
+    var c = cardByKey(key);
+    if (c) return c.shortName + " \u00b7 " + c.dateLabel;
+    var m = String(key || "").match(/^ufc-(\d+)-/);
+    return m ? "UFC " + m[1] : String(key || "");
+  }
+  function fmtDate(ms) {
+    if (!ms) return "";
+    try { return new Date(ms).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" }); } catch (e) { return ""; }
+  }
+  function finishedList() {
+    var h = myHistRaw || {};
+    return Object.keys(h).map(function (code) { var e = h[code] || {}; e.code = code; return e; })
+      .sort(function (a, b) { return (b.at || 0) - (a.at || 0); });
+  }
+  function pfStats(fin) {
+    var scored = fin.filter(function (e) { return e.place; });
+    var wins = scored.filter(function (e) { return e.champ; }).length;
+    var pts = 0, placeSum = 0, best = null;
+    scored.forEach(function (e) { pts += Number(e.pts) || 0; placeSum += e.place; if (best == null || e.place < best) best = e.place; });
+    var bySolo = { ai: [0, 0], fr: [0, 0] };
+    scored.forEach(function (e) { var b = e.solo ? bySolo.ai : bySolo.fr; b[1]++; if (e.champ) b[0]++; });
+    var cnt = {}, top = null;
+    fin.forEach(function (e) {
+      (e.roster || []).forEach(function (r) {
+        var c = cnt[r.id] || (cnt[r.id] = { name: r.n, n: 0, pts: 0 });
+        c.n++; c.pts += Number(r.pts) || 0;
+        if (!top || r.pts > top.pts) top = { name: r.n, pts: r.pts, league: e.name };
+      });
+    });
+    var fav = null;
+    Object.keys(cnt).forEach(function (k) { var c = cnt[k]; if (!fav || c.n > fav.n || (c.n === fav.n && c.pts > fav.pts)) fav = c; });
+    return { scored: scored.length, wins: wins, pts: SCR.r2(pts), avg: scored.length ? Math.round(placeSum / scored.length * 10) / 10 : null, best: best, bySolo: bySolo, fav: fav, top: top };
+  }
+  function rateText(b) { return b[1] ? b[0] + " of " + b[1] + " (" + Math.round(b[0] / b[1] * 100) + "%)" : "No finished games yet"; }
+  function oppText(e) {
+    var parts = [];
+    if (e.humans && e.humans.length) parts.push(e.humans.map(esc).join(", "));
+    if (e.aiN) parts.push(e.aiN + " A.I. team" + (e.aiN === 1 ? "" : "s"));
+    return parts.length ? parts.join(" + ") : (e.of ? "No opponents" : "");
+  }
+  function rosterHtml(roster) {
+    if (!roster || !roster.length) return '<p class="lg-fine">No fighters drafted.</p>';
+    return '<ol class="pf-picks">' + roster.map(function (r) {
+      return '<li><span class="pf-pk-n">' + (r.r ? "Round " + r.r + " \u00b7 Pick " + r.p : "") + '</span><strong>' + esc(r.n) + '</strong>' +
+        '<span class="pf-pk-pts' + (r.w ? " is-win" : "") + '">' + (r.scored === false ? "Not scored yet" : esc(fmtN(r.pts)) + " pts") + (r.w ? " \u00b7 W" : "") + "</span></li>";
+    }).join("") + "</ol>";
+  }
+  function finishedRowHtml(e) {
+    var place = e.place ? (e.champ ? "\uD83C\uDFC6 1st" : ordinal(e.place)) + " of " + e.of : (e.note || "No result");
+    var opp = oppText(e);
+    return '<article class="pf-lg"><header><div><h3>' + esc(e.name) + '</h3><p class="lg-muted">' + esc(cardLabel(e.cardKey)) + " \u00b7 " + (e.solo ? "vs A.I." : "With friends") + (e.custom ? " \u00b7 Custom scoring" : "") + (e.at ? " \u00b7 " + esc(fmtDate(e.at)) : "") + '</p></div>' +
+      '<span class="pf-place' + (e.champ ? " is-champ" : "") + '">' + esc(place) + "</span></header>" +
+      '<p class="pf-line"><span><strong>' + (e.pts != null ? esc(fmtN(e.pts)) : "\u2014") + "</strong> pts</span>" + (e.team ? '<span>Team: ' + esc(e.team) + "</span>" : "") + (opp ? "<span>vs " + opp + "</span>" : "") + '<span>Code ' + esc(e.code) + "</span></p>" +
+      '<details class="pf-det"><summary>Draft picks (' + ((e.roster || []).length) + ')</summary>' + rosterHtml(e.roster) + "</details>" +
+      '<a class="lg-btn pf-open" href="' + leagueUrl(e.code) + '">Open league</a></article>';
+  }
+  function activeRowHtml(r) {
+    var m = r.meta, open = !!PF.open[r.code], d = PF.detail[r.code];
+    var body = "";
+    if (open) {
+      if (!d) body = '<p class="lg-fine">Loading\u2026</p>';
+      else if (d.err) body = '<p class="lg-fine">Couldn\'t load this league right now.</p>';
+      else body = '<p class="pf-line">' + (d.rank ? "<span><strong>" + esc(ordinal(d.rank)) + "</strong> of " + d.of + " right now</span>" : "") + (d.pts != null ? "<span><strong>" + esc(fmtN(d.pts)) + "</strong> pts so far</span>" : "") + (d.opp ? "<span>vs " + d.opp + "</span>" : "") + "</p>" +
+        (d.roster && d.roster.length ? rosterHtml(d.roster) : '<p class="lg-fine">' + esc(d.note || "No picks yet.") + "</p>");
+    }
+    return '<article class="pf-lg"><header><div><h3>' + esc(m.name) + '</h3><p class="lg-muted">' + esc(cardLabel(m.cardKey)) + " \u00b7 " + (m.solo ? "vs A.I." : "With friends") + " \u00b7 " + esc(r.member.team) + (m.commish === me.uid ? " \u00b7 Commissioner" : "") + "</p></div>" + statusChip(m, r.draft) + "</header>" +
+      '<div class="pf-btns"><button type="button" class="lg-btn" data-act="pf-toggle" data-code="' + esc(r.code) + '" aria-expanded="' + open + '">' + (open ? "Hide picks" : "Show picks") + '</button><a class="lg-btn pf-open" href="' + leagueUrl(r.code) + '">Open league</a></div>' + body + "</article>";
+  }
+  function loadActiveDetail(code) {
+    var row = (myLeagues || []).filter(function (r) { return r.code === code; })[0];
+    if (!row) return;
+    rdb.ref("leagues/" + code).once("value").then(function (s) {
+      var lg = s.val() || {};
+      return Promise.all([rdb.ref("fighterStats/" + row.meta.cardKey).once("value"), rdb.ref("fighterPoints/" + row.meta.cardKey).once("value")]).then(function (r) {
+        var members = lg.members || {}, mine = members[me.uid] || {};
+        if (!lg.draft || !lg.draft.meta || !lg.draft.meta.snakeOrder) {
+          var names = Object.keys(members).filter(function (u) { return u !== me.uid; }).map(function (u) { return esc(members[u].name); });
+          PF.detail[code] = { roster: [], note: "The draft hasn't started yet.", opp: names.join(", ") };
+          return;
+        }
+        var st = SCR.computeStandings(lg.draft, r[0].val(), r[1].val(), members, lg.scoring || null);
+        var mineT = st.filter(function (t) { return t.seat === mine.seat; })[0];
+        var log = SCR.list(lg.draft.log), n = lg.draft.meta.snakeOrder.length, pool = lg.draft.pool || {};
+        var roster = mineT ? mineT.fighters.map(function (f) {
+          var le = log.filter(function (x) { return x.fighterId === f.id && x.teamId === mine.seat; })[0] || {};
+          var pick = Number(le.pickNumber) || 0;
+          return { id: f.id, n: (pool[f.id] && pool[f.id].name) || f.id, r: pick ? Math.ceil(pick / n) : 0, p: pick, pts: f.pts, w: f.won, scored: f.scored };
+        }).sort(function (a, b) { return a.p - b.p; }) : [];
+        var anyScored = roster.some(function (f) { return f.scored; });
+        var ai = st.filter(function (t) { return t.ai; }).length;
+        var hum = st.filter(function (t) { return !t.ai && t.seat !== mine.seat && t.owner; }).map(function (t) { return esc(t.owner); });
+        PF.detail[code] = {
+          roster: roster, of: st.length,
+          pts: mineT && anyScored ? mineT.pts : null,
+          rank: mineT && anyScored ? 1 + st.filter(function (t) { return t.pts > mineT.pts; }).length : null,
+          opp: hum.concat(ai ? [ai + " A.I. team" + (ai === 1 ? "" : "s")] : []).join(" + "),
+          note: lg.draft.meta.status === "complete" ? "" : "The draft is still in progress.",
+        };
+      });
+    }).catch(function () { PF.detail[code] = { err: true }; }).then(render);
+  }
+  // Pick'em record + per-card picks (Firestore, own picks only). Loaded on tap to keep reads small.
+  function pkParse(v) {
+    var p = String(v || "").split(":");
+    return { w: p[0] === "A" || p[0] === "B" ? p[0] : null, m: p[1] || null, r: p[2] && /^\d{1,2}$/.test(p[2]) ? parseInt(p[2], 10) : null };
+  }
+  // Same tiers as pickem.js / pickem-backend/shared.js.
+  function pkScore(v, res) {
+    var p = pkParse(v);
+    if (!res || !p.w || (res.winner !== "A" && res.winner !== "B")) return null;
+    if (p.w !== res.winner) return { points: -(p.m && p.m !== "DEC" && p.r ? 10 : p.m ? 5 : 1), ok: false };
+    var method = !!p.m && p.m === res.method;
+    if (method && res.method !== "DEC" && p.r && Number(res.round) === p.r) return { points: 10, ok: true };
+    return { points: method ? 5 : 1, ok: true };
+  }
+  function loadPickem() {
+    PF.pk = { loading: true };
+    render();
+    fsdb.collection("cards").orderBy("lockAt", "desc").limit(10).get().then(function (qs) {
+      var rows = [];
+      return Promise.all(qs.docs.map(function (d) {
+        var c = d.data();
+        return fsdb.collection("cards").doc(d.id).collection("picks").doc(me.uid).get().then(function (ps) {
+          if (!ps.exists) return;
+          var entryP = c.status === "final" ? fsdb.collection("leaderboards").doc(d.id).collection("entries").doc(me.uid).get().catch(function () { return null; }) : Promise.resolve(null);
+          return entryP.then(function (es) { rows.push({ id: d.id, card: c, picks: ps.data().picks || {}, entry: es && es.exists ? es.data() : null }); });
+        }).catch(function () {});
+      })).then(function () { return rows; });
+    }).then(function (rows) {
+      rows.sort(function (a, b) { return b.card.lockAt.toMillis() - a.card.lockAt.toMillis(); });
+      var ok = 0, bad = 0, pts = 0, cardsScored = 0;
+      rows.forEach(function (r) {
+        var c = r.card, res = c.results || {}, any = false;
+        (c.bouts || []).forEach(function (b) {
+          if (!r.picks[b.id] || c.status !== "final") return;
+          var sc = pkScore(r.picks[b.id], res[b.id]);
+          if (!sc) return;
+          any = true; sc.ok ? ok++ : bad++; pts += sc.points;
+        });
+        if (any) cardsScored++;
+      });
+      PF.pk = { rows: rows, ok: ok, bad: bad, pts: pts, cards: cardsScored };
+    }).catch(function () { PF.pk = { err: true }; }).then(render);
+  }
+  function pickemHtml() {
+    var pk = PF.pk;
+    if (!pk) return '<p class="lg-muted">Your weekly UFC winner and method picks.</p><button type="button" class="lg-btn" data-act="pf-pickem">Show my Pick\'em history</button>';
+    if (pk.loading) return '<p class="lg-muted">Loading your Pick\'em picks\u2026</p>';
+    if (pk.err) return '<p class="lg-muted">Couldn\'t load Pick\'em right now.</p><button type="button" class="lg-btn" data-act="pf-pickem">Try again</button>';
+    if (!pk.rows.length) return '<p class="lg-muted">No Pick\'em picks yet.</p><a class="lg-btn lg-btn-primary" href="/pickem/">Make your picks</a>';
+    var tot = pk.ok + pk.bad;
+    var head = '<div class="pf-stats pf-stats-sm"><div><span>Record</span><strong>' + pk.ok + "\u2013" + pk.bad + '</strong></div><div><span>Winners right</span><strong>' + (tot ? Math.round(pk.ok / tot * 100) + "%" : "\u2014") + '</strong></div><div><span>Points</span><strong>' + (pk.cards ? (pk.pts < 0 ? "\u2212" + Math.abs(pk.pts) : pk.pts) : "\u2014") + '</strong></div><div><span>Cards scored</span><strong>' + pk.cards + "</strong></div></div>";
+    return head + pk.rows.map(function (r) {
+      var c = r.card, res = c.results || {}, fin = c.status === "final";
+      var items = (c.bouts || []).filter(function (b) { return r.picks[b.id]; }).map(function (b) {
+        var p = pkParse(r.picks[b.id]), who = p.w === "A" ? b.a : b.b, other = p.w === "A" ? b.b : b.a;
+        var sc = fin ? pkScore(r.picks[b.id], res[b.id]) : null;
+        var mark = sc ? '<span class="pf-mark ' + (sc.ok ? "is-ok" : "is-bad") + '">' + (sc.ok ? "\u2713 +" : "\u2717 \u2212") + Math.abs(sc.points) + "</span>" : (fin && res[b.id] ? '<span class="pf-mark">void</span>' : "");
+        var lab = (p.m ? " \u00b7 " + (METHOD_LABEL_PF[p.m] || p.m) : "") + (p.m && p.m !== "DEC" && p.r ? " \u00b7 Rd " + p.r : "");
+        return "<li><span><strong>" + esc(who) + "</strong>" + esc(lab) + ' <em>over ' + esc(other) + "</em></span>" + mark + "</li>";
+      }).join("");
+      var status = fin ? (r.entry ? esc(String(r.entry.points)) + " pts \u00b7 #" + r.entry.rank + " of " + r.entry.of : "Scored") : (Date.now() >= c.lockAt.toMillis() ? "Locked" : "Open");
+      return '<details class="pf-det pf-pkcard"><summary><span>' + esc(c.name) + '</span><span class="pf-pk-status">' + status + "</span></summary><ul class=\"pf-pklist\">" + items + "</ul></details>";
+    }).join("");
+  }
+  function profilePageHtml() {
+    if (!authReady) return '<div class="lg-account"><p class="lg-muted">Connecting\u2026</p></div>';
+    if (!me) return '<section class="lg-panel"><h2>Sign in to see <em>your profile</em></h2><p class="lg-muted">Use your Garcia Report username and 4-digit PIN (the same one as Pick\'em). New here? Pick a username and PIN and you\'re in.</p>' + accountHtml() + "</section>";
+    if (myLeagues == null) return '<p class="lg-muted">Loading your profile\u2026</p>';
+    var fin = finishedList(), st = pfStats(fin), act = myLeagues;
+    var since = me.since && me.since.toMillis ? me.since.toMillis() : (auth.currentUser && auth.currentUser.metadata && Date.parse(auth.currentUser.metadata.creationTime)) || 0;
+    var played = fin.length + act.length;
+    var ov = '<section class="lg-panel pf-overview"><div class="pf-id"><span class="pf-avatar" aria-hidden="true">' + esc(me.name.charAt(0).toUpperCase()) + '</span><div><h2>' + esc(me.name) + '</h2><p class="lg-muted">Member since ' + esc(since ? new Date(since).toLocaleDateString(undefined, { month: "long", year: "numeric" }) : "\u2014") + '</p></div><button type="button" class="lg-link" data-act="signout">Sign out</button></div>' +
+      '<div class="pf-stats"><div><span>Leagues played</span><strong>' + played + '</strong></div><div><span>Championships</span><strong>' + st.wins + '</strong></div><div><span>Fantasy points</span><strong>' + (st.scored ? esc(fmtN(st.pts)) : "0") + '</strong></div><div><span>Avg finish</span><strong>' + (st.avg != null ? esc(st.avg) : "\u2014") + '</strong></div><div><span>Best finish</span><strong>' + (st.best != null ? esc(ordinal(st.best)) : "\u2014") + "</strong></div><div><span>In progress</span><strong>" + act.length + "</strong></div></div>" +
+      (act.length || fin.length ? "" : '<p class="lg-muted">No leagues yet. <a href="/fantasy/leagues/">Play against A.I. or start a league \u2192</a></p>') + "</section>";
+    var mine = '<section class="lg-panel"><h2>My <em>stats</em></h2><ul class="pf-facts">' +
+      "<li><span>Most-drafted fighter</span><strong>" + (st.fav ? esc(st.fav.name) + " (" + st.fav.n + "x)" : "\u2014") + "</strong></li>" +
+      "<li><span>Best single pick</span><strong>" + (st.top ? esc(st.top.name) + " \u00b7 " + esc(fmtN(st.top.pts)) + " pts" : "\u2014") + "</strong></li>" +
+      "<li><span>Win rate vs A.I.</span><strong>" + esc(rateText(st.bySolo.ai)) + "</strong></li>" +
+      "<li><span>Win rate vs friends</span><strong>" + esc(rateText(st.bySolo.fr)) + "</strong></li></ul></section>";
+    var actSec = act.length ? '<section class="lg-panel"><h2>Leagues <em>in progress</em></h2><div class="pf-list">' + act.map(activeRowHtml).join("") + "</div></section>" : "";
+    var finSec = '<section class="lg-panel"><h2>League <em>history</em></h2>' + (fin.length ? '<div class="pf-list">' + fin.map(finishedRowHtml).join("") + "</div>" : '<p class="lg-muted">Finished leagues show up here after each card is scored, with your place, points and every fighter you drafted.</p>') + "</section>";
+    var pkSec = '<section class="lg-panel"><h2>Pick\'em <em>history</em></h2>' + pickemHtml() + "</section>";
+    return ov + actSec + mine + finSec + pkSec;
+  }
+  function profileAct(act, b) {
+    if (act === "pf-toggle") {
+      var code = b.getAttribute("data-code");
+      PF.open[code] = !PF.open[code];
+      if (PF.open[code] && !PF.detail[code]) loadActiveDetail(code);
+      render();
+    } else if (act === "pf-pickem") loadPickem();
+  }
+
   // ---------- render + boot
   var joinStepRendered = null;
   function render() {
@@ -1055,7 +1259,7 @@
       return;
     }
     var y = window.scrollY;
-    app.innerHTML = MODE === "leagues" ? leaguesPageHtml() : leagueHtml();
+    app.innerHTML = MODE === "leagues" ? leaguesPageHtml() : MODE === "profile" ? profilePageHtml() : leagueHtml();
     window.scrollTo(0, y);
     if (MODE === "league") mountDraft();
   }
@@ -1064,6 +1268,7 @@
     if (!b || b.disabled) return;
     var act = b.getAttribute("data-act");
     if (["signout", "back", "uname", "signin", "create"].indexOf(act) !== -1) return onAccountClick(e);
+    if (act.indexOf("pf-") === 0) return profileAct(act, b);
     if (act === "create-league") return createLeague();
     if (act === "sc-reset") {
       var px = b.getAttribute("data-px"), d0 = SCR.standard();
