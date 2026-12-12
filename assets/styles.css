@@ -4702,3 +4702,15 @@ html.pk-dr-open, html.pk-dr-open body { overflow: hidden; }
   .lg-mv { min-width: 1.4rem; }
 }
 
+
+/* ---- Pick'em per-bout locking (Dec 12, 2026): unstarted fights stay open while the card is live ---- */
+.pk-lock-perbout { display: block; color: #4ade80; background: rgba(74,222,128,0.1); border-color: rgba(74,222,128,0.4); line-height: 1.35; border-radius: 12px; }
+.pk-lock-perbout.is-locked { color: #f87171; background: rgba(248,113,113,0.1); border-color: rgba(248,113,113,0.35); }
+.pk-pb-dot { display: inline-block; vertical-align: middle; margin-right: 0.45rem; width: 0.55rem; height: 0.55rem; border-radius: 50%; background: #4ade80; box-shadow: 0 0 0 0 rgba(74,222,128,0.6); animation: pk-pb-pulse 1.8s infinite; }
+@keyframes pk-pb-pulse { 70% { box-shadow: 0 0 0 7px rgba(74,222,128,0); } 100% { box-shadow: 0 0 0 0 rgba(74,222,128,0); } }
+@media (prefers-reduced-motion: reduce) { .pk-pb-dot { animation: none; } }
+.pk-pb-note { color: #fbbf24; margin: 0.4rem 0 0; }
+.pk-bs-open { color: #052e16; background: #4ade80; white-space: nowrap; }
+.pk-bs-locked { color: #fff; background: #b91c1c; white-space: nowrap; }
+.pk-card .pk-bout-top { flex-wrap: wrap; row-gap: 0.3rem; }
+.pk-card .pk-live-wrap { margin-top: 0.6rem; }

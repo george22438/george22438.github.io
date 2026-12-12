@@ -44,8 +44,24 @@
     if (live && live.lockAt && live.lockAt.toMillis) return live.lockAt.toMillis();
     return Date.parse(card.lockAt);
   }
+  // Per-bout locking (Dec 12, 2026): live UFC cards set perBoutLock + lockedBouts (written by live-poller-ufc.js as each
+  // fight starts). Unstarted bouts stay open to pick until their own fight begins; results.{boutId} also counts as locked.
+  function perBout(card) {
+    var d = cardDocs[card.id];
+    return !!(d && d.perBoutLock === true && d.status !== "final");
+  }
+  function boutLocked(card, bout) {
+    var d = cardDocs[card.id] || {}, id = typeof bout === "string" ? bout : bout.id;
+    return !!((d.lockedBouts && d.lockedBouts[id]) || (d.results && d.results[id]));
+  }
+  function boutCounts(card) {
+    var open = 0, locked = 0;
+    card.bouts.forEach(function (b) { if (boutLocked(card, b)) locked++; else open++; });
+    return { open: open, locked: locked };
+  }
   function isLocked(card) {
     var live = cardDocs[card.id];
+    if (perBout(card)) return boutCounts(card).open === 0; // card-level lock only once EVERY bout has started
     return Date.now() >= lockMs(card) || (live && live.status && live.status !== "open");
   }
 
@@ -54,7 +70,7 @@
   var lockTimers = {};
   function scheduleLockRefresh(card) {
     clearTimeout(lockTimers[card.id]);
-    if (isLocked(card)) return;
+    if (isLocked(card) || perBout(card)) return;
     var wait = lockMs(card) - Date.now();
     if (!isFinite(wait)) return;
     // setTimeout tops out around 24.8 days; re-arm in chunks for far-off cards.
@@ -435,7 +451,8 @@
       return '<a href="' + esc(f.url) + '">' + esc(f.name) + "</a>";
     });
     return '<article class="pk-bout' + (bout.label === "Main Event" || bout.label === "Co-Main Event" ? " pk-bout-feature" : "") + '">' +
-      '<div class="pk-bout-top">' + (bout.label ? '<span class="pk-label">' + esc(bout.label) + "</span>" : "") + '<span class="pk-wc">' + esc(bout.weightClass) + "</span></div>" +
+      '<div class="pk-bout-top">' + (bout.label ? '<span class="pk-label">' + esc(bout.label) + "</span>" : "") + '<span class="pk-wc">' + esc(bout.weightClass) + "</span>" +
+      (perBout(card) ? '<span class="pk-bstate pk-bs-open" title="This fight locks the moment it starts">OPEN \u00b7 LOCKS AT WALKOUT</span>' : "") + "</div>" +
       '<div class="pk-row">' + fighterTile(card, bout, "A", pick, locked) + '<span class="pk-vs" aria-hidden="true">VS</span>' + fighterTile(card, bout, "B", pick, locked) + "</div>" +
       '<div class="pk-methods" role="group" aria-label="Method (optional)"><span class="pk-m-label">Method <em>(optional)</em> <span class="pk-m-hint">with the right winner</span></span>' +
       '<div class="pk-m-grid pk-m-grid-' + methods.length + '">' +
@@ -547,23 +564,50 @@
       : '<span class="pk-lscore pk-ls-' + (sc.points >= 10 ? "p10" : sc.points >= 5 ? "p5" : sc.points > 0 ? "p1" : sc.points <= -10 ? "m10" : sc.points <= -5 ? "m5" : "m1") + '">' + signedPts(sc.points) + "</span>";
     return '<article class="pk-bout pk-lbout pk-lb-' + st + (bout.label === "Main Event" || bout.label === "Co-Main Event" ? " pk-bout-feature" : "") + '">' +
       '<div class="pk-bout-top">' + (bout.label ? '<span class="pk-label">' + esc(bout.label) + "</span>" : "") + '<span class="pk-wc">' + esc(bout.weightClass) + "</span>" +
-      '<span class="pk-bstate pk-bs-' + (r ? "final" : "pending") + '">' + (r ? "Final" : "Pending") + "</span></div>" +
+      '<span class="pk-bstate pk-bs-' + (r ? "final" : perBout(card) ? "locked" : "pending") + '">' + (r ? (perBout(card) ? "FINAL" : "Final") : perBout(card) ? "LOCKED \u00b7 LIVE" : "Pending") + "</span></div>" +
       '<div class="pk-lrow">' + side("A") + '<span class="pk-vs" aria-hidden="true">VS</span>' + side("B") + "</div>" +
       (r ? '<div class="pk-lresult"><span class="pk-k">Result</span>' + resPill + "</div>" : "") +
       '<div class="pk-lpick"><span class="pk-k">' + (r ? "Your pick" : "Your locked pick") + '</span><span class="pk-lpick-v">' + pickTxt + "</span>" + score + "</div>" +
       "</article>";
   }
 
+  var lockNotes = {}; // cardId -> notice when a fight started before the player's change for it was saved
+  function perBoutBannerHtml(card) {
+    var c = boutCounts(card);
+    var main = c.open
+      ? '<span class="pk-pb-dot" aria-hidden="true"></span><b>' + c.open + (c.open === 1 ? " fight is" : " fights are") + ' still OPEN to pick</b> \u00b7 each fight locks the moment it starts' + (c.locked ? " \u00b7 " + c.locked + " locked" : "")
+      : "\ud83d\udd12 <b>All fights have started</b> \u00b7 every pick is locked";
+    return '<p class="pk-lock pk-lock-perbout' + (c.open ? "" : " is-locked") + '" role="status" aria-live="polite">' + main + "</p>" +
+      (lockNotes[card.id] ? '<p class="pk-fine pk-pb-note" role="status">' + esc(lockNotes[card.id]) + "</p>" : "");
+  }
+  // If a fight locked while the player still had an unsaved change for it, put that fight back to the pick already saved
+  // (the rules only accept writes that leave locked fights untouched) and tell the player.
+  function reconcileLocked(card) {
+    if (!perBout(card) || !picksReady) return [];
+    var raw = picksByCard[card.id] || (picksByCard[card.id] = {}), saved = savedByCard[card.id] || {}, names = [];
+    card.bouts.forEach(function (b) {
+      if (!boutLocked(card, b) || (raw[b.id] || "") === (saved[b.id] || "")) return;
+      if (saved[b.id]) raw[b.id] = saved[b.id]; else delete raw[b.id];
+      names.push(b.a.name.split(" ").slice(-1)[0] + " vs. " + b.b.name.split(" ").slice(-1)[0]);
+    });
+    if (names.length) lockNotes[card.id] = "\u26a0 " + names.join(", ") + " started before your change saved \u2014 that pick stays as it was when the fight began.";
+    return names;
+  }
+
   function cardHtml(card) {
     var locked = isLocked(card);
-    var isLive = !!liveDoc(card);
+    var pb = perBout(card);
+    var isLive = !!liveDoc(card) && !pb; // per-bout cards keep the interactive layout (open fights stay pickable) + a live strip
     scheduleLockRefresh(card);
     var picks = picksByCard[card.id] || {};
     var count = card.bouts.filter(function (b) { return parsePick(picks[b.id]).w; }).length;
     var main = card.bouts.filter(function (b) { return b.card === "main"; });
     var pre = card.bouts.filter(function (b) { return b.card !== "main"; });
     var group = function (title, list) {
-      return list.length ? '<h3 class="pk-group">' + esc(title) + "</h3>" + list.map(function (b) { return isLive ? liveBoutHtml(card, b) : boutHtml(card, b, locked); }).join("") : "";
+      return list.length ? '<h3 class="pk-group">' + esc(title) + "</h3>" + list.map(function (b) {
+        if (isLive || (pb && boutLocked(card, b))) return liveBoutHtml(card, b);
+        return boutHtml(card, b, pb ? false : locked);
+      }).join("") : "";
     };
     if (isLive) {
       return '<section class="pk-card pk-card-live pk-card-' + esc(card.kind) + '" id="card-' + esc(card.id) + '">' +
@@ -577,12 +621,13 @@
       '<header class="pk-card-head"><p class="pk-kicker">' + (card.kind === "boxing" ? "Boxing" : "UFC") + "</p>" +
       '<h2>' + esc(card.name) + "</h2>" +
       '<p class="pk-when">' + esc(card.dateLabel) + (card.venue ? " · " + esc(card.venue) : "") + "</p>" +
-      '<p class="pk-lock ' + (locked ? "is-locked" : "") + '">' + (locked ? "🔒 Picks locked " : "Picks lock ") + esc(fmtLock(new Date(lockMs(card)).toISOString())) + "</p>" +
+      (pb ? perBoutBannerHtml(card) : '<p class="pk-lock ' + (locked ? "is-locked" : "") + '">' + (locked ? "🔒 Picks locked " : "Picks lock ") + esc(fmtLock(new Date(lockMs(card)).toISOString())) + "</p>") +
+      (pb && liveDoc(card) ? '<div class="pk-live-wrap">' + liveHeadHtml(card) + "</div>" : "") +
       '<p class="pk-odds">' + (card.oddsLabel ? esc(card.oddsLabel) + '. ' : 'BetOnline lines not posted yet. ') + '<span class="pk-fav-key">Red = favorite</span> · <span class="pk-dog-key">Green = underdog</span>. Under each fighter: BetOnline moneyline, then age and pro record.</p>' +
       (player ? '<div class="pk-progress"><span><strong id="pk-count-' + esc(card.id) + '">' + count + "</strong> of " + card.bouts.length + ' picked</span><span class="pk-save-group"><span class="pk-status" id="pk-save-' + esc(card.id) + '" data-save-status="' + esc(card.id) + '" role="status" aria-live="polite">' + esc(saveLabel(card.id)) + '</span>' +
         (locked ? "" : '<button type="button" class="pk-save-btn" data-save="' + esc(card.id) + '">Save picks</button>') + '</span><div class="pk-total-row">' + totalLineHtml(card) + '</div></div>' +
-        '<p class="pk-fine pk-partial-note">Pick as many or as few fights as you want. Picks save automatically, and you can come back to add more before lock.</p>' : '<p class="pk-fine">Pick a username above to unlock picks.</p>') +
-      "</header>" + group("Main Card", main) + group("Prelims", pre) + cardSummaryHtml(card) + "</section>";
+        '<p class="pk-fine pk-partial-note">' + (pb ? "Pick as many or as few fights as you want. Picks save automatically, and every fight that hasn't started is still open. Each fight locks the moment it begins." : "Pick as many or as few fights as you want. Picks save automatically, and you can come back to add more before lock.") + "</p>" : '<p class="pk-fine">Pick a username above to unlock picks.</p>') +
+      "</header>" + (pb && boutCounts(card).locked ? group("Prelims", pre) + group("Main Card", main) : group("Main Card", main) + group("Prelims", pre)) + cardSummaryHtml(card) + "</section>";
   }
 
   // Keep the sticky "X of N picked / card total" bar just under the sticky site header.
@@ -637,8 +682,9 @@
         if (!badge) { badge = document.createElement("span"); badge.className = "pk-live-badge"; a.insertBefore(badge, a.firstChild); }
         badge.innerHTML = '<i aria-hidden="true"></i>LIVE · ' + c.n + "/" + c.total + " FINAL";
         a.classList.add("is-live");
-        var lk = a.querySelector(".pk-tile-lock"); if (lk) lk.textContent = "Picks locked · scoring live";
-        var cta = a.querySelector(".pk-tile-cta"); if (cta) cta.innerHTML = 'Follow live <span aria-hidden="true">→</span>';
+        var tc = SEED.cards.filter(function (c) { return c.id === id; })[0], pbOpen = tc && perBout(tc) ? boutCounts(tc).open : 0;
+        var lk = a.querySelector(".pk-tile-lock"); if (lk) lk.textContent = pbOpen ? pbOpen + (pbOpen === 1 ? " fight" : " fights") + " still open to pick · scoring live" : "Picks locked · scoring live";
+        var cta = a.querySelector(".pk-tile-cta"); if (cta) cta.innerHTML = (pbOpen ? "Make picks + follow live" : "Follow live") + ' <span aria-hidden="true">→</span>';
       } else if (badge) { badge.parentNode.removeChild(badge); a.classList.remove("is-live"); }
     });
     Array.prototype.forEach.call(document.querySelectorAll("[data-count-for]"), function (el) {
@@ -784,6 +830,7 @@
     var cardId = btn.getAttribute("data-card"), boutId = btn.getAttribute("data-bout");
     var card = SEED.cards.filter(function (c) { return c.id === cardId; })[0];
     if (!card || isLocked(card)) return;
+    if (perBout(card) && boutLocked(card, boutId)) { rerenderCard(cardId); return; } // that fight just started
     var picks = picksByCard[cardId] = picksByCard[cardId] || {};
     var cur = parsePick(picks[boutId]);
     if (btn.hasAttribute("data-side")) {
@@ -835,19 +882,41 @@
     return inflight[card.id];
   }
 
-  function writePicks(card) {
+  var savedByCard = {}; // cardId -> picks last known to be stored in Firestore (per-bout cards must resend locked fights unchanged)
+  function writePicks(card, retried) {
     var valid = {};
     var raw = picksByCard[card.id] || {};
-    card.bouts.forEach(function (b) { if (raw[b.id]) valid[b.id] = raw[b.id]; });
+    var pb = perBout(card);
+    if (pb) reconcileLocked(card);
+    var saved = savedByCard[card.id] || {};
+    card.bouts.forEach(function (b) {
+      if (pb && boutLocked(card, b)) { if (saved[b.id]) valid[b.id] = saved[b.id]; } // locked/finished fight: resend the stored pick untouched
+      else if (raw[b.id]) valid[b.id] = raw[b.id];
+    });
     return db.collection("cards").doc(card.id).collection("picks").doc(uid).set({
       name: player.name,
       picks: valid,
       updatedAt: firebase.firestore.FieldValue.serverTimestamp()
     }).then(function () {
+      savedByCard[card.id] = Object.assign({}, valid);
       if (saveState[card.id] !== "dirty") saveState[card.id] = "saved";
       showSave(card.id);
+      if (pb && lockNotes[card.id]) rerenderCard(card.id);
     }).catch(function (err) {
-      saveState[card.id] = (err && err.code === "permission-denied" && isLocked(card)) ? "locked" : "error";
+      var denied = err && err.code === "permission-denied";
+      if (pb && denied && !retried) {
+        // Our view may be stale (another fight just locked, or picks saved on another device): reload both from the server and retry once.
+        return Promise.all([
+          db.collection("cards").doc(card.id).get({ source: "server" }),
+          db.collection("cards").doc(card.id).collection("picks").doc(uid).get({ source: "server" })
+        ]).then(function (rs) {
+          if (rs[0].exists) cardDocs[card.id] = rs[0].data();
+          savedByCard[card.id] = (rs[1].exists && rs[1].data().picks) || {};
+          rerenderCard(card.id);
+          return writePicks(card, true);
+        }, function () { saveState[card.id] = "error"; showSave(card.id); });
+      }
+      saveState[card.id] = (denied && isLocked(card)) ? "locked" : "error";
       showSave(card.id);
     });
   }
@@ -860,6 +929,7 @@
       return db.collection("cards").doc(c.id).collection("picks").doc(uid).get().then(function (s) {
         var saved = (s.exists && s.data().picks) || {};
         // Keep anything tapped while loading on top of what was saved earlier.
+        savedByCard[c.id] = Object.assign({}, saved);
         picksByCard[c.id] = Object.assign({}, saved, picksByCard[c.id] || {});
       });
     })).then(function () { picksReady = true; }, function () { picksReady = true; });
@@ -882,7 +952,7 @@
     if (liveSubs[key]) return;
     liveSubs[key] = ref.onSnapshot(onData, function () { delete liveSubs[key]; });
   }
-  function cardSig(x) { return x ? [x.status, x.boutsScored, JSON.stringify(x.results || {}), toMillis(x.liveUpdatedAt)].join("|") : ""; }
+  function cardSig(x) { return x ? [x.status, x.boutsScored, JSON.stringify(x.results || {}), toMillis(x.liveUpdatedAt), x.perBoutLock === true ? "pb" : "", Object.keys(x.lockedBouts || {}).sort().join(",")].join("|") : ""; }
   function rerenderCard(id) {
     var card = SEED.cards.filter(function (c) { return c.id === id; })[0];
     var sec = document.getElementById("card-" + id);
@@ -908,6 +978,8 @@
           var d = s.data(), changed = cardSig(cardDocs[id]) !== cardSig(d);
           cardDocs[id] = d;
           if (!changed) return;
+          var sc2 = SEED.cards.filter(function (c) { return c.id === id; })[0];
+          if (sc2) reconcileLocked(sc2);
           rerenderCard(id); updateTiles(); syncPickSubs();
         });
       } else {
