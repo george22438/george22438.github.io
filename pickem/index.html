@@ -24,7 +24,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="../assets/styles.css?v=60d95cd548" />
+  <link rel="stylesheet" href="../assets/styles.css?v=a59ca3b823" />
   <link rel="icon" type="image/png" sizes="64x64" href="/assets/favicon.png?v=3" />
   <link rel="icon" type="image/png" sizes="32x32" href="/assets/favicon-32.png?v=3" />
   <link rel="apple-touch-icon" href="/assets/apple-touch-icon.png?v=3" />
@@ -115,6 +115,11 @@
       <p class="pk-kicker">The Garcia Report · Fan Pick'em</p>
       <h1>Fan Pick'em</h1>
     </header>
+    <a class="pk-lb-cta-wrap" href="/pickem/leaderboard/">
+      <span class="pk-lb-cta-icon" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><path fill="currentColor" d="M6 3h12v2h3v3a4 4 0 0 1-3.6 4A6 6 0 0 1 13 15.9V18h3v2H8v-2h3v-2.1A6 6 0 0 1 6.6 12 4 4 0 0 1 3 8V5h3V3zm0 4H5v1a2 2 0 0 0 1 1.7V7zm12 0v2.7A2 2 0 0 0 19 8V7h-1zM9 5v4a3 3 0 0 0 6 0V5H9z"/></svg></span>
+      <span class="pk-lb-cta-copy"><span class="pk-lb-cta-kicker">Fan Pick'em standings</span><span class="pk-lb-cta-title">View Leaderboard</span><span class="pk-lb-cta-sub">Top pickers, podium, player profiles &amp; every card's board</span></span>
+      <span class="pk-lb-cta-arrow" aria-hidden="true">→</span>
+    </a>
     <div class="pk-picker-row">
     <section class="pk-picker" id="pk-picker" aria-label="Choose a card to pick">
         <h2 class="pk-picker-title">Choose a card</h2>
@@ -161,7 +166,12 @@
           <div class="pk-score-row pk-score-zero" role="row"><span role="cell">No pick</span><span role="cell" class="pk-zero">0</span><span role="cell" class="pk-zero">0</span></div>
         </div>
         <p class="pk-scoring-note"><strong class="pk-risk">Adding a method or round raises both the reward and the risk.</strong> Tiers don't stack. Pick a winner, add the method if you like (KO/TKO, Submission or Decision), and for a finish add the round. Decision picks have no round. Skip the fights you're not confident in: no pick is 0. Picks lock when each card starts.</p>
-      </div><a class="pk-board-link" href="/pickem/leaderboard/">Leaderboard →</a></div>
+      </div></div>
+    <a class="pk-lb-cta-wrap pk-lb-cta-wrap-lower" href="/pickem/leaderboard/">
+      <span class="pk-lb-cta-icon" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><path fill="currentColor" d="M6 3h12v2h3v3a4 4 0 0 1-3.6 4A6 6 0 0 1 13 15.9V18h3v2H8v-2h3v-2.1A6 6 0 0 1 6.6 12 4 4 0 0 1 3 8V5h3V3zm0 4H5v1a2 2 0 0 0 1 1.7V7zm12 0v2.7A2 2 0 0 0 19 8V7h-1zM9 5v4a3 3 0 0 0 6 0V5H9z"/></svg></span>
+      <span class="pk-lb-cta-copy"><span class="pk-lb-cta-kicker">Fan Pick'em standings</span><span class="pk-lb-cta-title">View Leaderboard</span><span class="pk-lb-cta-sub">Top pickers, podium, player profiles &amp; every card's board</span></span>
+      <span class="pk-lb-cta-arrow" aria-hidden="true">→</span>
+    </a>
     <div id="pk-app">
       <div id="pk-player" class="pk-player"><p class="pk-fine">Loading…</p></div>
       
@@ -235,7 +245,7 @@
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js" defer></script>
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js" defer></script>
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js" defer></script>
-  <script src="/assets/pickem.js?v=862810379d" defer></script>
+  <script src="/assets/pickem.js?v=6dad1225c5" defer></script>
 
   <script data-goatcounter="https://thegarciareport.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
 </body>

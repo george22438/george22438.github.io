@@ -112,7 +112,7 @@
     if (player) {
       var needsPin = auth && auth.currentUser && !hasPinProvider(auth.currentUser);
       var html = '<div class="pk-you"><span class="pk-you-label">Playing as</span> <strong>' + esc(player.name) + '</strong> <a class="pk-you-link pk-profile-link" href="/fantasy/profile/">My profile</a>' +
-        (MODE === "picks" ? ' <a class="pk-you-link" href="/pickem/leaderboard/">Leaderboard →</a>' : ' <a class="pk-you-link" href="/pickem/">Make your picks →</a>') +
+        (MODE === "picks" ? ' <a class="pk-you-link pk-lb-pill" href="/pickem/leaderboard/"><span aria-hidden="true">🏆</span> View Leaderboard →</a>' : ' <a class="pk-you-link" href="/pickem/">Make your picks →</a>') +
         '</div>';
       if (needsPin && !pinPromptDismissed) {
         html += '<form class="pk-join pk-setpin" id="pk-setpin" autocomplete="off" novalidate>' +
@@ -1006,7 +1006,7 @@
       return '<button type="button" class="pk-pod ' + cls[i] + '"' + (r.uid ? ' data-profile="' + esc(r.uid) + '"' : " disabled") + ">" +
         '<span class="pk-pod-medal">' + (i === 1 ? ICONS.crown : ICONS.medal) + "</span>" +
         '<span class="pk-pod-rank">#' + esc(r.rank) + "</span>" +
-        '<span class="pk-pod-name">' + esc(r.name) + "</span>" +
+        '<span class="pk-pod-name">' + esc(r.name).replace(/_/g, "_<wbr>") + "</span>" +
         '<span class="pk-pod-pts' + (r.points < 0 ? " is-neg" : "") + '">' + fmtPts(r.points) + "<small> pts</small></span>" +
         '<span class="pk-pod-sub">' + esc(recOf(r.winners, r.wrong)) + " · " + winPctOf(r) + "%</span>" +
         '<span class="pk-pod-step" aria-hidden="true"></span></button>';

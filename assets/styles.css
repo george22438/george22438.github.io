@@ -4480,3 +4480,46 @@ html.pk-dr-open, html.pk-dr-open body { overflow: hidden; }
   .pk-drawer, .pk-dr-backdrop, .pk-ev, .pk-rules-caret { transition: none; }
   .pk-skel span { animation: none; }
 }
+
+/* ---------- Big gold "View Leaderboard" CTA on /pickem/ (Dec 12, 2026) ---------- */
+.pk-lb-cta-wrap {
+  display: flex; align-items: center; gap: 0.9rem;
+  width: 100%; min-height: 76px;
+  margin: 0 0 1rem; padding: 0.8rem 1rem;
+  background: linear-gradient(135deg, #FFD24A 0%, #F5B301 45%, #D99A00 100%);
+  color: #111111;
+  border: 2px solid #111111; border-radius: 14px;
+  box-shadow: 0 0 0 2px #F5B301, 0 4px 0 #000, 0 10px 26px rgba(245, 179, 1, 0.28);
+  text-decoration: none;
+  transition: transform .12s, box-shadow .12s, filter .12s;
+}
+.pk-lb-cta-wrap:hover { transform: translateY(-1px); filter: brightness(1.06); box-shadow: 0 0 0 2px #FFD24A, 0 5px 0 #000, 0 12px 30px rgba(245, 179, 1, 0.38); }
+.pk-lb-cta-wrap:focus-visible { outline: 3px solid #fff; outline-offset: 4px; }
+.pk-lb-cta-icon { flex: 0 0 auto; display: grid; place-items: center; width: 52px; height: 52px; border-radius: 50%; background: #111111; color: #F5B301; }
+.pk-lb-cta-icon svg { width: 30px; height: 30px; display: block; }
+.pk-lb-cta-copy { display: flex; flex-direction: column; gap: 0.05rem; min-width: 0; flex: 1 1 auto; }
+.pk-lb-cta-kicker { font-size: 0.66rem; font-weight: 800; letter-spacing: 0.12em; text-transform: uppercase; color: #4a2e00; }
+.pk-lb-cta-title { font-family: "Bebas Neue", Impact, sans-serif; font-size: clamp(1.6rem, 7.2vw, 2.5rem); white-space: nowrap; line-height: 0.98; letter-spacing: 0.03em; color: #111111; }
+.pk-lb-cta-sub { font-size: 0.8rem; font-weight: 700; color: #2a1a00; line-height: 1.25; }
+.pk-lb-cta-arrow { flex: 0 0 auto; display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; background: #111111; color: #F5B301; font-size: 1.5rem; font-weight: 800; line-height: 1; }
+.pk-lb-cta-wrap-lower { margin: 0.9rem 0 0; }
+@media (min-width: 760px) {
+  .pk-lb-cta-wrap { min-height: 88px; padding: 0.9rem 1.4rem; gap: 1.2rem; }
+  .pk-lb-cta-icon { width: 60px; height: 60px; }
+  .pk-lb-cta-icon svg { width: 36px; height: 36px; }
+  .pk-lb-cta-title { font-size: 2.7rem; }
+  .pk-lb-cta-sub { font-size: 0.92rem; }
+  .pk-lb-cta-arrow { width: 50px; height: 50px; font-size: 1.7rem; }
+}
+/* Signed-in player bar: Leaderboard link becomes a gold pill button */
+.pk-you a.pk-lb-pill { margin-left: auto; display: inline-flex; align-items: center; gap: 0.35rem; background: #F5B301; color: #111111; font-weight: 800; font-size: 0.9rem; padding: 0.5rem 0.85rem; border-radius: 999px; border: 2px solid #111111; text-decoration: none; }
+
+/* ---------- Leaderboard multi-player polish (Dec 12, 2026, preview only) ---------- */
+/* Keep W-L records like 19-3 on one line on phones */
+.pk-lb td.c-wl, .pk-lb td.pk-num, .pk-lb td.pk-pts { white-space: nowrap; }
+@media (max-width: 480px) {
+  /* Let long usernames break after "_" instead of mid-word on the podium */
+  .pk-pod { padding-left: 0.25rem; padding-right: 0.25rem; }
+  .pk-pod-name { font-size: 0.7rem; overflow-wrap: break-word; white-space: nowrap; }
+  .pk-lb .pk-name-text { overflow-wrap: break-word; }
+}
