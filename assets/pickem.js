@@ -136,7 +136,9 @@
       return;
     }
     if (MODE !== "picks") {
-      bar.innerHTML = '<p class="pk-fine">Want on the board? <a href="/pickem/">Pick a username and make your picks →</a></p>';
+      // Leaderboard pages: the join CTA lives in the board's "your stats" strip.
+      bar.innerHTML = "";
+      bar.hidden = true;
       return;
     }
     // Keep what the visitor is typing while auth finishes connecting.
@@ -803,48 +805,57 @@
     });
   }
 
-  // ---------- leaderboard
-  // Account creation date, written by the scorer from players/{uid}.createdAt as an ISO string.
-  // Older board docs (or accounts without a timestamp) have no "joined": show nothing, never guess.
-  function joinedHtml(r) {
-    var v = r && r.joined;
-    if (!v) return "";
-    var ms = typeof v === "string" ? Date.parse(v) : v.toMillis ? v.toMillis() : v instanceof Date ? v.getTime() : NaN;
+  // ---------- leaderboard (flagship redesign, Dec 11, 2026)
+  // Boards (public get): leaderboards/alltime | alltime-ufc | alltime-boxing | {cardId}; each has top[] (with uid)
+  // and entries/{uid}. alltime/entries/{uid} is the full player profile (cardHistory with bout-by-bout picks for
+  // FINAL cards only). Routes: /pickem/leaderboard/ (all-time), /ufc/ and /boxing/ (sport standings + event cards),
+  // ?board=<cardId> (one card). Older "#<cardId>" links still open a card board.
+  var MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  var ICONS = {
+    crown: '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M3 7l4.5 4L12 4l4.5 7L21 7l-2 11H5L3 7zm2.3 13h13.4v2H5.3z"/></svg>',
+    medal: '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M7 2h4l1 3 1-3h4l-3.2 6.4A6 6 0 1 1 9.2 8.4L7 2zm5 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8zm0 1.6l1 2 2.2.3-1.6 1.5.4 2.2-2-1-2 1 .4-2.2-1.6-1.5 2.2-.3 1-2z"/></svg>',
+    close: '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M6.4 5L12 10.6 17.6 5 19 6.4 13.4 12l5.6 5.6-1.4 1.4L12 13.4 6.4 19 5 17.6 10.6 12 5 6.4z"/></svg>',
+    search: '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M10 3a7 7 0 0 1 5.6 11.2l5.1 5.1-1.4 1.4-5.1-5.1A7 7 0 1 1 10 3zm0 2a5 5 0 1 0 0 10 5 5 0 0 0 0-10z"/></svg>',
+    chev: '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M9 5l7 7-7 7-1.4-1.4 5.6-5.6-5.6-5.6z"/></svg>'
+  };
+  var BADGE_GLYPH = { "card-winner": "\u265B", "perfect-card": "\u2726", "sharp-shooter": "\u25CE", "method-master": "\u2737", "round-caller": "\u23F1", "underdog-hunter": "\u25B2", "hot-streak": "\u2605", "founding-picker": "\u2736" };
+  var VOID_LABEL = { draw: "Draw", nc: "No contest", cancelled: "Cancelled" };
+
+  function toMillis(v) {
+    if (!v) return NaN;
+    if (typeof v === "string") return Date.parse(v);
+    if (v.toMillis) return v.toMillis();
+    if (v instanceof Date) return v.getTime();
+    if (typeof v.seconds === "number") return v.seconds * 1000;
+    return NaN;
+  }
+  function ptDate(ms, withTime) {
     if (!isFinite(ms)) return "";
-    var d;
-    try { d = new Date(ms).toLocaleDateString("en-US", { timeZone: "America/Los_Angeles", month: "short", day: "numeric", year: "numeric" }); }
-    catch (e) { d = new Date(ms).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }); }
-    return '<span class="pk-joined">Joined ' + esc(d) + "</span>";
+    var o = { timeZone: "America/Los_Angeles", month: "short", day: "numeric" };
+    if (withTime) { o.hour = "numeric"; o.minute = "2-digit"; } else o.year = "numeric";
+    try { return new Date(ms).toLocaleString("en-US", o) + (withTime ? " PT" : ""); } catch (e) { return ""; }
   }
-  // Column order: #, Player, Pts (total points, first stat), Wins, Method.
-  function boardRow(r, me) {
-    return '<tr class="' + (me ? "is-me" : "") + '"><td class="pk-rank">' + esc(r.rank) + '</td>' +
-      '<td class="pk-name"><span class="pk-name-line"><span class="pk-name-text">' + esc(r.name) + "</span>" + (me ? '<span class="pk-me">You</span>' : "") + "</span>" + joinedHtml(r) + "</td>" +
-      '<td class="pk-pts' + (r.points < 0 ? " is-neg" : "") + '">' + fmtPts(r.points) + "</td>" +
-      '<td class="pk-num">' + esc(r.winners) + '</td><td class="pk-num">' + esc(r.methods) + "</td></tr>";
+  function isoDayLabel(s) {
+    var m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(s || ""));
+    return m ? MONTHS[parseInt(m[2], 10) - 1] + " " + parseInt(m[3], 10) + ", " + m[1] : "";
   }
-  var currentBoard = null;
-  // Leaderboard navigation (Dec 9, 2026): three tabs, All-time · UFC · Boxing.
-  //   /pickem/leaderboard/                 all-time board
-  //   /pickem/leaderboard/ufc|boxing/      that sport's list of Pick'em cards (newest first)
-  //   /pickem/leaderboard/?board=<cardId>  one card's board, with a back link to its sport list
+  function pctOf(w, d) { return d > 0 ? Math.round((100 * w) / d) : 0; }
+  function winPctOf(r) { return r.winPct != null ? r.winPct : pctOf(r.winners || 0, (r.winners || 0) + (r.wrong || 0)); }
+  function recOf(w, l) { return (w || 0) + "-" + (l || 0); }
+  function sportName(s) { return s === "ufc" ? "UFC" : s === "boxing" ? "Boxing" : "All-time"; }
+
   function boardHref(cardId) { return "/pickem/leaderboard/?board=" + encodeURIComponent(cardId); }
   function sportOf(c) { return c && c.kind === "boxing" ? "boxing" : "ufc"; }
   function lockMsOf(c) {
     if (!c) return 0;
-    if (c.lockAt && c.lockAt.toMillis) return c.lockAt.toMillis();
-    var ms = Date.parse(c.lockAt || "");
+    var ms = toMillis(c.lockAt);
     return isFinite(ms) ? ms : 0;
   }
-  // Card date "Dec 12, 2026" from the YYYY-MM-DD event date (no time-zone shift), else from lockAt in PT.
   function cardDateLabel(c) {
-    var months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-    var m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(c.date || ""));
-    if (m) return months[parseInt(m[2], 10) - 1] + " " + parseInt(m[3], 10) + ", " + m[1];
+    var d = isoDayLabel(c.date);
+    if (d) return d;
     var ms = lockMsOf(c);
-    if (!ms) return "";
-    try { return new Date(ms).toLocaleDateString("en-US", { timeZone: "America/Los_Angeles", month: "short", day: "numeric", year: "numeric" }); }
-    catch (e) { return ""; }
+    return ms ? ptDate(ms, false) : "";
   }
   function mainEventOf(c) {
     var bouts = c.bouts || [];
@@ -856,29 +867,20 @@
     var b = typeof me.b === "string" ? me.b : me.b && me.b.name;
     return a && b ? a + " vs. " + b : "";
   }
-  // UFC: "UFC 335 · Oliveira vs. Lopes · Dec 12, 2026". Unnumbered events use the event's own name
-  // (shortName, e.g. "UFC Vegas 124" / "UFC Saudi Arabia") instead of a generic "UFC Fight Night".
-  // Boxing: "Fury vs. Joshua · Dec 11, 2026".
-  function cardListLabel(c) {
+  // UFC: "UFC 335 · Oliveira vs. Lopes". Boxing: "Fury vs. Joshua". (Date is shown separately.)
+  function cardTitle(c) {
     var name = String(c.name || "").trim();
     var shortName = String(c.shortName || "").trim();
+    if (sportOf(c) === "boxing") return name || shortName || mainEventOf(c);
     var parts = name.split(/\s*:\s*/);
     var head = parts[0].trim();
     var tail = parts.slice(1).join(": ").trim();
-    var date = cardDateLabel(c);
-    var out;
-    if (sportOf(c) === "boxing") {
-      out = [name || shortName || mainEventOf(c)];
-    } else {
-      var numbered = /^UFC\s+\d+$/i.test(head);
-      var event = numbered ? head : (shortName && !/^UFC\s+Fight\s+Night$/i.test(shortName) ? shortName : head);
-      var main = tail || (mainEventOf(c) !== event ? mainEventOf(c) : "");
-      out = [event, main];
-    }
-    var label = out.filter(Boolean).join(" · ");
-    // HTML: the date never wraps onto its own line by itself.
-    return date ? esc(label) + '\u00a0· <span class="pk-nowrap">' + esc(date) + "</span>" : esc(label);
+    var numbered = /^UFC\s+\d+$/i.test(head);
+    var event = numbered ? head : (shortName && !/^UFC\s+Fight\s+Night$/i.test(shortName) ? shortName : head);
+    var main = tail || (mainEventOf(c) !== event ? mainEventOf(c) : "");
+    return [event, main].filter(Boolean).join(" · ");
   }
+  function cardShort(c) { return String(c.shortName || c.name || c.id || ""); }
   function isJakePaulCard(c) {
     var txt = [c.name, c.shortName].concat((c.bouts || []).map(function (b) {
       return (typeof b.a === "string" ? b.a : b.a && b.a.name) + " " + (typeof b.b === "string" ? b.b : b.b && b.b.name);
@@ -896,6 +898,33 @@
         .filter(function (c) { return !isJakePaulCard(c); })
         .sort(function (a, b) { return lockMsOf(b) - lockMsOf(a) || String(b.date || "").localeCompare(String(a.date || "")); });
     });
+  }
+  function cardState(c) {
+    if (c.status === "final") return "final";
+    return Date.now() >= lockMsOf(c) ? "locked" : "open";
+  }
+  function nextOpenCard(cards, sport) {
+    var open = cards.filter(function (c) { return cardState(c) === "open" && (!sport || sportOf(c) === sport); });
+    open.sort(function (a, b) { return lockMsOf(a) - lockMsOf(b); });
+    return open[0] || (sport ? nextOpenCard(cards, "") : null);
+  }
+  function getBoard(id) {
+    return db.collection("leaderboards").doc(id).get().then(function (s) { return s.exists ? s.data() : null; });
+  }
+  function getEntry(boardId, who) {
+    return db.collection("leaderboards").doc(boardId).collection("entries").doc(who).get().then(function (s) { return s.exists ? s.data() : null; });
+  }
+
+  var LBS = { rows: [], sort: "rank", q: "", boardId: null, label: "", cards: [], sport: "", cardId: null, profileCache: {} };
+  var currentBoard = null;
+
+  function setUpdated(d) {
+    var u = document.getElementById("pk-updated");
+    if (!u) return;
+    var ms = d ? toMillis(d.updatedAt) : NaN;
+    if (!isFinite(ms)) { u.hidden = true; return; }
+    u.textContent = "Updated " + ptDate(ms, true);
+    u.hidden = false;
   }
   function renderTabs(active) {
     var tabs = document.getElementById("pk-board-tabs");
@@ -915,88 +944,426 @@
     var listSport = MODE === "board-ufc" ? "ufc" : MODE === "board-boxing" ? "boxing" : "";
     var wantCard = "";
     try { wantCard = (new URLSearchParams(location.search).get("board") || "").trim(); } catch (e) {}
-    if (!wantCard && location.hash && location.hash.length > 1) {
+    if (!wantCard && !listSport && location.hash && location.hash.length > 1) {
       var h = decodeURIComponent(location.hash.slice(1)).replace(/^card=/, "");
       if (h !== "alltime") wantCard = h;
     }
+    var box = document.getElementById("pk-board");
+    box.innerHTML = '<div class="pk-skel" aria-hidden="true"><span></span><span></span><span></span></div><p class="pk-fine pk-sr">Loading leaderboard…</p>';
     loadBoardCards().then(function (cards) {
-      if (listSport) { renderTabs(listSport); renderCardList(listSport, cards); return; }
+      LBS.cards = cards;
+      if (listSport) { renderTabs(listSport); viewSport(listSport, cards); return; }
       if (wantCard && wantCard !== "alltime") {
-        var card = cards.filter(function (c) { return c.id === wantCard; })[0];
-        var sport = card ? sportOf(card) : (/^ufc/i.test(wantCard) ? "ufc" : /^boxing|fury/i.test(wantCard) ? "boxing" : "");
-        renderTabs(sport);
-        showBoard(wantCard, { label: card ? cardListLabel(card) : "", labelHtml: true, final: card ? card.status === "final" : false, sport: sport, card: !!card });
+        var card = cards.filter(function (c) { return c.id === wantCard; })[0] || null;
+        renderTabs(card ? sportOf(card) : "");
+        viewCard(wantCard, card, cards);
         return;
       }
       renderTabs("alltime");
-      showBoard("alltime", { label: "All-time" });
+      viewAlltime(cards);
     });
   }
-  function renderCardList(sport, cards) {
-    var box = document.getElementById("pk-board");
-    var sportName = sport === "ufc" ? "UFC" : "Boxing";
-    var list = cards.filter(function (c) { return sportOf(c) === sport; });
-    if (!list.length) {
-      box.innerHTML = '<div class="pk-empty"><p><strong>No ' + sportName + ' Pick\'em cards yet.</strong> Check back when the next card is posted.</p><p><a class="pk-btn" href="/pickem/">Make your picks</a></p></div>';
+
+  // ----- leader spotlight (1–2 players) / podium (3+)
+  function statChips(r) {
+    return '<div class="pk-chips">' +
+      '<span class="pk-chip"><b>' + esc(recOf(r.winners, r.wrong)) + '</b><i>Record</i></span>' +
+      '<span class="pk-chip"><b>' + winPctOf(r) + '%</b><i>Win %</i></span>' +
+      '<span class="pk-chip"><b>' + esc(r.methods || 0) + '</b><i>Methods</i></span>' +
+      '<span class="pk-chip"><b>' + esc(r.rounds || 0) + '</b><i>Rounds</i></span>' +
+      '<span class="pk-chip"><b>' + esc(recOf(r.underdogWins, (r.underdogPicks || 0) - (r.underdogWins || 0))) + '</b><i>Underdogs</i></span>' +
+      (r.streakLabel ? '<span class="pk-chip"><b>' + esc(r.streakLabel) + '</b><i>Streak</i></span>' : "") +
+      "</div>";
+  }
+  function badgePills(list, max) {
+    list = list || [];
+    if (!list.length) return "";
+    var shown = max ? list.slice(0, max) : list;
+    return '<ul class="pk-badges">' + shown.map(function (b) {
+      return '<li class="pk-badge pk-badge-' + esc(b.id) + '" title="' + esc(b.desc || b.label) + '"><span class="pk-badge-g" aria-hidden="true">' + (BADGE_GLYPH[b.id] || "\u2605") + "</span>" + esc(b.label) + (b.count > 1 ? " ×" + esc(b.count) : "") + "</li>";
+    }).join("") + (max && list.length > max ? '<li class="pk-badge pk-badge-more">+' + (list.length - max) + "</li>" : "") + "</ul>";
+  }
+  function spotlightHtml(rows, ctx) {
+    var r = rows[0];
+    var leaderWord = ctx.kind === "card" ? "Card winner" : ctx.kind === "ufc" ? "UFC leader" : ctx.kind === "boxing" ? "Boxing leader" : "All-time leader";
+    var tied = rows.filter(function (x) { return x.rank === 1; }).length > 1;
+    var runner = rows[1];
+    return '<section class="pk-spot" aria-label="' + esc(leaderWord) + '">' +
+      '<div class="pk-spot-glow" aria-hidden="true"></div>' +
+      '<div class="pk-spot-head"><span class="pk-crown">' + ICONS.crown + '</span><span class="pk-spot-kicker">' + esc(leaderWord) + (tied ? " (tied)" : "") + '</span><span class="pk-spot-rank">#1</span></div>' +
+      '<div class="pk-spot-main"><div class="pk-spot-who"><h2 class="pk-spot-name">' + esc(r.name) + (r.uid && r.uid === uid ? ' <span class="pk-me">You</span>' : "") + '</h2>' +
+      (r.joined ? '<p class="pk-spot-sub">Picking since ' + esc(ptDate(toMillis(r.joined), false)) + (r.cards ? " · " + r.cards + " card" + (r.cards === 1 ? "" : "s") : "") + "</p>" : "") + "</div>" +
+      '<div class="pk-spot-pts' + (r.points < 0 ? " is-neg" : "") + '"><b>' + fmtPts(r.points) + "</b><span>pts</span></div></div>" +
+      statChips(r) + badgePills(r.badges, 6) +
+      '<div class="pk-spot-foot">' + (r.uid ? '<button type="button" class="pk-btn pk-spot-btn" data-profile="' + esc(r.uid) + '">View full profile <span aria-hidden="true">→</span></button>' : "") +
+      (runner ? '<button type="button" class="pk-runner" ' + (runner.uid ? 'data-profile="' + esc(runner.uid) + '"' : "disabled") + '><span>#' + esc(runner.rank) + "</span> " + esc(runner.name) + ' <b>' + fmtPts(runner.points) + " pts</b></button>" : "") +
+      "</div></section>";
+  }
+  function podiumHtml(rows) {
+    var spots = [rows[1], rows[0], rows[2]];
+    var cls = ["pk-pod-2", "pk-pod-1", "pk-pod-3"];
+    return '<section class="pk-podium" aria-label="Top three">' + spots.map(function (r, i) {
+      return '<button type="button" class="pk-pod ' + cls[i] + '"' + (r.uid ? ' data-profile="' + esc(r.uid) + '"' : " disabled") + ">" +
+        '<span class="pk-pod-medal">' + (i === 1 ? ICONS.crown : ICONS.medal) + "</span>" +
+        '<span class="pk-pod-rank">#' + esc(r.rank) + "</span>" +
+        '<span class="pk-pod-name">' + esc(r.name) + "</span>" +
+        '<span class="pk-pod-pts' + (r.points < 0 ? " is-neg" : "") + '">' + fmtPts(r.points) + "<small> pts</small></span>" +
+        '<span class="pk-pod-sub">' + esc(recOf(r.winners, r.wrong)) + " · " + winPctOf(r) + "%</span>" +
+        '<span class="pk-pod-step" aria-hidden="true"></span></button>';
+    }).join("") + "</section>";
+  }
+  function leadersHtml(rows, ctx) {
+    if (!rows.length) return "";
+    return rows.length >= 3 ? podiumHtml(rows) : spotlightHtml(rows, ctx);
+  }
+
+  // ----- standings table
+  var SORTS = [
+    { key: "rank", label: "Rank", th: "#" },
+    { key: "points", label: "Points" },
+    { key: "winPct", label: "Win %" },
+    { key: "winners", label: "Wins" },
+    { key: "methods", label: "Methods" },
+    { key: "rounds", label: "Rounds" },
+    { key: "dogs", label: "Underdog wins" }
+  ];
+  function sortVal(r, k) {
+    if (k === "winPct") return winPctOf(r);
+    if (k === "dogs") return r.underdogWins || 0;
+    return Number(r[k]) || 0;
+  }
+  function sortedRows() {
+    var q = LBS.q.trim().toLowerCase();
+    var rows = LBS.rows.filter(function (r) { return !q || String(r.name).toLowerCase().indexOf(q) !== -1; });
+    var k = LBS.sort;
+    return rows.slice().sort(function (a, b) {
+      if (k === "rank" || k === "points") return (a.rank - b.rank) || String(a.name).localeCompare(String(b.name));
+      return (sortVal(b, k) - sortVal(a, k)) || (a.rank - b.rank);
+    });
+  }
+  function th(key, label, cls, title) {
+    var on = LBS.sort === key || (key === "points" && LBS.sort === "rank");
+    return '<th class="' + cls + '" scope="col"' + (on ? ' aria-sort="descending"' : "") + '><button type="button" class="pk-sort' + (on ? " is-on" : "") + '" data-sort="' + key + '" title="Sort by ' + esc(title || label) + '">' + label + "</button></th>";
+  }
+  function rowHtml(r) {
+    var me = (r.uid && r.uid === uid) || (player && String(r.name).toLowerCase() === player.name.toLowerCase());
+    var badges = (r.badges || []).length;
+    var podium = r.rank <= 3 ? " is-top" + r.rank : "";
+    return '<tr class="pk-lbrow' + (me ? " is-me" : "") + podium + (r.uid ? " is-click" : "") + '"' + (r.uid ? ' data-profile="' + esc(r.uid) + '"' : "") + ">" +
+      '<td class="pk-rank"><span class="pk-rk">' + esc(r.rank) + "</span></td>" +
+      '<td class="pk-name">' + (r.uid ? '<button type="button" class="pk-pl" data-profile="' + esc(r.uid) + '" aria-label="Open ' + esc(r.name) + '\'s profile">' : '<span class="pk-pl">') +
+      '<span class="pk-name-line"><span class="pk-name-text">' + esc(r.name) + "</span>" + (me ? '<span class="pk-me">You</span>' : "") + "</span>" +
+      '<span class="pk-name-sub">' + (badges ? '<span class="pk-mini-badges" title="' + badges + ' badge' + (badges === 1 ? "" : "s") + '">' + (r.badges || []).slice(0, 4).map(function (b) { return '<span class="pk-mb pk-badge-' + esc(b.id) + '" aria-hidden="true">' + (BADGE_GLYPH[b.id] || "\u2605") + "</span>"; }).join("") + (badges > 4 ? '<span class="pk-mb-more">+' + (badges - 4) + "</span>" : "") + "</span>" : "") +
+      (r.uid ? '<span class="pk-tapcue">Profile</span>' : "") + "</span>" +
+      (r.uid ? "</button>" : "</span>") + "</td>" +
+      '<td class="pk-pts' + (r.points < 0 ? " is-neg" : "") + '">' + fmtPts(r.points) + "</td>" +
+      '<td class="pk-num c-wl">' + esc(recOf(r.winners, r.wrong)) + "</td>" +
+      '<td class="pk-num c-pct">' + winPctOf(r) + "%</td>" +
+      '<td class="pk-num c-mth">' + esc(r.methods || 0) + "</td>" +
+      '<td class="pk-num c-rd">' + esc(r.rounds || 0) + "</td>" +
+      '<td class="pk-num c-dog">' + esc(r.underdogWins || 0) + "</td></tr>";
+  }
+  function tableBodyHtml() {
+    var rows = sortedRows();
+    if (!rows.length) return '<tr class="pk-gap"><td colspan="8">No players match “' + esc(LBS.q) + '”.</td></tr>';
+    return rows.map(rowHtml).join("");
+  }
+  function standingsHtml(d, title) {
+    var n = d.players || LBS.rows.length;
+    var shown = LBS.rows.length;
+    return '<section class="pk-standings" aria-label="' + esc(title) + '">' +
+      '<div class="pk-st-head"><div><h2 class="pk-h2 pk-st-title">' + esc(title) + '</h2><p class="pk-st-meta">' + n + " player" + (n === 1 ? "" : "s") +
+      (d.cardsScored != null ? " · " + d.cardsScored + " scored card" + (d.cardsScored === 1 ? "" : "s") : "") + (n > shown ? " · top " + shown + " shown" : "") + "</p></div>" +
+      '<div class="pk-st-ctrls"><label class="pk-search">' + ICONS.search + '<span class="pk-sr">Search players</span><input type="search" id="pk-q" placeholder="Search players" autocomplete="off" spellcheck="false" value="' + esc(LBS.q) + '"></label>' +
+      '<label class="pk-sortsel"><span class="pk-sr">Sort by</span><select id="pk-sortsel">' + SORTS.filter(function (s) { return s.key !== "points"; }).map(function (s) { return '<option value="' + s.key + '"' + (LBS.sort === s.key ? " selected" : "") + ">Sort: " + esc(s.label) + "</option>"; }).join("") + "</select></label></div></div>" +
+      '<div class="pk-table-wrap"><table class="pk-table pk-lb"><thead><tr>' +
+      th("rank", "#", "pk-rank", "rank") + '<th scope="col" class="pk-name-h">Player</th>' + th("points", "Pts", "pk-pts", "points") +
+      th("winners", "W-L", "pk-num c-wl", "wins") + th("winPct", "Win%", "pk-num c-pct", "win %") + th("methods", "Mth", "pk-num c-mth", "exact methods") +
+      th("rounds", "Rd", "pk-num c-rd", "exact rounds") + th("dogs", "Dogs", "pk-num c-dog", "underdog wins") +
+      '</tr></thead><tbody id="pk-tbody">' + tableBodyHtml() + "</tbody></table></div>" +
+      '<p class="pk-legend">Tap a player for their profile' + (LBS.cardId ? " and bout-by-bout picks" : "") + ". <b>Mth</b> exact methods (+5) · <b>Rd</b> exact rounds (+10) · <b>Dogs</b> underdog winners (BetOnline line).</p>" +
+      "</section>";
+  }
+  function refreshTable() {
+    var tb = document.getElementById("pk-tbody");
+    if (tb) tb.innerHTML = tableBodyHtml();
+    Array.prototype.forEach.call(document.querySelectorAll(".pk-lb .pk-sort"), function (b) {
+      var on = LBS.sort === b.getAttribute("data-sort") || (b.getAttribute("data-sort") === "points" && LBS.sort === "rank");
+      b.classList.toggle("is-on", on);
+      if (on) b.parentNode.setAttribute("aria-sort", "descending"); else b.parentNode.removeAttribute("aria-sort");
+    });
+    var sel = document.getElementById("pk-sortsel");
+    if (sel) sel.value = LBS.sort === "points" ? "rank" : LBS.sort;
+  }
+
+  // ----- "your stats" strip / join CTA
+  function myStripHtml() { return '<div id="pk-mystats" class="pk-mystats" aria-live="polite"></div>'; }
+  function fillMyStats(boardId, cards) {
+    var box = document.getElementById("pk-mystats");
+    if (!box) return;
+    var next = nextOpenCard(cards || LBS.cards, LBS.sport || "");
+    var nextTxt = next ? esc(cardShort(next)) + " — picks lock " + esc(fmtLock(new Date(lockMsOf(next)).toISOString())) : "";
+    if (!player || !uid) {
+      box.innerHTML = '<div class="pk-join-cta"><div><strong>Think you can top the board?</strong><span>' + (next ? "Pick a username and get in on " + nextTxt + "." : "Pick a username and make your picks for the next card.") + '</span></div><a class="pk-btn" href="/pickem/' + (next ? "?card=" + encodeURIComponent(next.id) : "") + '">Make your picks</a></div>';
       return;
     }
-    box.innerHTML = '<ul class="pk-cardlist">' + list.map(function (c) {
-      var fin = c.status === "final";
-      return '<li><a class="pk-cardlist-item" href="' + esc(boardHref(c.id)) + '">' +
-        '<span class="pk-cardlist-text"><span class="pk-cardlist-title">' + cardListLabel(c) + "</span>" +
-        '<span class="pk-cardlist-status' + (fin ? " is-final" : "") + '">' + (fin ? "Scored · view board" : "Not scored yet") + "</span></span>" +
-        '<span class="pk-cardlist-arrow" aria-hidden="true">›</span></a></li>';
-    }).join("") + "</ul>";
-  }
-  function backLinkHtml(sport) {
-    if (sport !== "ufc" && sport !== "boxing") return "";
-    return '<p class="pk-back"><a href="/pickem/leaderboard/' + sport + '/">← All ' + (sport === "ufc" ? "UFC" : "boxing") + ' cards</a></p>';
-  }
-  function showBoard(id, meta) {
-    meta = meta || {};
-    currentBoard = id;
-    var box = document.getElementById("pk-board");
-    var back = id === "alltime" ? "" : backLinkHtml(meta.sport);
-    box.innerHTML = back + '<p class="pk-fine">Loading leaderboard…</p>';
-    db.collection("leaderboards").doc(id).get().then(function (s) {
-      if (currentBoard !== id) return;
-      if (!s.exists || !(s.data().top || []).length) {
-        box.innerHTML = back + '<div class="pk-empty"><p><strong>' + (meta.labelHtml && meta.label ? meta.label : esc(meta.label || "This board")) + "</strong> " +
-          (id === "alltime" ? "fills in after the first card is scored." : meta.final ? "has no scored players." : "is scored after the card finishes. Picks lock at the start of the card.") +
-          '</p><p><a class="pk-btn" href="/pickem/">Make your picks</a></p></div>';
+    getEntry(boardId, uid).then(function (e) {
+      if (!e) {
+        box.innerHTML = '<div class="pk-join-cta"><div><strong>' + esc(player.name) + ", you're not on this board yet.</strong><span>" + (next ? "Get on it with " + nextTxt + "." : "Make picks on the next card to get on it.") + '</span></div><a class="pk-btn" href="/pickem/">Make your picks</a></div>';
         return;
       }
-      var d = s.data();
-      var mine = player ? player.name.toLowerCase() : null;
-      var inTop = false;
-      var rows = d.top.map(function (r) {
-        var me = mine && String(r.name).toLowerCase() === mine;
-        if (me) inTop = true;
-        return boardRow(r, me);
-      }).join("");
-      box.innerHTML = back + (id !== "alltime" && meta.label ? '<h2 class="pk-board-title">' + (meta.labelHtml ? meta.label : esc(meta.label)) + "</h2>" : "") +
-        '<p class="pk-fine">' + d.players + " player" + (d.players === 1 ? "" : "s") + (id === "alltime" ? " across " + (d.cardsScored || 1) + " scored card" + ((d.cardsScored || 1) === 1 ? "" : "s") : "") + ". Top 25 shown.</p>" +
-        '<div class="pk-table-wrap"><table class="pk-table"><thead><tr><th class="pk-rank">#</th><th>Player</th><th class="pk-pts" title="Total points">Pts</th><th class="pk-num" title="Correct winners">Wins</th><th class="pk-num" title="Correct methods">Method</th></tr></thead><tbody>' + rows + '</tbody><tbody id="pk-myrow"></tbody></table></div>';
-      if (uid && player && !inTop) {
-        db.collection("leaderboards").doc(id).collection("entries").doc(uid).get().then(function (es) {
-          var t = document.getElementById("pk-myrow");
-          if (!t || currentBoard !== id) return;
-          if (es.exists) {
-            var r = es.data();
-            t.innerHTML = '<tr class="pk-gap"><td colspan="5">…</td></tr>' + boardRow(r, true);
-          } else {
-            t.innerHTML = '<tr class="pk-gap"><td colspan="5">You\'re not on this board yet.</td></tr>';
-          }
-        }).catch(function () {});
+      box.innerHTML = '<div class="pk-you-stats"><span class="pk-ys-tag">You</span>' +
+        '<span class="pk-ys"><b>#' + esc(e.rank) + '</b><i>of ' + esc(e.of || "") + "</i></span>" +
+        '<span class="pk-ys"><b class="pk-gold">' + fmtPts(e.points) + "</b><i>pts</i></span>" +
+        '<span class="pk-ys"><b>' + esc(recOf(e.winners, e.wrong)) + "</b><i>W-L</i></span>" +
+        '<span class="pk-ys"><b>' + winPctOf(e) + "%</b><i>win</i></span>" +
+        '<button type="button" class="pk-ys-btn" data-profile="' + esc(uid) + '">My profile <span aria-hidden="true">→</span></button></div>';
+    }).catch(function () { box.innerHTML = ""; });
+  }
+
+  // ----- views
+  function emptyHtml(title, body, btn) {
+    return '<div class="pk-empty pk-empty-lg"><p class="pk-empty-title">' + title + "</p>" + (body ? "<p>" + body + "</p>" : "") + (btn != null ? btn : '<p><a class="pk-btn" href="/pickem/">Make your picks</a></p>') + "</div>";
+  }
+  function mountStandings(d, ctx, before, title) {
+    LBS.rows = (d.top || []).slice();
+    LBS.q = ""; LBS.sort = "rank";
+    var box = document.getElementById("pk-board");
+    box.innerHTML = before + myStripHtml() + leadersHtml(LBS.rows, ctx) + standingsHtml(d, title) + (ctx.after || "");
+  }
+  function viewAlltime(cards) {
+    var id = "alltime";
+    currentBoard = id; LBS.boardId = id; LBS.sport = ""; LBS.cardId = null;
+    getBoard(id).then(function (d) {
+      if (currentBoard !== id) return;
+      setUpdated(d);
+      if (!d || !(d.top || []).length) {
+        document.getElementById("pk-board").innerHTML = myStripHtml() + emptyHtml("The all-time board fills in after the first card is scored.", "");
+      } else mountStandings(d, { kind: "alltime" }, "", "All-time standings");
+      fillMyStats(id, cards);
+    }).catch(loadErr);
+  }
+  function eventCardsHtml(list, sport, boards) {
+    if (!list.length) return emptyHtml("No " + sportName(sport) + " Pick'em cards yet.", "Check back when the next card is posted.");
+    return '<section class="pk-events" aria-label="' + sportName(sport) + ' event cards"><h2 class="pk-h2">' + sportName(sport) + ' event boards</h2><ul class="pk-evgrid">' + list.map(function (c) {
+      var st = cardState(c), b = boards[c.id];
+      var status = st === "final" ? "Final" : st === "locked" ? "Locked · awaiting results" : "Open · picks lock " + fmtLock(new Date(lockMsOf(c)).toISOString());
+      var top = b && b.top && b.top[0];
+      return '<li><a class="pk-ev pk-ev-' + st + '" href="' + esc(boardHref(c.id)) + '">' +
+        '<span class="pk-ev-top"><span class="pk-sport pk-sport-' + sportOf(c) + '">' + sportName(sportOf(c)) + '</span><span class="pk-ev-date">' + esc(cardDateLabel(c)) + "</span></span>" +
+        '<span class="pk-ev-title">' + esc(cardTitle(c)) + "</span>" +
+        '<span class="pk-ev-status pk-st-' + st + '">' + esc(status) + "</span>" +
+        (top ? '<span class="pk-ev-win"><span class="pk-crown">' + ICONS.crown + "</span>" + esc(top.name) + " <b>" + fmtPts(top.points) + " pts</b><i>" + esc(b.players) + " player" + (b.players === 1 ? "" : "s") + "</i></span>" : "") +
+        '<span class="pk-ev-cta">' + (st === "final" ? "View board" : "Board posts after the card") + ' <span aria-hidden="true">→</span></span></a></li>';
+    }).join("") + "</ul></section>";
+  }
+  function viewSport(sport, cards) {
+    var id = "alltime-" + sport;
+    currentBoard = id; LBS.boardId = id; LBS.sport = sport; LBS.cardId = null;
+    var list = cards.filter(function (c) { return sportOf(c) === sport; });
+    var finals = list.filter(function (c) { return c.status === "final"; }).slice(0, 12);
+    var boards = {};
+    Promise.all([getBoard(id).catch(function () { return null; })].concat(finals.map(function (c) {
+      return getBoard(c.id).then(function (b) { boards[c.id] = b; }).catch(function () {});
+    }))).then(function (res) {
+      if (currentBoard !== id) return;
+      var d = res[0];
+      setUpdated(d);
+      var events = eventCardsHtml(list, sport, boards);
+      if (!d || !(d.top || []).length) {
+        var next = nextOpenCard(cards, sport);
+        document.getElementById("pk-board").innerHTML = myStripHtml() +
+          emptyHtml(sportName(sport) + " standings start after the first " + sportName(sport) + " card is scored.",
+            next ? esc(cardShort(next)) + " picks lock " + esc(fmtLock(new Date(lockMsOf(next)).toISOString())) + ". First " + sportName(sport) + " standings post after the card." : "",
+            " ") + events;
+      } else mountStandings(d, { kind: sport, after: events }, "", sportName(sport) + " all-time standings");
+      fillMyStats(id, cards);
+    }).catch(loadErr);
+  }
+  function viewCard(id, card, cards) {
+    currentBoard = id; LBS.boardId = id; LBS.sport = card ? sportOf(card) : ""; LBS.cardId = id;
+    getBoard(id).catch(function () { return null; }).then(function (d) {
+      if (currentBoard !== id) return;
+      var box = document.getElementById("pk-board");
+      setUpdated(d);
+      if (!card && !d) {
+        box.innerHTML = '<p class="pk-back"><a href="/pickem/leaderboard/">← All-time standings</a></p>' +
+          emptyHtml("Card not found.", "We couldn't find a Pick'em board for “" + esc(id) + "”. It may have been renamed or removed.", '<p><a class="pk-btn" href="/pickem/leaderboard/">Back to the leaderboard</a></p>');
+        return;
       }
-    }).catch(function () {
-      box.innerHTML = back + '<p class="pk-fine">Couldn\'t load the leaderboard right now.</p>';
+      var sport = card ? sportOf(card) : (d && d.sport) || "";
+      var st = card ? cardState(card) : "final";
+      var title = card ? cardTitle(card) : (d.title || id);
+      var nb = card ? (card.bouts || []).length : d.bouts;
+      var back = sport ? '<p class="pk-back"><a href="/pickem/leaderboard/' + sport + '/">← All ' + sportName(sport) + " boards</a></p>" : '<p class="pk-back"><a href="/pickem/leaderboard/">← All-time standings</a></p>';
+      var banner = back + '<section class="pk-evbanner pk-ev-' + st + '"><div class="pk-ev-top">' + (sport ? '<span class="pk-sport pk-sport-' + sport + '">' + sportName(sport) + "</span>" : "") +
+        '<span class="pk-ev-date">' + esc(card ? cardDateLabel(card) : isoDayLabel(d.date)) + (card && card.venue ? " · " + esc(card.venue) : "") + "</span></div>" +
+        '<h2 class="pk-evb-title">' + esc(title) + "</h2>" +
+        '<div class="pk-evb-stats"><span><b>' + esc(d ? d.players : 0) + "</b> player" + (d && d.players === 1 ? "" : "s") + "</span><span><b>" + esc(nb || 0) + "</b> bouts</span>" +
+        '<span class="pk-st-' + st + '">' + (st === "final" ? "Final" : st === "locked" ? "Locked · awaiting results" : "Open · locks " + esc(fmtLock(new Date(lockMsOf(card)).toISOString()))) + "</span></div></section>";
+      if (!d || !(d.top || []).length) {
+        box.innerHTML = banner + myStripHtml() + emptyHtml(st === "final" ? "No scored players on this card." : "This board is scored after the card finishes.", st === "open" ? "Picks lock at the start of the card. Get yours in now." : "");
+      } else mountStandings(d, { kind: "card" }, banner, "Card standings");
+      fillMyStats(id, cards);
     });
+  }
+  function loadErr() {
+    var box = document.getElementById("pk-board");
+    if (box) box.innerHTML = emptyHtml("Couldn't load the leaderboard right now.", "Refresh to try again.", "");
+  }
+
+  // ----- player profile drawer
+  var drawerReturn = null;
+  function methodText(m, r) { return m ? (METHOD_LABEL[m] || m) + (r ? " · Rd " + r : "") : ""; }
+  function ptsPill(n, outcome) {
+    if (outcome === "void") return '<span class="pk-pp pk-pp-void">0</span>';
+    if (outcome === "pending") return '<span class="pk-pp pk-pp-void">—</span>';
+    var cls = n >= 10 ? "p10" : n >= 5 ? "p5" : n > 0 ? "p1" : n <= -10 ? "m10" : n <= -5 ? "m5" : "m1";
+    return '<span class="pk-pp pk-pp-' + cls + '">' + (n > 0 ? "+" : "") + fmtPts(n) + "</span>";
+  }
+  function lineTag(line, role) { return line ? '<span class="pk-ln pk-ln-' + (role || "even") + '" title="BetOnline moneyline">' + esc(line) + "</span>" : ""; }
+  function boutPicksHtml(list) {
+    if (!list || !list.length) return '<p class="pk-fine">No bout-by-bout picks saved for this card.</p>';
+    return '<ol class="pk-bps">' + list.map(function (b) {
+      var res = b.outcome === "void" ? (VOID_LABEL[b.winnerSide] || "No result") : b.winnerFighter ? esc(b.winnerFighter) + (b.actualMethod ? " · " + esc(methodText(b.actualMethod, b.actualRound)) : "") : "Awaiting result";
+      return '<li class="pk-bp pk-bp-' + esc(b.outcome) + '"><div class="pk-bp-top"><span class="pk-bp-label">' + esc([b.label, b.weightClass].filter(Boolean).join(" · ")) + "</span>" + ptsPill(b.pts, b.outcome) + "</div>" +
+        '<p class="pk-bp-vs">' + esc(b.fighterA) + " vs. " + esc(b.fighterB) + "</p>" +
+        '<div class="pk-bp-row"><span class="pk-k">Pick</span><span class="pk-v"><b>' + esc(b.pickFighter || "—") + "</b>" + (b.pickMethod ? " · " + esc(methodText(b.pickMethod, b.pickRound)) : " · winner only") + " " + lineTag(b.pickedLine, b.pickedRole) + "</span></div>" +
+        '<div class="pk-bp-row"><span class="pk-k">Result</span><span class="pk-v">' + res + (b.outcome === "win" ? ' <span class="pk-ok" aria-label="correct">✓</span>' : b.outcome === "loss" ? ' <span class="pk-x" aria-label="wrong">✗</span>' : "") + "</span></div></li>";
+    }).join("") + "</ol>";
+  }
+  function tiersHtml(t) {
+    t = t || {};
+    var parts = [["p10", "+10"], ["p5", "+5"], ["p1", "+1"], ["m1", "\u22121"], ["m5", "\u22125"], ["m10", "\u221210"]];
+    var total = parts.reduce(function (s, p) { return s + (t[p[0]] || 0); }, 0);
+    return '<div class="pk-tiers"><div class="pk-tierbar" aria-hidden="true">' + parts.map(function (p) {
+      var n = t[p[0]] || 0;
+      return n ? '<span class="pk-tb-' + p[0] + '" style="flex:' + n + '"></span>' : "";
+    }).join("") + (total ? "" : '<span class="pk-tb-none"></span>') + '</div><ul class="pk-tierlist">' + parts.map(function (p) {
+      return '<li class="pk-tl-' + p[0] + '"><b>' + p[1] + "</b><span>" + (t[p[0]] || 0) + "</span></li>";
+    }).join("") + "</ul></div>";
+  }
+  function splitHtml(s) {
+    s = s || {};
+    var u = s.ufc || {}, b = s.boxing || {};
+    var tot = (u.picks || 0) + (b.picks || 0);
+    function card(k, x) {
+      return '<div class="pk-split pk-split-' + k + '"><span class="pk-sport pk-sport-' + k + '">' + sportName(k) + "</span>" +
+        (x.cards ? '<b class="' + ((x.points || 0) < 0 ? "is-neg" : "") + '">' + fmtPts(x.points || 0) + ' <small>pts</small></b><span>' + recOf(x.winners, x.wrong) + " · " + (x.winPct || 0) + "% · " + x.cards + " card" + (x.cards === 1 ? "" : "s") + "</span><span>" + (x.methods || 0) + " methods · " + (x.rounds || 0) + " rounds</span>"
+          : '<b class="pk-split-none">—</b><span>No ' + sportName(k) + " cards scored yet</span>") + "</div>";
+    }
+    return '<div class="pk-splitbar" aria-hidden="true"><span class="pk-sb-ufc" style="flex:' + (u.picks || 0) + '"></span><span class="pk-sb-boxing" style="flex:' + (b.picks || 0) + '"></span>' + (tot ? "" : '<span class="pk-tb-none"></span>') + "</div>" +
+      '<div class="pk-splits">' + card("boxing", b) + card("ufc", u) + "</div>";
+  }
+  function historyHtml(list, openId) {
+    if (!list || !list.length) return '<p class="pk-fine">No scored cards yet.</p>';
+    return list.map(function (c, i) {
+      var open = openId ? c.cardId === openId : i === 0;
+      return '<details class="pk-ch"' + (open ? " open" : "") + '><summary><span class="pk-ch-main"><span class="pk-sport pk-sport-' + esc(c.kind) + '">' + sportName(c.kind) + "</span>" +
+        '<span class="pk-ch-title">' + esc(c.shortName || c.title) + '</span><span class="pk-ch-date">' + esc(isoDayLabel(c.date)) + "</span></span>" +
+        '<span class="pk-ch-side"><span class="pk-ch-rank">#' + esc(c.rank) + " of " + esc(c.of) + '</span><span class="pk-ch-pts' + (c.points < 0 ? " is-neg" : "") + '">' + fmtPts(c.points) + " pts</span></span></summary>" +
+        '<p class="pk-ch-line">' + recOf(c.winners, c.wrong) + " · " + (c.winPct != null ? c.winPct : pctOf(c.winners, c.winners + c.wrong)) + "% · " + (c.methods || 0) + " methods · " + (c.rounds || 0) + " rounds · " + (c.picks || 0) + ' picks <a href="' + esc(boardHref(c.cardId)) + '">Card board →</a></p>' +
+        boutPicksHtml(c.boutPicks) + "</details>";
+    }).join("");
+  }
+  function profileHtml(p, opts) {
+    var bc = p.bestCard;
+    var dogsL = (p.underdogPicks || 0) - (p.underdogWins || 0);
+    return '<header class="pk-dr-head"><div class="pk-dr-id"><span class="pk-dr-rank">' + (p.rank === 1 ? ICONS.crown : "") + "#" + esc(p.rank) + ' <small>all-time of ' + esc(p.of || "") + "</small></span>" +
+      '<h2 id="pk-dr-title" class="pk-dr-name">' + esc(p.name) + (p.uid === uid ? ' <span class="pk-me">You</span>' : "") + "</h2>" +
+      '<p class="pk-dr-sub">' + (p.joined ? "Member since " + esc(ptDate(toMillis(p.joined), false)) + " · " : "") + esc(p.cards || 0) + " card" + (p.cards === 1 ? "" : "s") + " scored</p></div>" +
+      '<div class="pk-dr-pts' + (p.points < 0 ? " is-neg" : "") + '"><b>' + fmtPts(p.points) + "</b><span>total pts</span></div></header>" +
+      badgePills(p.badges) +
+      '<div class="pk-tiles">' +
+      '<div class="pk-tile2"><b>' + recOf(p.winners, p.wrong) + "</b><span>Record</span></div>" +
+      '<div class="pk-tile2"><b>' + winPctOf(p) + "%</b><span>Win %</span></div>" +
+      '<div class="pk-tile2"><b>' + (p.methods || 0) + "</b><span>Exact methods <em>+5</em></span></div>" +
+      '<div class="pk-tile2"><b>' + (p.rounds || 0) + "</b><span>Exact rounds <em>+10</em></span></div>" +
+      '<div class="pk-tile2"><b>' + recOf(p.underdogWins, dogsL) + "</b><span>Underdog record</span></div>" +
+      '<div class="pk-tile2"><b>' + esc(p.streakLabel || "—") + "</b><span>Streak" + (p.bestStreak ? " · best W" + p.bestStreak : "") + "</span></div>" +
+      '<div class="pk-tile2 pk-tile-wide"><b>' + (bc ? fmtPts(bc.points) + " pts" : "—") + "</b><span>Best card" + (bc ? " · " + esc(bc.shortName || bc.title) + " (#" + esc(bc.rank) + " of " + esc(bc.of) + ")" : "") + "</span></div>" +
+      "</div>" +
+      '<section class="pk-dr-sec"><h3>Boxing vs. UFC</h3>' + splitHtml(p.sportSplits) + "</section>" +
+      '<section class="pk-dr-sec"><h3>Points breakdown</h3>' + tiersHtml(p.tiers) + "</section>" +
+      '<section class="pk-dr-sec"><h3>Card-by-card picks</h3>' + historyHtml(p.cardHistory, opts.cardId) + "</section>";
+  }
+  function ensureDrawer() {
+    var root = document.getElementById("pk-drawer-root");
+    if (root) return root;
+    root = el('<div id="pk-drawer-root" class="pk-dr-root" hidden><div class="pk-dr-backdrop" data-close="1"></div>' +
+      '<aside class="pk-drawer" role="dialog" aria-modal="true" aria-labelledby="pk-dr-title" tabindex="-1"><button type="button" class="pk-dr-close" data-close="1" aria-label="Close profile">' + ICONS.close + '</button><div class="pk-dr-body" id="pk-dr-body"></div></aside></div>');
+    document.body.appendChild(root);
+    root.addEventListener("click", function (e) {
+      var t = e.target.closest ? e.target.closest("[data-close]") : null;
+      if (t) closeProfile();
+    });
+    document.addEventListener("keydown", function (e) {
+      if (root.hidden) return;
+      if (e.key === "Escape") { e.preventDefault(); closeProfile(); return; }
+      if (e.key === "Tab") {
+        var f = root.querySelectorAll('button, a[href], summary, input, [tabindex]:not([tabindex="-1"])');
+        if (!f.length) return;
+        var first = f[0], last = f[f.length - 1];
+        if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+        else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+      }
+    });
+    return root;
+  }
+  function openProfile(who) {
+    if (!who) return;
+    var root = ensureDrawer();
+    var body = document.getElementById("pk-dr-body");
+    drawerReturn = document.activeElement;
+    body.innerHTML = '<div class="pk-skel" aria-hidden="true"><span></span><span></span><span></span></div><p class="pk-sr" id="pk-dr-title">Loading profile…</p>';
+    root.hidden = false;
+    document.documentElement.classList.add("pk-dr-open");
+    requestAnimationFrame(function () { root.classList.add("is-open"); });
+    root.querySelector(".pk-dr-close").focus();
+    var opts = { cardId: LBS.cardId };
+    var p = LBS.profileCache[who] ? Promise.resolve(LBS.profileCache[who]) : getEntry("alltime", who);
+    p.then(function (e) {
+      if (!e) {
+        var row = LBS.rows.filter(function (r) { return r.uid === who; })[0];
+        body.innerHTML = row ? profileHtml(Object.assign({ uid: who }, row), opts) : '<p class="pk-fine" id="pk-dr-title">This player has no scored cards yet.</p>';
+        return;
+      }
+      LBS.profileCache[who] = e;
+      body.innerHTML = profileHtml(Object.assign({ uid: who }, e), opts);
+      if (opts.cardId) { var openEl = body.querySelector("details.pk-ch[open]"); if (openEl && openEl !== body.querySelector("details.pk-ch")) openEl.scrollIntoView({ block: "start" }); }
+    }).catch(function () { body.innerHTML = '<p class="pk-fine" id="pk-dr-title">Couldn\'t load this profile right now.</p>'; });
+  }
+  function closeProfile() {
+    var root = document.getElementById("pk-drawer-root");
+    if (!root || root.hidden) return;
+    root.classList.remove("is-open");
+    document.documentElement.classList.remove("pk-dr-open");
+    setTimeout(function () { root.hidden = true; }, 220);
+    if (drawerReturn && drawerReturn.focus) { try { drawerReturn.focus({ preventScroll: true }); } catch (e) {} }
+  }
+  function wireBoard() {
+    var box = document.getElementById("pk-board");
+    if (!box || box.getAttribute("data-wired")) return;
+    box.setAttribute("data-wired", "1");
+    box.addEventListener("click", function (e) {
+      var s = e.target.closest && e.target.closest("[data-sort]");
+      if (s) { LBS.sort = s.getAttribute("data-sort"); refreshTable(); return; }
+      var t = e.target.closest && e.target.closest("[data-profile]");
+      if (t) { e.preventDefault(); openProfile(t.getAttribute("data-profile")); }
+    });
+    var mystats = document.getElementById("pk-app");
+    if (mystats) mystats.addEventListener("click", function (e) {
+      var t = e.target.closest && e.target.closest(".pk-ys-btn");
+      if (t && !box.contains(t)) openProfile(t.getAttribute("data-profile"));
+    });
+    box.addEventListener("input", function (e) { if (e.target && e.target.id === "pk-q") { LBS.q = e.target.value || ""; refreshTable(); } });
+    box.addEventListener("change", function (e) { if (e.target && e.target.id === "pk-sortsel") { LBS.sort = e.target.value; refreshTable(); } });
   }
 
   function renderAll() {
     if (MODE === "picks") { renderPicks(); renderHistory(); }
-    else renderBoardTabs();
+    else if (LBS.boardId) { fillMyStats(LBS.boardId); refreshTable(); } // board already drawn before sign-in finished
+    else { wireBoard(); renderBoardTabs(); }
   }
 
   // ---------- boot
@@ -1010,6 +1377,8 @@
     auth = fbApp.auth();
     try { var cached = localStorage.getItem(LS_NAME); if (cached) player = { name: cached, cached: true }; } catch (e) {}
     renderPlayerBar();
+    // Leaderboards are public reads: draw them right away instead of waiting for anonymous sign-in.
+    if (MODE !== "picks") { wireBoard(); renderBoardTabs(); }
     if (MODE === "picks") {
       selectedCard = cardFromLocation();
       renderPicks();

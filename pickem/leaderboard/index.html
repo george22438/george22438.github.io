@@ -24,7 +24,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="../../assets/styles.css?v=f7d7006e38" />
+  <link rel="stylesheet" href="../../assets/styles.css?v=60d95cd548" />
   <link rel="icon" type="image/png" sizes="64x64" href="/assets/favicon.png?v=3" />
   <link rel="icon" type="image/png" sizes="32x32" href="/assets/favicon-32.png?v=3" />
   <link rel="apple-touch-icon" href="/assets/apple-touch-icon.png?v=3" />
@@ -112,11 +112,12 @@
 
   <main class="wrap pk-page pk-page-board">
     
-    <header class="pk-hero">
-      <p class="pk-kicker">The Garcia Report</p>
+    <header class="pk-hero pk-hero-lb">
+      <div class="pk-hero-top"><p class="pk-kicker">The Garcia Report · Fan Pick'em</p><span class="pk-updated" id="pk-updated" hidden></span></div>
       <h1>Pick'em Leaderboard</h1>
-      <p class="pk-lede">The best fight pickers on the site. All-time standings, plus UFC and boxing cards.</p>
-      <div class="pk-scoring">
+      <p class="pk-lede">The best fight pickers on the site. All-time standings, UFC and boxing boards, and every player's profile.</p>
+      <div class="pk-hero-actions"><a class="pk-btn" href="/pickem/">Make your picks</a></div>
+      <details class="pk-rules-dd"><summary><span>How scoring works</span><span class="pk-rules-hint">+10 / +5 / +1 per fight · risk the same</span><span class="pk-rules-caret" aria-hidden="true">▾</span></summary><div class="pk-scoring">
         <p class="pk-scoring-title">How scoring works <span>(per fight)</span></p>
         <div class="pk-score-table" role="table" aria-label="Pick'em scoring per fight">
           <div class="pk-score-row pk-score-head" role="row"><span role="columnheader">What you picked</span><span role="columnheader">Right winner</span><span role="columnheader">Wrong winner</span></div>
@@ -126,8 +127,7 @@
           <div class="pk-score-row pk-score-zero" role="row"><span role="cell">No pick</span><span role="cell" class="pk-zero">0</span><span role="cell" class="pk-zero">0</span></div>
         </div>
         <p class="pk-scoring-note"><strong class="pk-risk">Adding a method or round raises both the reward and the risk.</strong> Tiers don't stack. Pick a winner, add the method if you like (KO/TKO, Submission or Decision), and for a finish add the round. Decision picks have no round. Skip the fights you're not confident in: no pick is 0. Picks lock when each card starts.</p>
-      </div>
-      <div class="pk-subnav"><a href="/pickem/">Make picks</a><a href="/pickem/leaderboard/" aria-current="page">Leaderboard</a></div>
+      </div></details>
     </header>
     
     <div id="pk-app">
@@ -199,7 +199,7 @@
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js" defer></script>
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js" defer></script>
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js" defer></script>
-  <script src="/assets/pickem.js?v=6961b19f74" defer></script>
+  <script src="/assets/pickem.js?v=862810379d" defer></script>
 
   <script data-goatcounter="https://thegarciareport.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
 </body>
