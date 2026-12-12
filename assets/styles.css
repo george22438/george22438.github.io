@@ -4663,3 +4663,42 @@ html.pk-dr-open, html.pk-dr-open body { overflow: hidden; }
   .pk-live-dot, .pk-live-badge i, .pk-lm-pts.is-up, .pk-lm-pts.is-down { animation: none; }
 }
 
+
+/* ---------- Fantasy league Live Fight-Night Mode (Dec 12, 2026) ---------- */
+.lg-live-banner { display: flex; align-items: center; gap: 0.8rem; margin: 0 0 0.9rem; padding: 0.75rem 1rem; border-radius: 12px; border: 1px solid rgba(239,68,68,0.5); background: linear-gradient(90deg, rgba(185,28,28,0.35), rgba(127,29,29,0.1)); }
+.lg-live-banner b { display: block; font-size: 0.86rem; letter-spacing: 0.07em; text-transform: uppercase; font-weight: 900; color: #fff; }
+.lg-live-banner .lg-live-now { display: block; font-size: 0.8rem; color: #e4e4e7; margin-top: 0.15rem; text-transform: uppercase; letter-spacing: 0.04em; }
+.lg-live-banner .lg-live-now strong { color: #fca5a5; }
+.lg-live-done { border-color: var(--border); background: #1c1c21; }
+.lg-dot-off { animation: none; background: #71717a; }
+.lg-standings-live .lg-pts { display: flex; align-items: baseline; gap: 0.25rem; }
+.lg-standings-live .lg-pts small { font-size: 0.62rem; letter-spacing: 0.08em; color: #a1a1aa; font-weight: 800; }
+.lg-standings-live .lg-team { min-width: 0; flex: 1 1 auto; }
+.lg-standings-live .lg-team strong { overflow-wrap: anywhere; }
+.lg-mv { font-size: 0.72rem; font-weight: 900; min-width: 1.9rem; text-align: center; color: #71717a; flex: 0 0 auto; }
+.lg-mv.up { color: #4ade80; }
+.lg-mv.dn { color: #f87171; }
+.lg-standings-live summary.lg-flash, .lg-fighters-live li.lg-flash { animation: pkFlashUp 1.6s ease-out; }
+.lg-standings-live summary.lg-flash-dn, .lg-fighters-live li.lg-flash-dn { animation: pkFlashDown 1.6s ease-out; }
+.lg-fighters-live { padding-left: 2.2rem; }
+.lg-fighters-live li.lg-lv-f { align-items: center; border-radius: 6px; padding: 0.35rem 0.3rem; }
+.lg-lv-name { display: flex; flex-direction: column; gap: 0.2rem; min-width: 0; }
+.lg-lv-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 0.3rem 0.45rem; }
+.lg-lv-pts { font-weight: 800; color: #fff; white-space: nowrap; }
+.lg-lv-b { display: inline-flex; align-items: center; gap: 0.3rem; font-size: 0.62rem; font-weight: 900; letter-spacing: 0.07em; border-radius: 999px; padding: 0.12rem 0.5rem; white-space: nowrap; }
+.lg-lv-in { background: #b91c1c; color: #fff; }
+.lg-lv-in i { width: 6px; height: 6px; border-radius: 50%; background: #fff; animation: pkLivePulse 1.6s infinite; }
+.lg-lv-fin { background: #27272a; color: #e4e4e7; border: 1px solid #3f3f46; }
+.lg-lv-fin.lg-lv-w { color: #4ade80; border-color: rgba(74,222,128,0.45); }
+.lg-lv-fin.lg-lv-l { color: #fca5a5; border-color: rgba(248,113,113,0.4); }
+.lg-lv-up { background: transparent; color: #a1a1aa; border: 1px solid #3f3f46; }
+.lg-lv-chips { display: inline-flex; flex-wrap: wrap; gap: 0.25rem; }
+.lg-lv-chips span { font-size: 0.66rem; font-weight: 700; color: #d4d4d8; background: #1f1f25; border: 1px solid var(--border); border-radius: 5px; padding: 0.05rem 0.35rem; white-space: nowrap; }
+@media (max-width: 520px) {
+  .lg-live-banner { padding: 0.65rem 0.75rem; gap: 0.6rem; }
+  .lg-live-banner b { font-size: 0.74rem; letter-spacing: 0.05em; }
+  .lg-fighters-live { padding-left: 0.4rem; padding-right: 0.2rem; }
+  .lg-standings-live summary { gap: 0.45rem; padding: 0.6rem 0.55rem; }
+  .lg-mv { min-width: 1.4rem; }
+}
+

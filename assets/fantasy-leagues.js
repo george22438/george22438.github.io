@@ -827,9 +827,101 @@
     return '<section class="lg-panel"><h2>Join <em>' + esc(L.meta.name) + "</em></h2>" + body + "</section>";
   }
   var MeTier = { exact: "exact", family: "right method", fighter: "right fighter", draw: "draw", miss: "missed", "void": "no contest" };
+  // ---------- Live Fight-Night Mode (Dec 12, 2026): fighterStats/{cardKey}/_live is written by the box's
+  // 20-second ufc.com poller (pickem-backend/live-poller-ufc.js). While it's there (and the league isn't final),
+  // standings recompute on every RTDB update with live rank arrows, gold flashes and per-fighter live badges/stats.
+  var LIVE = { sig: null, ranks: {}, prevRanks: {}, pts: {}, prevPts: {}, fpts: {}, prevFpts: {}, flashUntil: 0 };
+  var LIVE_OPEN = {};
+  function liveInfo() { var lv = L.stats && L.stats._live; return lv && !L.final && L.meta && L.meta.status !== "archived" ? lv : null; }
+  function lastName(n) { n = String(n || ""); var p = n.trim().split(/\s+/); return p.length > 1 ? p.slice(1).join(" ") : n; }
+  function fmtGc(s) { s = Math.max(0, Math.round(Number(s) || 0)); return Math.floor(s / 60) + ":" + (s % 60 < 10 ? "0" : "") + (s % 60); }
+  var LIVE_M = { ko: "KO", sub: "SUB", ud: "UD", sd: "SD", md: "MD", dq: "DQ", draw: "Draw", nc: "NC" };
+  function boutOfFighter(fid) {
+    var bs = (L.card && L.card.bouts) || [];
+    for (var i = 0; i < bs.length; i++) if ((bs[i].fighterA && bs[i].fighterA.id === fid) || (bs[i].fighterB && bs[i].fighterB.id === fid)) return bs[i].id;
+    var st = L.stats && L.stats[fid];
+    return st && st._boutId ? st._boutId : null;
+  }
+  function liveBadge(fid, lv) {
+    var st = L.stats && L.stats[fid], bid = boutOfFighter(fid), b = (lv.bouts && bid && lv.bouts[bid]) || {};
+    var s = (st && st._status) || b.s || "upcoming";
+    if (s === "live") { var rd = (st && st._round) || b.r; return '<span class="lg-lv-b lg-lv-in"><i></i>IN FIGHT' + (rd ? " \u00b7 R" + esc(String(rd)) : "") + "</span>"; }
+    if (s === "final" && st) {
+      var res = st.res === "win" ? "W" : st.res === "loss" ? "L" : st.res === "draw" ? "D" : "NC";
+      var m = LIVE_M[st.m] || "";
+      var how = st.res === "win" || st.res === "loss" ? " (" + m + ((st.m === "ko" || st.m === "sub") && st.rd ? " R" + st.rd : "") + ")" : "";
+      return '<span class="lg-lv-b lg-lv-fin lg-lv-' + res.toLowerCase() + '">FINAL \u00b7 ' + esc(res + how) + "</span>";
+    }
+    if (s === "cancelled") return '<span class="lg-lv-b lg-lv-up">CANCELLED</span>';
+    return '<span class="lg-lv-b lg-lv-up">UPCOMING</span>';
+  }
+  function liveChips(fid) {
+    var st = L.stats && L.stats[fid];
+    if (!st || (st._status !== "live" && st._status !== "final")) return "";
+    var c = [(Number(st.sig) || 0) + " SS", (Number(st.kd) || 0) + " KD", (Number(st.td) || 0) + " TD"];
+    if (Number(st.tds)) c.push(st.tds + " TD STOP");
+    c.push(fmtGc(st.gc) + " GC");
+    return '<span class="lg-lv-chips">' + c.map(function (x) { return "<span>" + esc(x) + "</span>"; }).join("") + "</span>";
+  }
+  function liveTrack(st, lv) {
+    var sig = String(lv.updatedAt || "") + "|" + st.map(function (t) { return t.seat + ":" + t.pts; }).join(",");
+    if (sig === LIVE.sig) return;
+    var first = LIVE.sig === null;
+    LIVE.prevRanks = LIVE.ranks; LIVE.prevPts = LIVE.pts; LIVE.prevFpts = LIVE.fpts;
+    LIVE.ranks = {}; LIVE.pts = {}; LIVE.fpts = {};
+    st.forEach(function (t, i) { LIVE.ranks[t.seat] = i + 1; LIVE.pts[t.seat] = t.pts; t.fighters.forEach(function (f) { LIVE.fpts[t.seat + "/" + f.id] = f.pts; }); });
+    if (first) { LIVE.prevRanks = LIVE.ranks; LIVE.prevPts = LIVE.pts; LIVE.prevFpts = LIVE.fpts; }
+    LIVE.sig = sig;
+    LIVE.flashUntil = first ? 0 : Date.now() + 1800;
+  }
+  function liveBannerHtml(lv) {
+    var tot = lv.boutsTotal || 0, fin = lv.boutsFinal || 0;
+    if (lv.status === "final") return '<div class="lg-live-banner lg-live-done"><span class="pk-live-dot lg-dot-off"></span><div><b>Fight night final \u00b7 ' + fin + " of " + tot + ' bouts final</b><span>Live points from ufc.com\u2019s fight tracker. Official stats lock in after the card.</span></div></div>';
+    var a = lv.activeBout;
+    return '<div class="lg-live-banner" role="status"><span class="pk-live-dot"></span><div><b>Live fight night \u00b7 ' + fin + " of " + tot + " bouts final \u00b7 Updating live</b>" +
+      (a ? '<span class="lg-live-now">Now in Octagon: <strong>' + esc(lastName(a.a)) + " vs. " + esc(lastName(a.b)) + "</strong>" + (a.round ? " \u00b7 Rd " + esc(String(a.round)) : "") + (a.clock ? " \u00b7 " + esc(String(a.clock)) : "") + "</span>" : '<span class="lg-live-now">Between fights \u00b7 next bout up soon</span>') +
+      "</div></div>";
+  }
+  function liveStandingsHtml(st, lv) {
+    liveTrack(st, lv);
+    var flash = Date.now() < LIVE.flashUntil;
+    var pool = (L.draft.pool) || {};
+    var lines = L.draft.lines || {};
+    var my = me && myMember() && myMember().seat;
+    var rows = st.map(function (t, i) {
+      var fighters = t.fighters.map(function (f) {
+        var nm = (pool[f.id] && pool[f.id].name) || f.id;
+        var ln = lines[f.id];
+        var pv = LIVE.prevFpts[t.seat + "/" + f.id];
+        var fl = flash && pv != null && pv !== f.pts ? (f.pts > pv ? " lg-flash" : " lg-flash-dn") : "";
+        return '<li class="lg-lv-f' + fl + '"><span class="lg-lv-name"><span>' + esc(nm) + (ln ? ' <span class="fd-ml ' + (/^-/.test(ln) ? "fav" : "dog") + '">' + esc(String(ln).replace(/^-/, "\u2212")) + "</span>" : "") + "</span>" +
+          '<span class="lg-lv-meta">' + liveBadge(f.id, lv) + liveChips(f.id) + "</span></span><span class=\"lg-lv-pts\">" +
+          (f.scored ? esc(String(f.pts)) + (f.mult > 1 ? ' <span class="lg-dog">\uD83D\uDC36 ' + f.mult + "x</span>" : "") : "\u2014") + "</span></li>";
+      }).join("");
+      if (t.me) fighters = '<li class="lg-me-row"><span>\uD83E\uDD4A Main event: ' + esc(t.me.label) + '</span><span>' + (t.me.scored ? esc(String(t.me.pts)) : "\u2014") + "</span></li>" + fighters;
+      var d = (LIVE.prevRanks[t.seat] || i + 1) - (i + 1);
+      var mv = d > 0 ? '<span class="lg-mv up">\u25B2' + d + "</span>" : d < 0 ? '<span class="lg-mv dn">\u25BC' + -d + "</span>" : '<span class="lg-mv">\u2014</span>';
+      var pp = LIVE.prevPts[t.seat];
+      var tfl = flash && pp != null && pp !== t.pts ? (t.pts > pp ? " lg-flash" : " lg-flash-dn") : "";
+      var open = LIVE_OPEN[t.seat] != null ? LIVE_OPEN[t.seat] : t.seat === my;
+      var left = t.fighters.filter(function (f) { var s = L.stats && L.stats[f.id]; return !s || s._status !== "final"; }).length;
+      return '<li class="lg-st-row lg-st-live' + (t.seat === my ? " mine" : "") + '"><details data-live-seat="' + esc(t.seat) + '"' + (open ? " open" : "") + '><summary class="' + tfl.trim() + '"><span class="lg-pos">' + (i + 1) + "</span>" + mv +
+        '<span class="lg-team"><strong>' + esc(t.team) + (t.ai ? AI_TAG : "") + "</strong><span>" + (t.ai ? "AI team" : esc(t.owner)) + " \u00b7 " + left + " left</span></span>" +
+        '<span class="lg-pts">' + esc(String(t.pts)) + '<small>PTS</small></span></summary><ul class="lg-fighters lg-fighters-live">' + fighters + "</ul></details></li>";
+    }).join("");
+    return liveBannerHtml(lv) + '<h2>Live <em>standings</em> ' + (SX(sportOf(L.meta)).isStandard(L.scoring) ? "" : '<span class="lg-custom">Custom scoring</span>') + "</h2>" +
+      '<p class="lg-muted">' + (lv.status === "final" ? "Every bout is in. Points update with the official stats after the card." : "Points tick up as the fights happen, with no refresh. Tap a team to see each fighter live.") + "</p>" +
+      '<ol class="lg-standings lg-standings-live">' + rows + "</ol>";
+  }
+  document.addEventListener("toggle", function (e) {
+    var d = e.target;
+    if (d && d.getAttribute && d.getAttribute("data-live-seat")) LIVE_OPEN[d.getAttribute("data-live-seat")] = d.open;
+  }, true);
   function standingsHtml() {
     if (!L.draft || !L.draft.meta) return "<h2>Standings</h2><p class=\"lg-muted\">Waiting for the draft\u2026</p>";
     var st = computeStandings();
+    var lv = liveInfo();
+    if (lv) return liveStandingsHtml(st, lv);
     var scored = (L.stats && Object.keys(L.stats).length) || (L.points && Object.keys(L.points).length);
     var pool = (L.draft.pool) || {};
     var lines = L.draft.lines || {};
