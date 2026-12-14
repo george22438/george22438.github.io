@@ -77,7 +77,21 @@
     var top = list.slice(0, 3), r = rand();
     return top[top.length === 1 || r < 0.6 ? 0 : top.length === 2 || r < 0.85 ? 1 : 2];
   }
-  return { MAX_ROSTER: MAX_ROSTER, DRAFT_ROUNDS: DRAFT_ROUNDS, CLOCK_CHOICES: CLOCK_CHOICES, MAX_COACHES: MAX_COACHES, POINTS: POINTS, RULES: RULES,
+  // ---- Matchups (Dec 14, 2026): head-to-head = both fighters of a bout rostered by two DIFFERENT gyms.
+  // Then any negative points either fighter earns in that bout are doubled (2x penalty); positive points unchanged.
+  // snap: {fighterId: gymId} ownership at the card lock. Returns {boutId: true}.
+  function h2hBouts(bouts, snap) {
+    var out = {};
+    snap = snap || {};
+    (bouts || []).forEach(function (b) {
+      if (!b || !b.id || !b.aId || !b.bId) return;
+      var ta = snap[b.aId], tb = snap[b.bId];
+      if (ta && tb && ta !== tb) out[b.id] = true;
+    });
+    return out;
+  }
+  function applyH2H(points, isH2H) { return isH2H && points < 0 ? points * 2 : points; }
+  return { h2hBouts: h2hBouts, applyH2H: applyH2H, MAX_ROSTER: MAX_ROSTER, DRAFT_ROUNDS: DRAFT_ROUNDS, CLOCK_CHOICES: CLOCK_CHOICES, MAX_COACHES: MAX_COACHES, POINTS: POINTS, RULES: RULES,
     pointsFor: pointsFor, pad2: pad2, seatId: seatId, slotId: slotId, snakeTurns: snakeTurns, firstOpenSlot: firstOpenSlot, rosterCount: rosterCount, isLocked: isLocked, bestAvailable: bestAvailable,
     AI_GYMS: AI_GYMS, AI_STYLES: AI_STYLES, AI_STYLE_BLURB: AI_STYLE_BLURB, makeAiGyms: makeAiGyms, aiPick: aiPick };
 });

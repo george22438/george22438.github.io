@@ -97,6 +97,7 @@
     }).join("") + "</ul>" +
       '<p class="dy-fine">Every fight a fighter on your gym has counts, UFC and boxing. Points go to the gym that had the fighter when the fight happened; dropping him later doesn\'t remove them. Totals can go negative.</p>' +
       '<p class="dy-fine">Season ' + esc(SEASON.season) + ": cards from Jan 1 through " + esc(SEASON.seasonEndLabel || "UFC's last card of the year") + ". Most points wins the championship. It's a dynasty: gyms keep their fighters next season and points reset.</p>" +
+      matchupsRulesNote() +
       '<p class="dy-fine">Free agency: any fighter not on a gym is a free agent. Drop and add any time you have an open spot (20 max). Fighters lock when their card starts and unlock once results are in.</p></div>';
   }
 
@@ -424,6 +425,11 @@
     Object.keys(led).forEach(function (card) { var g = led[card] && led[card][tid]; if (g) Object.keys(g).forEach(function (fid) { out[fid] = (out[fid] || 0) + (Number(g[fid].p) || 0); }); });
     return out;
   }
+  function fighterH2H(tid) {
+    var led = (LD().ledger || {})[SEASON.season] || {}, out = {};
+    Object.keys(led).forEach(function (card) { var g = led[card] && led[card][tid]; if (g) Object.keys(g).forEach(function (fid) { if (g[fid] && g[fid].h2h) out[fid] = true; }); });
+    return out;
+  }
   function standings() {
     var sc = seasonScores();
     var rows = gymList().map(function (g) { var s = sc[g.tid] || {}; return { tid: g.tid, gym: g.gym, coach: g.name, pts: Number(s.pts) || 0, w: s.w || 0, l: s.l || 0, d: s.d || 0, fin: s.fin || 0, n: D.rosterCount(gymsData()[g.tid]) }; });
@@ -465,6 +471,7 @@
 
   // ---------- tabs
   var TABS = [["standings", "Standings", "\uD83C\uDFC6"], ["gym", "My Gym", "\uD83E\uDD4A"], ["fa", "Free Agents", "\uD83D\uDD0D"], ["draft", "Draft", "\uD83D\uDCCB"], ["league", "League", "\u2699\uFE0F"]];
+  if (SEED.matchups === true) TABS.splice(1, 0, ["matchups", "Matchups", "⚔️"]);
   function defaultTab() {
     var st = meta().status;
     if (st === "lobby") return "league";
@@ -474,7 +481,7 @@
   function tabBarHtml() {
     var dr = draft(), live = meta().status === "drafting";
     var myTurn = live && dr && dr.meta && list(dr.meta.turns)[dr.meta.pickIndex] === myTid();
-    return '<nav class="dy-tabs" aria-label="Dynasty league">' + TABS.map(function (t) {
+    return '<nav class="dy-tabs' + (TABS.length > 5 ? " dy-tabs-6" : "") + '" aria-label="Dynasty league">' + TABS.map(function (t) {
       var badge = t[0] === "draft" && (myTurn ? '<span class="dy-badge">Pick</span>' : live ? '<span class="dy-dot" aria-hidden="true"></span>' : "");
       return '<button type="button" class="dy-tab' + (ui.tab === t[0] ? " on" : "") + '" data-tab="' + t[0] + '"' + (ui.tab === t[0] ? ' aria-current="page"' : "") + '><span class="dy-tab-ic" aria-hidden="true">' + t[2] + '</span><span class="dy-tab-l">' + t[1] + "</span>" + (badge || "") + "</button>";
     }).join("") + "</nav>";
@@ -507,8 +514,8 @@
       var mine = r.tid === myTid();
       var body = "";
       if (open) {
-        var fp = fighterSeasonPts(r.tid);
-        var ro = rosterOf(r.tid).map(function (x) { var f = fighter(x.f); return fighterRowHtml(f, { right: '<span class="dy-pts ' + ((fp[f.id] || 0) > 0 ? "dy-pos" : (fp[f.id] || 0) < 0 ? "dy-neg" : "") + '">' + signed(fp[f.id] || 0) + "</span>" }); }).join("");
+        var fp = fighterSeasonPts(r.tid), hh = fighterH2H(r.tid);
+        var ro = rosterOf(r.tid).map(function (x) { var f = fighter(x.f); return fighterRowHtml(f, { right: '<span class="dy-pts ' + ((fp[f.id] || 0) > 0 ? "dy-pos" : (fp[f.id] || 0) < 0 ? "dy-neg" : "") + '">' + signed(fp[f.id] || 0) + "</span>" + (hh[f.id] ? '<span class="dy-2x" title="Head-to-head bout: negative points doubled">2x</span>' : "") }); }).join("");
         body = '<ul class="dy-flist dy-flist-in">' + (ro || '<li class="dy-empty">No fighters yet.</li>') + "</ul>";
       }
       return '<li class="dy-srow' + (mine ? " mine" : "") + (open ? " open" : "") + (isBot(r.tid) ? " ai" : "") + '"><button type="button" class="dy-sbtn" data-act="open-gym" data-tid="' + r.tid + '" aria-expanded="' + open + '"><span class="dy-rank">' + r.rank + '</span><span class="dy-sgym"><strong>' + esc(r.gym) + "</strong><span>" + esc(r.coach) + " \u00b7 " + r.n + "/" + D.MAX_ROSTER + " \u00b7 " + r.w + "-" + r.l + (r.d ? "-" + r.d : "") + '</span></span><span class="dy-spts">' + signed(r.pts) + "<small>pts</small></span></button>" + body + "</li>";
@@ -670,18 +677,90 @@
       var g = gymByTid(t.t);
       return "<li><span class=\"dy-tx-when\">" + esc(fmtWhen(t.ts)) + "</span><span><strong>" + esc(g.gym) + "</strong>" + (t.add ? ' <span class="dy-pos">+ ' + esc(fighter(t.add).n) + "</span>" : "") + (t.drop ? ' <span class="dy-neg">\u2212 ' + esc(fighter(t.drop).n) + "</span>" : "") + "</span></li>";
     }).join("") + "</ul>" : '<p class="lg-muted">No adds or drops yet.</p>') + "</div>";
+    if (SEED.matchups === true) {
+      var ledS = (LD().ledger || {})[SEASON.season] || {}, sc2 = (LD().scoredCards || {})[SEASON.season] || {}, sl = [];
+      Object.keys(ledS).forEach(function (cid) { var cg = ledS[cid] || {}; Object.keys(cg).forEach(function (tid) { var fg = cg[tid] || {}; Object.keys(fg).forEach(function (fid) { var e = fg[fid]; if (e && e.h2h) sl.push({ cid: cid, tid: tid, fid: fid, e: e }); }); }); });
+      sl.sort(function (a, b) { return String((sc2[b.cid] || {}).date || "").localeCompare(String((sc2[a.cid] || {}).date || "")); });
+      h += '<div class="dy-card dy-mu-scored"><h3>Scored head-to-head bouts</h3>' + (sl.length ? '<ul class="dy-tx">' + sl.map(function (x) {
+        var g = gymByTid(x.tid), nm = (sc2[x.cid] || {}).name || x.cid, dt = (sc2[x.cid] || {}).date || "", pv = Number(x.e.p) || 0;
+        return '<li><span class="dy-tx-when">' + esc(dt) + '</span><span><strong>' + esc(g.gym) + '</strong> · ' + esc(fighter(x.fid).n) + ' <span class="lg-muted">' + esc(nm) + '</span> <span class="' + (pv > 0 ? "dy-pos" : pv < 0 ? "dy-neg" : "") + '">' + signed(pv) + '</span> <span class="dy-2x" title="Head-to-head bout">2x</span>' + (x.e.base !== undefined && x.e.base !== pv ? ' <span class="lg-muted">(was ' + signed(x.e.base) + ')</span>' : '') + '</span></li>';
+      }).join('') + '</ul>' : '<p class="lg-muted">No Gym vs. Gym bouts scored yet this season.</p>') + '</div>';
+    }
     h += rulesHtml();
     if (me) h += '<div class="dy-card dy-acctbox">' + accountHtml() + "</div>";
     return h;
   }
 
   // ---------- render
+
+  // ---------- Matchups tab (Dec 14, 2026): rostered fighters on the announced upcoming cards
+  var MU_ON = SEED.matchups === true;
+  function muCards() {
+    var now = Date.now();
+    return (SEED.cards || []).filter(function (c) { return !c.lockAt || c.lockAt + 12 * 3600 * 1000 > now; });
+  }
+  function muInitials(n) { return String(n || "?").split(/\s+/).map(function (w) { return w[0] || ""; }).join("").slice(0, 2).toUpperCase(); }
+  function muOwner(fid) { var o = fid && owners()[fid]; return o && o.t ? o.t : null; }
+  function muGym(tid) { return gymList().filter(function (g) { return g.tid === tid; })[0] || { tid: tid, gym: tid, name: "" }; }
+  function muSideHtml(f, sport, mineTid) {
+    if (!f) return '<div class="dy-mu-side"><span class="dy-mu-name">TBA</span></div>';
+    var tid = muOwner(f.id), g = tid ? muGym(tid) : null;
+    var mine = !!(tid && mineTid && tid === mineTid);
+    return '<div class="dy-mu-side' + (tid ? " rostered" : "") + (mine ? " mine" : "") + '">' +
+      '<span class="dy-mu-av" aria-hidden="true">' + esc(muInitials(f.name)) + "</span>" +
+      '<span class="dy-mu-name">' + esc(f.name) + (mine ? ' <span class="dy-mu-you">Your fighter</span>' : "") + "</span>" +
+      (f.record ? '<span class="dy-mu-rec">' + esc(f.record) + "</span>" : "") +
+      (g ? '<span class="dy-mu-gym"><strong>' + esc(g.gym) + "</strong>" + (g.ai ? ' <span class="dy-chip dy-chip-ai">A.I.</span>' : "") + '<small>' + esc(g.name || "") + "</small></span>"
+         : '<span class="dy-mu-gym dy-mu-fa">Free agent</span>') +
+      "</div>";
+  }
+  function matchupsHtml() {
+    if (meta().status === "lobby") return '<div class="dy-card dy-mu-empty"><h2 class="dy-h2">Matchups</h2><p>Matchups appear after the draft.</p></div>';
+    var mineTid = myTid(), cards = muCards();
+    var h = '<div class="dy-card dy-mu-intro"><h2 class="dy-h2">Matchups</h2><p class="dy-fine">Every bout on an announced card where a gym in this league has a fighter. When two gyms\' fighters face each other, it\'s a <strong>Gym vs. Gym</strong> bout.</p></div>';
+    var shown = 0;
+    cards.forEach(function (c) {
+      var rows = [];
+      (c.bouts || []).forEach(function (b) {
+        var ta = b.a && muOwner(b.a.id), tb = b.b && muOwner(b.b.id);
+        if (!ta && !tb) return;
+        var h2h = !!(ta && tb && ta !== tb);
+        var kind = h2h ? "h2h" : "single";
+        var mine = (ta && ta === mineTid) || (tb && tb === mineTid);
+        var head = h2h
+          ? '<div class="dy-mu-top"><span class="dy-mu-lbl dy-mu-lbl-h2h">Gym vs. Gym</span><span class="dy-mu-lbl dy-mu-lbl-2x">2x penalty</span></div>'
+          : '<div class="dy-mu-top"><span class="dy-mu-lbl dy-mu-lbl-gym">' + esc(muGym(ta || tb).gym) + " fights</span>" + (ta && tb ? '<span class="dy-mu-lbl">Both from the same gym</span>' : "") + "</div>";
+        rows.push('<li class="dy-mu-bout dy-mu-' + kind + (mine ? " has-mine" : "") + '">' + head +
+          '<div class="dy-mu-meta">' + esc(b.weightClass || "") + (b.label ? ' <span class="dy-mu-tag">' + esc(b.label) + "</span>" : "") + "</div>" +
+          '<div class="dy-mu-pair">' + muSideHtml(b.a, c.kind, mineTid) + '<span class="dy-mu-vs" aria-hidden="true">VS</span>' + muSideHtml(b.b, c.kind, mineTid) + "</div>" +
+          (h2h ? '<p class="dy-mu-note">Head-to-head: negative points either fighter earns in this bout are doubled. Wins score as usual.</p>' : "") +
+          "</li>");
+      });
+      if (!rows.length) return;
+      shown += rows.length;
+      var nH = rows.filter(function (r) { return r.indexOf("dy-mu-h2h") !== -1; }).length;
+      h += '<section class="dy-card dy-mu-card"><div class="dy-mu-cardhead"><span class="dy-chip ' + (c.kind === "boxing" ? "dy-mu-box" : "") + '">' + (c.kind === "boxing" ? "Boxing" : "UFC") + '</span><h3>' + esc(c.name) + '</h3><span class="dy-mu-date">' + esc(c.dateLabel || c.date) + "</span></div>" +
+        '<p class="dy-fine">' + plural(rows.length, "bout") + " with rostered fighters" + (nH ? " \u00b7 " + nH + " Gym vs. Gym" : "") + "</p>" +
+        '<ul class="dy-mu-list">' + rows.join("") + "</ul></section>";
+    });
+    if (!shown) h += '<div class="dy-card dy-mu-empty"><p>' + (cards.length ? "None of this league's fighters are on the announced cards yet. Check back when the next card is announced." : "No upcoming card has been announced yet. Matchups show up here as soon as one is.") + "</p></div>";
+    h += '<div class="dy-card dy-rules dy-mu-rules"><h3>How Matchups work</h3><ul class="dy-rule-list dy-mu-how">' +
+      "<li><span><strong>Gym vs. Gym:</strong> when fighters from two different gyms (coaches or A.I.) in this league fight each other, any negative points they earn in that bout are doubled. A -10 loss becomes -20, a -5 decision loss becomes -10.</span></li>" +
+      "<li><span>Wins, draws, no contests and cancelled bouts score the same as always.</span></li>" +
+      "<li><span>Bouts where only one fighter belongs to a gym are listed too, so everyone can see which opponents' fighters are on the card. They score normally.</span></li>" +
+      "<li><span>Gyms are checked when the card starts, using each gym's roster at that moment.</span></li></ul></div>";
+    return h;
+  }
+  function matchupsRulesNote() {
+    return MU_ON ? '<p class="dy-fine"><strong>Matchups:</strong> when fighters from two different gyms in your league fight each other (Gym vs. Gym), any negative points from that bout are doubled (2x penalty). Wins score as usual. See the Matchups tab in your league.</p>' : "";
+  }
+
   function leagueHtml() {
     if (!L.loaded) return '<p class="lg-muted">Loading league\u2026</p>';
     if (!L.data || !L.data.meta) return '<div class="dy-card"><h2 class="dy-h2">League not found</h2><p>Check the code or ask your commissioner for a new link.</p><p><a class="lg-btn" href="/dynasty/">Dynasty home</a></p></div>';
-    if (!ui.tab) ui.tab = (location.hash || "").replace("#", "") || defaultTab();
+    if (!ui.tab) ui.tab = (location.hash || "").replace("#", "") || (function () { try { return new URLSearchParams(location.search).get("tab") || ""; } catch (e) { return ""; } })() || defaultTab();
     if (!TABS.some(function (t) { return t[0] === ui.tab; })) ui.tab = defaultTab();
-    var body = ui.tab === "standings" ? standingsHtml() : ui.tab === "gym" ? myGymHtml() : ui.tab === "fa" ? faHtml() : ui.tab === "draft" ? draftHtml() : leagueTabHtml();
+    var body = ui.tab === "standings" ? standingsHtml() : ui.tab === "gym" ? myGymHtml() : ui.tab === "fa" ? faHtml() : ui.tab === "draft" ? draftHtml() : ui.tab === "matchups" && SEED.matchups === true ? matchupsHtml() : leagueTabHtml();
     var pre = !me && ui.tab !== "league" && ui.tab !== "gym" ? '<div class="dy-signin-strip">' + accountHtml() + "</div>" : "";
     return headerHtml() + msgHtml() + pre + '<div class="dy-panel" id="dy-panel">' + body + "</div>" + tabBarHtml() + swapSheetHtml();
   }
@@ -848,7 +927,7 @@
   }
 
   // ---------- events
-  function setTab(tab) { ui.tab = tab; ui.confirm = null; ui.swapFor = null; try { history.replaceState(null, "", "#" + tab); } catch (e) {} render(); window.scrollTo(0, 0); }
+  function setTab(tab) { ui.tab = tab; ui.confirm = null; ui.swapFor = null; try { var u = new URL(location.href); u.searchParams.delete("tab"); history.replaceState(null, "", u.pathname + u.search + "#" + tab); } catch (e) {} render(); window.scrollTo(0, 0); }
   app.addEventListener("click", function (e) {
     var tb = e.target.closest("[data-tab]");
     if (tb) { setTab(tb.getAttribute("data-tab")); return; }
