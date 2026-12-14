@@ -255,7 +255,7 @@
       '<label class="dy-field"><span>Your gym name</span><input id="dy-gname" type="text" maxlength="24" placeholder="e.g. Body Shot Barn" /></label>' +
       '<div class="dy-grid3">' + selectHtml("dy-coaches", "Max coaches", coachOpts, 8) +
       selectHtml("dy-rounds", "Draft rounds", D.ROUND_CHOICES.map(function (r) { return [r, r + " rounds"]; }), 40) +
-      selectHtml("dy-clock", "Pick clock", D.CLOCK_CHOICES.map(function (c) { return [c, c + " sec"]; }), 60) + "</div>" +
+      selectHtml("dy-clock", "Pick clock", D.CLOCK_CHOICES.map(function (c) { return [c, c + " sec"]; }), 120) + "</div>" +
       '<p class="dy-fine">Gyms hold up to 40 fighters. Fewer draft rounds leaves open spots to fill from free agency.</p>' +
       '<button type="button" class="lg-btn dy-btn-big" data-act="create-league">Create league</button><p class="lg-status" id="dy-create-status" role="status"></p></div>' +
       '<div class="dy-card"><h2 class="dy-h2">Have a code?</h2><div class="lg-row"><input id="dy-code" type="text" maxlength="10" autocapitalize="characters" placeholder="League code" /><button type="button" class="lg-btn" data-act="goto-code">Open</button></div><p class="lg-status" id="dy-code-status" role="status"></p></div>';
@@ -275,7 +275,7 @@
     var name = ($("dy-lname").value || "").trim(), gym = ($("dy-gname").value || "").trim();
     var e = nameError(name, 3, 32, "League name") || nameError(gym, 2, 24, "Gym name");
     if (e) return setStatus("dy-create-status", e, "err");
-    var coaches = Number($("dy-coaches").value) || 8, rounds = Number($("dy-rounds").value) || 40, clock = Number($("dy-clock").value) || 60;
+    var coaches = Number($("dy-coaches").value) || 8, rounds = Number($("dy-rounds").value) || 40, clock = Number($("dy-clock").value) || 120;
     setStatus("dy-create-status", "Creating\u2026");
     freeSlot().then(function (slot) {
       if (!slot) throw new Error("slots");
@@ -632,7 +632,7 @@
     var entry = { t: t, f: fid, s: s, ts: sv() }; if (auto) entry.auto = true;
     p["draft/log/" + idx] = entry;
     p["draft/meta/pickIndex"] = idx + 1;
-    p["draft/meta/deadline"] = serverNow() + (Number(meta().clock) || 60) * 1000 - 1500;
+    p["draft/meta/deadline"] = serverNow() + (Number(meta().clock) || 120) * 1000 - 1500;
     p["owners/" + fid] = { t: t, s: s, at: sv() };
     p["gyms/" + t + "/" + s] = fid;
     if (idx + 1 >= ds.total) { p["draft/meta/status"] = "complete"; p["meta/status"] = "season"; }
@@ -686,7 +686,7 @@
   }
   function startDraft() {
     var gl = gymList(); if (gl.length < 2) return;
-    var m = meta(), order = gl.map(function (g) { return g.tid; }), rounds = Number(m.rounds) || 40, clock = Number(m.clock) || 60;
+    var m = meta(), order = gl.map(function (g) { return g.tid; }), rounds = Number(m.rounds) || 40, clock = Number(m.clock) || 120;
     var turns = D.snakeTurns(order, rounds);
     var p = { draft: { meta: { status: "drafting", order: order, turns: turns, pickIndex: 0, total: turns.length, rounds: rounds, clock: clock, deadline: serverNow() + WARMUP_MS + clock * 1000, startedAt: sv() } }, "meta/status": "drafting" };
     setStatus("dy-start-status", "Starting\u2026");
