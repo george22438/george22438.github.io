@@ -55,6 +55,29 @@
     }
     return null;
   }
+  // ---- A.I. gyms (fill empty seats; draft best available with a light style lean, then hold their roster)
+  var AI_GYMS = [["KO Factory", "Knockout Kenny"], ["Lights Out Academy", "Lights Out Larry"], ["Ground Game Gym", "Ground Game Gus"], ["Ring Savvy Club", "Ring Savvy Sue"], ["One Punch Barn", "One Punch Paulie"], ["Cageside Collective", "Cageside Casey"], ["Highlight Reel Gym", "Highlight Reel Rita"], ["Southpaw Syndicate", "Southpaw Sam"], ["Body Shot Lab", "Body Shot Betty"], ["Top Control MMA", "Top Control Tony"], ["Even Steven Boxing", "Even Steven"]];
+  var AI_STYLES = ["balanced", "ufc", "boxing", "ranked"];
+  var AI_STYLE_BLURB = { balanced: "takes the best fighter on the board", ufc: "leans UFC", boxing: "leans boxing", ranked: "goes after ranked fighters and champions" };
+  function shuffled(arr, rand) { var a = arr.slice(); for (var i = a.length - 1; i > 0; i--) { var j = Math.floor(rand() * (i + 1)); var t = a[i]; a[i] = a[j]; a[j] = t; } return a; }
+  function makeAiGyms(seats, rand) {
+    rand = rand || Math.random;
+    var names = shuffled(AI_GYMS, rand), styles = shuffled(AI_STYLES, rand), out = {};
+    for (var i = 0; i < seats.length; i++) out[seats[i]] = { name: names[i % names.length][0], coach: names[i % names.length][1], style: styles[i % styles.length], ai: true };
+    return out;
+  }
+  function aiPick(pool, owners, locks, now, style, rand) {
+    rand = rand || Math.random;
+    var avail = [];
+    for (var i = 0; i < pool.length && avail.length < 60; i++) { var f = pool[i]; if (owners && owners[f.id]) continue; if (isLocked(locks, f.id, now)) continue; if (/jake[\s_-]*paul/i.test(f.n || "")) continue; avail.push(f); }
+    if (!avail.length) return null;
+    var pref = style === "ufc" ? function (f) { return f.s === "ufc"; } : style === "boxing" ? function (f) { return f.s === "boxing"; } : style === "ranked" ? function (f) { return !!f.rk; } : null;
+    var list = pref ? avail.filter(pref) : avail;
+    if (!list.length || (pref && rand() < 0.25)) list = avail; // a lean, not a rule
+    var top = list.slice(0, 3), r = rand();
+    return top[top.length === 1 || r < 0.6 ? 0 : top.length === 2 || r < 0.85 ? 1 : 2];
+  }
   return { MAX_ROSTER: MAX_ROSTER, ROUND_CHOICES: ROUND_CHOICES, CLOCK_CHOICES: CLOCK_CHOICES, MAX_COACHES: MAX_COACHES, POINTS: POINTS, RULES: RULES,
-    pointsFor: pointsFor, pad2: pad2, seatId: seatId, slotId: slotId, snakeTurns: snakeTurns, firstOpenSlot: firstOpenSlot, rosterCount: rosterCount, isLocked: isLocked, bestAvailable: bestAvailable };
+    pointsFor: pointsFor, pad2: pad2, seatId: seatId, slotId: slotId, snakeTurns: snakeTurns, firstOpenSlot: firstOpenSlot, rosterCount: rosterCount, isLocked: isLocked, bestAvailable: bestAvailable,
+    AI_GYMS: AI_GYMS, AI_STYLES: AI_STYLES, AI_STYLE_BLURB: AI_STYLE_BLURB, makeAiGyms: makeAiGyms, aiPick: aiPick };
 });

@@ -33,6 +33,7 @@
   var myLeagues = null;
   var ui = { tab: null, faQ: "", faSport: "all", faDiv: "", faLimit: 40, dfQ: "", dfSport: "all", dfLimit: 30, confirm: null, swapFor: null, gymSport: "all", openGym: null, editGym: false, openRound: 1, msg: null };
   var pending = false, autoBackoff = 0;
+  var FORM_KEEP = {};
 
   // ---------- helpers
   function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
@@ -260,8 +261,15 @@
       '<button type="button" class="lg-btn dy-btn-big" data-act="create-league">Create league</button><p class="lg-status" id="dy-create-status" role="status"></p></div>' +
       '<div class="dy-card"><h2 class="dy-h2">Have a code?</h2><div class="lg-row"><input id="dy-code" type="text" maxlength="10" autocapitalize="characters" placeholder="League code" /><button type="button" class="lg-btn" data-act="goto-code">Open</button></div><p class="lg-status" id="dy-code-status" role="status"></p></div>';
   }
+  function aiFormHtml() {
+    var aiOpts = []; for (var i = 1; i <= D.MAX_COACHES - 1; i++) aiOpts.push([i, plural(i, "A.I. gym")]);
+    return '<div class="dy-card dy-aicard" id="dy-ai"><h2 class="dy-h2">Play against A.I.</h2><p class="dy-fine">No friends needed: draft against A.I. gyms right now. No pick clock when it\'s just you. A.I. gyms score like everyone else and keep their rosters all season.</p>' +
+      '<label class="dy-field"><span>Your gym name</span><input id="dy-ai-gym" type="text" maxlength="24" placeholder="e.g. Iron Chin Academy" /></label>' +
+      '<div class="dy-grid2">' + selectHtml("dy-ai-n", "Opponents", aiOpts, 7) + selectHtml("dy-ai-rounds", "Draft rounds", D.ROUND_CHOICES.map(function (r) { return [r, r + " rounds"]; }), 20) + "</div>" +
+      '<button type="button" class="lg-btn dy-btn-big" data-act="create-ai">Play against A.I.</button><p class="lg-status" id="dy-ai-status" role="status"></p></div>';
+  }
   function hubHtml() {
-    return seasonBannerHtml(null) + accountHtml() + (me ? myLeaguesHtml() + createFormHtml() : "") + rulesHtml();
+    return seasonBannerHtml(null) + accountHtml() + (me ? myLeaguesHtml() + aiFormHtml() + createFormHtml() : "") + rulesHtml();
   }
   function genCode() { var s = ""; var a = new Uint32Array(6); crypto.getRandomValues(a); for (var i = 0; i < 6; i++) s += CODE_CHARS[a[i] % CODE_CHARS.length]; return s; }
   function freeSlot() {
@@ -276,7 +284,18 @@
     var e = nameError(name, 3, 32, "League name") || nameError(gym, 2, 24, "Gym name");
     if (e) return setStatus("dy-create-status", e, "err");
     var coaches = Number($("dy-coaches").value) || 8, rounds = Number($("dy-rounds").value) || 40, clock = Number($("dy-clock").value) || 120;
-    setStatus("dy-create-status", "Creating\u2026");
+    writeNewLeague({ name: name, gym: gym, coaches: coaches, rounds: rounds, clock: clock, ai: 0 }, "dy-create-status", "#league");
+  }
+  function createAiLeague() {
+    var gym = ($("dy-ai-gym").value || "").trim();
+    var e = nameError(gym, 2, 24, "Gym name");
+    if (e) return setStatus("dy-ai-status", e, "err");
+    var n = Math.max(1, Math.min(D.MAX_COACHES - 1, Number($("dy-ai-n").value) || 7)), rounds = Number($("dy-ai-rounds").value) || 20;
+    writeNewLeague({ name: "Play against A.I.", gym: gym, coaches: n + 1, rounds: rounds, clock: 120, ai: n }, "dy-ai-status", "#draft");
+  }
+  function writeNewLeague(o, statusId, hash) {
+    var name = o.name, gym = o.gym, coaches = o.coaches, rounds = o.rounds, clock = o.clock;
+    setStatus(statusId, "Creating\u2026");
     freeSlot().then(function (slot) {
       if (!slot) throw new Error("slots");
       function attempt(n) {
@@ -285,6 +304,7 @@
           if (m.exists()) { if (n > 4) throw new Error("code"); return attempt(n + 1); }
           var p = {};
           p["dynasty/" + code + "/meta"] = { name: name, commish: me.uid, commishName: me.name, createdAt: sv(), status: "lobby", maxCoaches: coaches, maxSeat: D.seatId(coaches), rounds: rounds, clock: clock, season: Number(SEASON.season) || 2027, slot: slot };
+          if (o.ai) p["dynasty/" + code + "/meta"].aiGyms = o.ai;
           p["dynasty/" + code + "/seats/t01"] = me.uid;
           p["dynasty/" + code + "/members/" + me.uid] = { name: me.name, gym: gym, seat: "t01", joinedAt: sv(), slot: slot };
           p["userDynasty/" + me.uid + "/" + slot] = code;
@@ -293,10 +313,10 @@
         });
       }
       return attempt(0);
-    }).then(function (code) { location.href = leagueUrl(code) + "#league"; })
+    }).then(function (code) { location.href = leagueUrl(code) + hash; })
       .catch(function (err) {
-        if (err && err.message === "slots") setStatus("dy-create-status", "You're already in " + MAX_SLOTS + " dynasty leagues (the max).", "err");
-        else setStatus("dy-create-status", "Couldn't create the league. Check the names and try again.", "err");
+        if (err && err.message === "slots") setStatus(statusId, "You're already in " + MAX_SLOTS + " dynasty leagues (the max).", "err");
+        else setStatus(statusId, "Couldn't create the league. Check the names and try again.", "err");
       });
   }
 
@@ -308,13 +328,18 @@
   function owners() { return LD().owners || {}; }
   function gymsData() { return LD().gyms || {}; }
   function draft() { return LD().draft || null; }
+  function bots() { return LD().bots || {}; }
+  function isBot(tid) { return !!(tid && bots()[tid]); }
+  function humanCount() { return Object.keys(members()).filter(function (u) { return members()[u] && members()[u].seat; }).length; }
+  function aiTarget() { var m = meta(); return Math.max(0, Math.min(Number(m.aiGyms) || 0, (Number(m.maxCoaches) || 2) - humanCount())); }
   function myMember() { return me && members()[me.uid] ? members()[me.uid] : null; }
   function myTid() { var m = myMember(); return m ? m.seat : null; }
   function isCommish() { return !!(me && meta().commish === me.uid); }
   function gymList() {
     var ms = members(), bySeat = {};
     Object.keys(ms).forEach(function (uid) { var m = ms[uid]; if (m && m.seat) bySeat[m.seat] = { tid: m.seat, uid: uid, name: m.name, gym: m.gym, joinedAt: m.joinedAt }; });
-    var order = list(LD().order), out = [];
+    var order = list(LD().draft && LD().draft.meta ? LD().draft.meta.order : LD().order), out = [];
+    var bs = bots(); Object.keys(bs).forEach(function (t) { var b = bs[t]; if (b && !bySeat[t]) bySeat[t] = { tid: t, uid: null, ai: true, name: b.coach + " (A.I.)", gym: b.name, style: b.style }; });
     order.forEach(function (t) { if (bySeat[t]) { out.push(bySeat[t]); delete bySeat[t]; } });
     Object.keys(bySeat).sort().forEach(function (t) { out.push(bySeat[t]); });
     return out;
@@ -417,7 +442,7 @@
         var ro = rosterOf(r.tid).map(function (x) { var f = fighter(x.f); return fighterRowHtml(f, { right: '<span class="dy-pts ' + ((fp[f.id] || 0) > 0 ? "dy-pos" : (fp[f.id] || 0) < 0 ? "dy-neg" : "") + '">' + signed(fp[f.id] || 0) + "</span>" }); }).join("");
         body = '<ul class="dy-flist dy-flist-in">' + (ro || '<li class="dy-empty">No fighters yet.</li>') + "</ul>";
       }
-      return '<li class="dy-srow' + (mine ? " mine" : "") + (open ? " open" : "") + '"><button type="button" class="dy-sbtn" data-act="open-gym" data-tid="' + r.tid + '" aria-expanded="' + open + '"><span class="dy-rank">' + r.rank + '</span><span class="dy-sgym"><strong>' + esc(r.gym) + "</strong><span>" + esc(r.coach) + " \u00b7 " + r.n + "/40 \u00b7 " + r.w + "-" + r.l + (r.d ? "-" + r.d : "") + '</span></span><span class="dy-spts">' + signed(r.pts) + "<small>pts</small></span></button>" + body + "</li>";
+      return '<li class="dy-srow' + (mine ? " mine" : "") + (open ? " open" : "") + (isBot(r.tid) ? " ai" : "") + '"><button type="button" class="dy-sbtn" data-act="open-gym" data-tid="' + r.tid + '" aria-expanded="' + open + '"><span class="dy-rank">' + r.rank + '</span><span class="dy-sgym"><strong>' + esc(r.gym) + "</strong><span>" + esc(r.coach) + " \u00b7 " + r.n + "/40 \u00b7 " + r.w + "-" + r.l + (r.d ? "-" + r.d : "") + '</span></span><span class="dy-spts">' + signed(r.pts) + "<small>pts</small></span></button>" + body + "</li>";
     }).join("") + "</ol></div>";
     var cards = Object.keys(scored).map(function (k) { return scored[k]; }).sort(function (a, b) { return String(b.date).localeCompare(String(a.date)); });
     if (cards.length) h += '<div class="dy-card"><h3>Scored cards</h3><ul class="dy-mini">' + cards.map(function (c) { return "<li>" + esc(c.name) + ' <span class="lg-muted">' + esc(c.date) + "</span></li>"; }).join("") + "</ul></div>";
@@ -494,16 +519,16 @@
   }
   function clockHtml() {
     var ds = draftState(); if (!ds || ds.complete) return "";
-    var now = serverNow(), left = ds.dm.deadline - now, warm = ds.idx === 0 && ds.dm.startedAt && now < ds.dm.startedAt + WARMUP_MS;
+    var now = serverNow(), left = ds.dm.deadline - now, warm = !ds.dm.noClock && ds.idx === 0 && ds.dm.startedAt && now < ds.dm.startedAt + WARMUP_MS;
     var mine = ds.onClock === myTid();
-    var g = gymByTid(ds.onClock);
+    var g = gymByTid(ds.onClock), botTurn = isBot(ds.onClock);
     var next = -1; var mt = myTid();
     if (mt) for (var i = ds.idx; i < ds.turns.length; i++) if (ds.turns[i] === mt) { next = i - ds.idx; break; }
-    return '<div class="dy-clock' + (mine ? " mine" : "") + '" id="dy-clock"><div class="dy-clock-top"><span>Round ' + ds.round + " \u00b7 Pick " + (ds.idx + 1) + " of " + ds.total + '</span><span class="dy-timer' + (left < 10000 ? " low" : "") + '" id="dy-timer">' + (left > 0 ? dur(left) : "0:00") + "</span></div>" +
-      '<div class="dy-clock-who">' + (mine ? "<strong>You're on the clock!</strong>" : "On the clock: <strong>" + esc(g.gym) + "</strong>") + "</div>" +
+    return '<div class="dy-clock' + (mine ? " mine" : "") + '" id="dy-clock"><div class="dy-clock-top"><span>Round ' + ds.round + " \u00b7 Pick " + (ds.idx + 1) + " of " + ds.total + '</span>' + (ds.dm.noClock || botTurn ? '<span class="dy-timer dy-timer-off">' + (botTurn ? "A.I." : "No clock") + "</span>" : '<span class="dy-timer' + (left < 10000 ? " low" : "") + '" id="dy-timer">' + (left > 0 ? dur(left) : "0:00") + "</span>") + "</div>" +
+      '<div class="dy-clock-who">' + (mine ? "<strong>You're on the clock!</strong>" + (ds.dm.noClock ? " Take your time." : "") : botTurn ? "<strong>" + esc(g.gym) + "</strong> (A.I.) is picking\u2026" : "On the clock: <strong>" + esc(g.gym) + "</strong>") + "</div>" +
       (warm ? '<div class="dy-fine">Draft warm-up: the first clock includes a 1-minute head start.</div>' : "") +
       (mt && !mine && next > 0 ? '<div class="dy-fine">You pick in ' + plural(next, "pick") + ".</div>" : "") +
-      (mt ? '<label class="dy-auto"><input type="checkbox" id="dy-automine"' + (autoMine() ? " checked" : "") + " /> Auto-draft my picks (best available)</label>" : "") + "</div>";
+      (mt && !ds.dm.noClock ? '<label class="dy-auto"><input type="checkbox" id="dy-automine"' + (autoMine() ? " checked" : "") + " /> Auto-draft my picks (best available)</label>" : "") + "</div>";
   }
   function draftListHtml() {
     var ds = draftState(); if (!ds) return "";
@@ -522,7 +547,7 @@
     if (!log.length) return '<p class="lg-muted">No picks yet.</p>';
     return '<ol class="dy-feed">' + log.map(function (e) {
       var f = fighter(e.f), g = gymByTid(e.t), n = ds.order.length || 1, i = ds.log.indexOf(e);
-      return '<li><span class="dy-feed-n">' + (Math.floor(i / n) + 1) + "." + ((i % n) + 1) + '</span><span class="dy-feed-f"><strong>' + esc(f.n) + "</strong> " + sportChip(f.s) + '</span><span class="dy-feed-g">' + esc(g.gym) + (e.auto ? " \u00b7 auto" : "") + "</span></li>";
+      return '<li><span class="dy-feed-n">' + (Math.floor(i / n) + 1) + "." + ((i % n) + 1) + '</span><span class="dy-feed-f"><strong>' + esc(f.n) + "</strong> " + sportChip(f.s) + '</span><span class="dy-feed-g">' + esc(g.gym) + (isBot(e.t) ? " \u00b7 A.I." : e.auto ? " \u00b7 auto" : "") + "</span></li>";
     }).join("") + "</ol>";
   }
   function boardHtml(ds) {
@@ -538,10 +563,16 @@
   function draftHtml() {
     var m = meta(), gl = gymList();
     if (m.status === "lobby") {
-      var h = '<div class="dy-card"><h2 class="dy-h2">Live snake draft</h2><p>' + esc(m.rounds) + " rounds \u00b7 " + esc(m.clock) + "-second pick clock \u00b7 order snakes each round. When the clock runs out, the best available fighter is picked automatically.</p>" +
-        '<h3>Draft order</h3><ol class="dy-order">' + gl.map(function (g) { return "<li><strong>" + esc(g.gym) + "</strong> <span class=\"lg-muted\">" + esc(g.name) + "</span></li>"; }).join("") + "</ol>";
-      if (isCommish()) h += '<div class="dy-row2"><button type="button" class="lg-btn lg-btn-ghost" data-act="shuffle">Shuffle order</button><button type="button" class="lg-btn dy-btn-big" data-act="start"' + (gl.length < 2 ? " disabled" : "") + ">Start draft</button></div>" + (gl.length < 2 ? '<p class="dy-fine">You need at least 2 coaches. Share the invite link from the League tab.</p>' : '<p class="dy-fine">Everyone gets a 1-minute head start after you press Start.</p>');
-      else h += '<p class="dy-note">Waiting for the commissioner to start the draft.</p>';
+      var ai = aiTarget(), humans = gl.length, total = humans + ai, maxAi = Math.max(0, (Number(m.maxCoaches) || 2) - humans), solo = humans === 1 && ai > 0;
+      var h = '<div class="dy-card"><h2 class="dy-h2">Live snake draft</h2><p>' + esc(m.rounds) + " rounds \u00b7 " + (solo ? "no pick clock (just you vs A.I.)" : esc(m.clock) + "-second pick clock") + " \u00b7 order snakes each round." + (solo ? "" : " When the clock runs out, the best available fighter is picked automatically.") + "</p>" +
+        '<h3>Draft order</h3><ol class="dy-order">' + gl.map(function (g) { return "<li><strong>" + esc(g.gym) + "</strong> <span class=\"lg-muted\">" + esc(g.name) + "</span></li>"; }).join("") +
+        (ai ? '<li class="dy-order-ai"><strong>+ ' + plural(ai, "A.I. gym") + '</strong> <span class="lg-muted">named and placed at random when the draft starts</span></li>' : "") + "</ol>";
+      if (isCommish()) {
+        h += '<div class="dy-aistep"><div><strong>A.I. gyms</strong><span class="dy-fine">Fill open seats (' + maxAi + " open). A.I. gyms draft best available and hold their roster.</span></div>" +
+          '<div class="dy-stepper" role="group" aria-label="A.I. gyms"><button type="button" class="dy-step" data-act="ai-dec" aria-label="Fewer A.I. gyms"' + (ai <= 0 ? " disabled" : "") + '>\u2212</button><span class="dy-step-n" id="dy-ai-count">' + ai + '</span><button type="button" class="dy-step" data-act="ai-inc" aria-label="More A.I. gyms"' + (ai >= maxAi ? " disabled" : "") + ">+</button></div></div>";
+        h += '<div class="dy-row2"><button type="button" class="lg-btn lg-btn-ghost" data-act="shuffle">Shuffle order</button><button type="button" class="lg-btn dy-btn-big" data-act="start"' + (total < 2 ? " disabled" : "") + ">Start draft" + (ai ? " vs " + ai + " A.I." : "") + "</button></div>" +
+          (total < 2 ? '<p class="dy-fine">You need at least 2 gyms. Add A.I. gyms above or share the invite link from the League tab.</p>' : solo ? '<p class="dy-fine">Nothing starts until you press Start. There\'s no pick clock when it\'s just you.</p>' : '<p class="dy-fine">Everyone gets a 1-minute head start after you press Start.</p>');
+      } else h += (ai ? '<p class="dy-fine">The commissioner is adding ' + plural(ai, "A.I. gym") + ".</p>" : "") + '<p class="dy-note">Waiting for the commissioner to start the draft.</p>';
       return h + '<p class="lg-status" id="dy-start-status" role="status"></p></div>';
     }
     var ds = draftState(); if (!ds) return '<p class="lg-muted">Loading draft\u2026</p>';
@@ -561,8 +592,8 @@
     else h += '<ul class="dy-mini"><li>Coaches: ' + gl.length + " of " + esc(m.maxCoaches) + "</li><li>Draft: " + esc(m.rounds) + " rounds, " + esc(m.clock) + "-second clock</li><li>Roster max: 40 fighters</li><li>Commissioner: " + esc(m.commishName) + "</li></ul>";
     h += "</div>";
     h += '<div class="dy-card"><h3>Coaches</h3><ul class="dy-coaches">' + gl.map(function (g) {
-      var kick = lobby && isCommish() && g.uid !== me.uid ? '<button type="button" class="dy-btn dy-btn-ghost" data-act="kick" data-uid="' + esc(g.uid) + '" data-tid="' + g.tid + '">Remove</button>' : "";
-      return '<li><span><strong>' + esc(g.gym) + "</strong><small>" + esc(g.name) + (g.uid === m.commish ? " \u00b7 commissioner" : "") + "</small></span>" + kick + "</li>";
+      var kick = lobby && isCommish() && g.uid && g.uid !== me.uid ? '<button type="button" class="dy-btn dy-btn-ghost" data-act="kick" data-uid="' + esc(g.uid) + '" data-tid="' + g.tid + '">Remove</button>' : "";
+      return '<li><span><strong>' + esc(g.gym) + (g.ai ? ' <span class="dy-chip dy-chip-ai">A.I.</span>' : "") + "</strong><small>" + esc(g.name) + (g.uid && g.uid === m.commish ? " \u00b7 commissioner" : "") + (g.ai && D.AI_STYLE_BLURB[g.style] ? " \u00b7 " + esc(D.AI_STYLE_BLURB[g.style]) : "") + "</small></span>" + kick + "</li>";
     }).join("") + "</ul>" + (lobby && myMember() && !isCommish() ? '<button type="button" class="lg-link" data-act="leave">Leave this league</button>' : "") + "</div>";
     var tx = LD().tx || {};
     var txs = Object.keys(tx).map(function (k) { return tx[k]; }).sort(function (a, b) { return (b.ts || 0) - (a.ts || 0); }).slice(0, 60);
@@ -595,6 +626,8 @@
       else if (el.value !== el.defaultValue) vals[el.id] = el.value;
     });
     if (fid && act.setSelectionRange) { try { sel = [act.selectionStart, act.selectionEnd]; } catch (e) { sel = null; } }
+    // hub forms: remember what was typed even if a sign-in state change briefly removes the form
+    if (MODE === "hub") { Object.keys(vals).forEach(function (k) { if (!/^dy-pin/.test(k)) FORM_KEEP[k] = vals[k]; }); vals = Object.assign({}, FORM_KEEP, vals); }
     fn();
     Object.keys(vals).forEach(function (id) { var el = $(id); if (el && el.tagName !== "SELECT" ? el.value === el.defaultValue : el && el.querySelector('option[value="' + String(vals[id]).replace(/"/g, "") + '"]')) el.value = vals[id]; });
     if (fid) { var f = $(fid); if (f) { try { f.focus(); if (sel && f.setSelectionRange) f.setSelectionRange(sel[0], sel[1]); } catch (e) {} } }
@@ -684,11 +717,21 @@
     p["userDynasty/" + me.uid + "/" + mm.slot] = null;
     rdb.ref().update(p).then(function () { location.href = "/dynasty/"; }).catch(function () { flash("Couldn't leave right now.", "err"); });
   }
+  function rnd() { var a = new Uint32Array(1); crypto.getRandomValues(a); return a[0] / 4294967296; }
   function startDraft() {
-    var gl = gymList(); if (gl.length < 2) return;
-    var m = meta(), order = gl.map(function (g) { return g.tid; }), rounds = Number(m.rounds) || 40, clock = Number(m.clock) || 120;
-    var turns = D.snakeTurns(order, rounds);
-    var p = { draft: { meta: { status: "drafting", order: order, turns: turns, pickIndex: 0, total: turns.length, rounds: rounds, clock: clock, deadline: serverNow() + WARMUP_MS + clock * 1000, startedAt: sv() } }, "meta/status": "drafting" };
+    var gl = gymList(), m = meta(), ai = aiTarget();
+    if (gl.length + ai < 2) return;
+    var order = gl.map(function (g) { return g.tid; }), rounds = Number(m.rounds) || 40, clock = Number(m.clock) || 120;
+    var botSeats = [], taken = seats();
+    for (var i = 1; i <= (Number(m.maxCoaches) || 2) && botSeats.length < ai; i++) { var sid = D.seatId(i); if (!taken[sid]) botSeats.push(sid); }
+    var newBots = botSeats.length ? D.makeAiGyms(botSeats, rnd) : null;
+    // coaches keep their relative order; each A.I. gym drops into a random spot
+    botSeats.forEach(function (sid) { order.splice(Math.floor(rnd() * (order.length + 1)), 0, sid); });
+    var turns = D.snakeTurns(order, rounds), solo = gl.length === 1 && botSeats.length > 0;
+    var dm = { status: "drafting", order: order, turns: turns, pickIndex: 0, total: turns.length, rounds: rounds, clock: clock, deadline: serverNow() + WARMUP_MS + clock * 1000, startedAt: sv() };
+    if (solo) dm.noClock = true;
+    var p = { draft: { meta: dm }, "meta/status": "drafting" };
+    if (newBots) p.bots = newBots;
     setStatus("dy-start-status", "Starting\u2026");
     LREF().update(p).then(function () { ui.tab = "draft"; render(); }).catch(function () { setStatus("dy-start-status", "Couldn't start the draft. Try again.", "err"); });
   }
@@ -697,9 +740,14 @@
     for (var i = o.length - 1; i > 0; i--) { var a = new Uint32Array(1); crypto.getRandomValues(a); var j = a[0] % (i + 1); var t = o[i]; o[i] = o[j]; o[j] = t; }
     LREF().child("order").set(o).catch(function () { flash("Couldn't shuffle.", "err"); });
   }
+  function setAiGyms(n) {
+    var maxAi = Math.max(0, (Number(meta().maxCoaches) || 2) - humanCount());
+    n = Math.max(0, Math.min(maxAi, n));
+    LREF().child("meta/aiGyms").set(n).catch(function () { flash("Couldn't change the A.I. gyms. The draft may have started.", "err"); });
+  }
 
   // ---------- auto-pick (clock ran out, or "auto-draft my picks")
-  var JITTER = 600 + Math.floor(Math.random() * 2400), lastMineIdx = -1, mineAt = 0, lastTurnBuzz = -1;
+  var JITTER = 600 + Math.floor(Math.random() * 2400), lastMineIdx = -1, mineAt = 0, lastTurnBuzz = -1, lastBotIdx = -1, botAt = 0;
   function tick() {
     var t = $("dy-timer"), ds = MODE === "league" && L.data ? draftState() : null;
     if (t && ds) { var left = ds.dm.deadline - serverNow(); t.textContent = left > 0 ? dur(left) : "0:00"; t.classList.toggle("low", left < 10000); }
@@ -707,9 +755,20 @@
     if (!ds || ds.complete || meta().status !== "drafting" || !myMember() || pending || !poolReady) return;
     var now = serverNow(), mine = ds.onClock === myTid();
     if (mine && lastTurnBuzz !== ds.idx) { lastTurnBuzz = ds.idx; try { if (navigator.vibrate) navigator.vibrate(150); } catch (e) {} }
-    var go = false;
-    if (mine && autoMine()) { if (lastMineIdx !== ds.idx) { lastMineIdx = ds.idx; mineAt = now + 1500; } go = now >= mineAt; }
-    else if (now > ds.dm.deadline + 1000 + JITTER && now > autoBackoff) go = true;
+    var go = false, bot = bots()[ds.onClock];
+    if (bot) {
+      // A.I. gym on the clock: the commissioner's page picks after a short beat; other coaches' pages back it up
+      if (lastBotIdx !== ds.idx) { lastBotIdx = ds.idx; botAt = now + 900 + (isCommish() ? 0 : 2500 + JITTER); }
+      go = now >= botAt && now > autoBackoff;
+      if (!go) return;
+      var fb = D.aiPick(POOL, owners(), LOCKS, now, bot.style, rnd);
+      if (!fb) return;
+      pending = true;
+      pickFighter(fb.id, false).catch(function () { autoBackoff = serverNow() + 1500; }).then(function () { pending = false; });
+      return;
+    }
+    if (mine && autoMine() && !ds.dm.noClock) { if (lastMineIdx !== ds.idx) { lastMineIdx = ds.idx; mineAt = now + 1500; } go = now >= mineAt; }
+    else if (!ds.dm.noClock && now > ds.dm.deadline + 1000 + JITTER && now > autoBackoff) go = true;
     if (!go) return;
     var f = D.bestAvailable(POOL, owners(), LOCKS, now);
     if (!f) return;
@@ -730,6 +789,9 @@
     var act = b.getAttribute("data-act"), fid = b.getAttribute("data-fid");
     if (accountAction(act)) return;
     if (act === "create-league") return createLeague();
+    if (act === "create-ai") return createAiLeague();
+    if (act === "ai-inc") return setAiGyms(aiTarget() + 1);
+    if (act === "ai-dec") return setAiGyms(aiTarget() - 1);
     if (act === "goto-code") { var c = ($("dy-code").value || "").trim().toUpperCase(); if (!CODE_RE.test(c)) return setStatus("dy-code-status", "Codes are 6 letters/numbers.", "err"); location.href = leagueUrl(c); return; }
     if (act === "join") return joinLeague();
     if (act === "leave") { if (confirm("Leave this league?")) leaveLeague(); return; }
@@ -770,7 +832,7 @@
   });
   app.addEventListener("keydown", function (e) {
     if (e.key !== "Enter") return;
-    var map = { "dy-uname": "uname", "dy-pin": joinStep === "create" ? null : "signin", "dy-pin2": "create", "dy-code": "goto-code", "dy-join-gym": "join" };
+    var map = { "dy-uname": "uname", "dy-pin": joinStep === "create" ? null : "signin", "dy-pin2": "create", "dy-code": "goto-code", "dy-join-gym": "join", "dy-ai-gym": "create-ai" };
     var act = map[e.target.id]; if (!act) return;
     e.preventDefault();
     var btn = app.querySelector('[data-act="' + act + '"]'); if (btn) btn.click();
