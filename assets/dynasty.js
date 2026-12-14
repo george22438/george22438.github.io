@@ -1,0 +1,800 @@
+/* The Garcia Report — Dynasty League (phone-first).
+ * Pages: /dynasty/ (sign in, my dynasty leagues, create, join) and /dynasty/league/?code=XXXXXX (one league:
+ * Standings / My Gym / Free Agents / Draft / League tabs).
+ * Accounts = the Pick'em username + 4-digit PIN (Firebase email/password, pk-<name>@pickem.invalid), same as
+ * Fantasy Leagues. Data: Realtime Database dynasty/<CODE> (rules: pickem-backend/dynasty/dynasty-rules.js are
+ * the real gate). Scoring is written only by pickem-backend/dynasty/score-dynasty.js. */
+(function () {
+  "use strict";
+  var seedEl = document.getElementById("dy-seed");
+  var app = document.getElementById("dy-app");
+  if (!seedEl || !app) return;
+  var SEED = JSON.parse(seedEl.textContent);
+  var MODE = SEED.mode; // "hub" | "league"
+  var D = window.TGRDynasty;
+  var SEASON = SEED.season || {};
+  var LS_NAME = "tgrPickemName";
+  var NAME_RE = /^[A-Za-z0-9_]{3,20}$/;
+  var TEAM_RE = /^[A-Za-z0-9][A-Za-z0-9 _.-]*$/;
+  var PIN_RE = /^\d{4}$/;
+  var CODE_RE = /^[A-Z0-9]{6,10}$/;
+  var CODE_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+  var MAX_SLOTS = 5;
+  var WARMUP_MS = 60000;
+  var BLOCK = /(garciareport|thegarcia|tgrofficial|tgradmin|tgrstaff|[a4]dm[i1l]n|m[o0]d[e3]r[a4]t[o0]r|j[a4]k[e3]p[a4][uv][l1i]|f[u]+[c]?k|fvck|phuck|sh[i1]t|b[i1]tch|cunt|d[i1]ck|c[o0]cksuck|pussy|wh[o0]re|slut|twat|wank|[a4]ssh[o0]l|b[a4]st[a4]rd|p[o0]rn|p[e3]n[i1]s|v[a4]g[i1]n[a4]|n[a4]z[i1]|h[i1]tl[e3]r|n[i1]gg|n[i1]g[a4]|f[a4]gg|f[a4]g[o0]t|r[e3]t[a4]rd|k[i1]k[e3]|ch[i1]nk|w[e3]tb[a4]ck|b[e3][a4]n[e3]r|tr[a4]nny|dyk[e3]|sp[i1]ck|g[o0][o0]k|r[a4]gh[e3][a4]d|t[o0]w[e3]lh[e3][a4]d)/;
+
+  var fbApp, auth, rdb, fsdb;
+  var me = null, authReady = false, legacyNoPin = false, joinStep = "name", joinName = "";
+  var RESERVED = {};
+  var serverOffset = 0;
+  var POOL = [], POOL_BY = {}, poolReady = false;
+  var LOCKS = {};
+  var L = { code: null, data: null, loaded: false };
+  var myLeagues = null;
+  var ui = { tab: null, faQ: "", faSport: "all", faDiv: "", faLimit: 40, dfQ: "", dfSport: "all", dfLimit: 30, confirm: null, swapFor: null, gymSport: "all", openGym: null, editGym: false, openRound: 1, msg: null };
+  var pending = false, autoBackoff = 0;
+
+  // ---------- helpers
+  function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
+  function $(id) { return document.getElementById(id); }
+  function setStatus(id, text, kind) { var el = $(id); if (!el) return; el.textContent = text || ""; el.className = "lg-status" + (kind ? " lg-status-" + kind : ""); }
+  function folded(s) { return String(s || "").toLowerCase().replace(/[ _.\-]/g, ""); }
+  function reservedForMe(s) { var u = RESERVED[folded(s)]; return !!(u && me && u === me.uid); }
+  function nameBlocked(s) { return BLOCK.test(folded(s)) && !reservedForMe(s); }
+  function nameError(s, min, max, what) {
+    s = String(s || "").trim();
+    if (s.length < min || s.length > max) return what + " must be " + min + "\u2013" + max + " characters.";
+    if (!TEAM_RE.test(s)) return what + " can use letters, numbers, spaces, _ . - (start with a letter or number).";
+    if (nameBlocked(s)) return "That " + what.toLowerCase() + " isn't allowed. Try another one.";
+    return null;
+  }
+  function serverNow() { return Date.now() + serverOffset; }
+  function sv() { return firebase.database.ServerValue.TIMESTAMP; }
+  function leagueUrl(code) { return "/dynasty/league/?code=" + encodeURIComponent(code); }
+  function absLeagueUrl(code) { return location.origin + leagueUrl(code); }
+  function fmtDate(ms) { try { return new Date(ms).toLocaleDateString(undefined, { month: "short", day: "numeric" }); } catch (e) { return ""; } }
+  function fmtWhen(ms) { try { return new Date(ms).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }); } catch (e) { return ""; } }
+  function list(v) { if (!v) return []; return Array.isArray(v) ? v.filter(function (x) { return x != null; }) : Object.keys(v).sort(function (a, b) { return Number(a) - Number(b); }).map(function (k) { return v[k]; }).filter(function (x) { return x != null; }); }
+  function plural(n, w) { return n + " " + w + (n === 1 ? "" : "s"); }
+  function signed(n) { n = Number(n) || 0; return (n > 0 ? "+" : n < 0 ? "\u2212" : "") + Math.abs(n); }
+  function dur(ms) {
+    if (ms <= 0) return "0s";
+    var s = Math.floor(ms / 1000), d = Math.floor(s / 86400), h = Math.floor((s % 86400) / 3600), m = Math.floor((s % 3600) / 60);
+    if (d > 0) return d + "d " + h + "h";
+    if (h > 0) return h + "h " + m + "m";
+    return m + ":" + String(s % 60).padStart(2, "0");
+  }
+  function sportChip(s) { return s === "boxing" ? '<span class="dy-chip dy-chip-box">\uD83E\uDD4A Boxing</span>' : '<span class="dy-chip dy-chip-ufc">UFC</span>'; }
+  function loadScript(src) { return new Promise(function (res, rej) { var s = document.createElement("script"); s.src = src; s.onload = res; s.onerror = rej; document.head.appendChild(s); }); }
+  var SDK = "https://www.gstatic.com/firebasejs/10.14.1/";
+  function ensureSdk() {
+    if (window.firebase && firebase.database && firebase.auth && firebase.firestore) return Promise.resolve();
+    return loadScript(SDK + "firebase-app-compat.js").then(function () {
+      return Promise.all([loadScript(SDK + "firebase-auth-compat.js"), loadScript(SDK + "firebase-database-compat.js"), loadScript(SDK + "firebase-firestore-compat.js")]);
+    });
+  }
+  function hasPinProvider(user) { return !!(user && user.providerData && user.providerData.some(function (p) { return p.providerId === "password"; })); }
+  function pinEmail(name) { return "pk-" + name.toLowerCase() + "@pickem.invalid"; }
+  function pinPassword(name, pin) { return "TGR-PK-" + name.toLowerCase() + "-" + pin; }
+
+  // ---------- season
+  function seasonStartMs() { return Date.parse(SEASON.seasonStartAt || (SEASON.seasonStart + "T00:00:00-08:00")); }
+  function seasonEndMs() { return SEASON.seasonEnd ? Date.parse(SEASON.seasonEnd + "T23:59:59-08:00") : null; }
+  function seasonBannerHtml(champ) {
+    var now = serverNow(), st = seasonStartMs(), en = seasonEndMs();
+    if (champ) {
+      return '<div class="dy-champ" role="status"><span class="dy-champ-cup" aria-hidden="true">\uD83C\uDFC6</span><div><strong>' + esc(SEASON.season) + ' Champion</strong><span class="dy-champ-gym">' + esc(champ.gym) + '</span><span class="dy-champ-sub">Coach ' + esc(champ.coach) + " \u00b7 " + esc(signed(champ.pts)) + " pts</span></div></div>";
+    }
+    if (now < st) return '<div class="dy-season"><span class="dy-season-k">Season ' + esc(SEASON.season) + ' starts in</span><strong class="dy-cd" data-cd="' + st + '">' + dur(st - now) + '</strong><span class="dy-season-s">Points count from Jan 1, ' + esc(SEASON.season) + '. Build your gym now.</span></div>';
+    if (en && now < en) return '<div class="dy-season"><span class="dy-season-k">Season ' + esc(SEASON.season) + ' ends in</span><strong class="dy-cd" data-cd="' + en + '">' + dur(en - now) + '</strong><span class="dy-season-s">Ends after ' + esc(SEASON.seasonEndLabel || "UFC's last card of the year") + ".</span></div>";
+    if (en && now >= en) return '<div class="dy-season"><span class="dy-season-k">Season ' + esc(SEASON.season) + ' is over</span><strong>Champion being crowned</strong></div>';
+    return '<div class="dy-season dy-season-live"><span class="dy-season-k">Season ' + esc(SEASON.season) + ' is live</span><strong>Most points wins</strong><span class="dy-season-s">Ends after ' + esc(SEASON.seasonEndLabel || "UFC's last card of the year") + ".</span></div>";
+  }
+  function rulesHtml() {
+    return '<div class="dy-card dy-rules"><h3>Scoring</h3><ul class="dy-rule-list">' + D.RULES.map(function (r) {
+      return '<li><span>' + esc(r.label) + '</span><strong class="' + (r.pts > 0 ? "dy-pos" : r.pts < 0 ? "dy-neg" : "") + '">' + signed(r.pts) + "</strong></li>";
+    }).join("") + "</ul>" +
+      '<p class="dy-fine">Every fight a fighter on your gym has counts, UFC and boxing. Points go to the gym that had the fighter when the fight happened; dropping him later doesn\'t remove them. Totals can go negative.</p>' +
+      '<p class="dy-fine">Season ' + esc(SEASON.season) + ": cards from Jan 1 through " + esc(SEASON.seasonEndLabel || "UFC's last card of the year") + ". Most points wins the championship. It's a dynasty: gyms keep their fighters next season and points reset.</p>" +
+      '<p class="dy-fine">Free agency: any fighter not on a gym is a free agent. Drop and add any time you have an open spot (40 max). Fighters lock when their card starts and unlock once results are in.</p></div>';
+  }
+
+  // ---------- Firebase + account (same username + PIN as Pick'em / Fantasy)
+  function initFirebase() {
+    fbApp = firebase.apps.length ? firebase.app() : firebase.initializeApp(SEED.firebase);
+    auth = fbApp.auth(); rdb = fbApp.database(); fsdb = fbApp.firestore();
+    rdb.ref(".info/serverTimeOffset").on("value", function (s) { serverOffset = Number(s.val()) || 0; });
+    rdb.ref("reserved/names").once("value").then(function (s) { RESERVED = s.val() || {}; }).catch(function () {});
+  }
+  function watchAuth(cb) {
+    auth.onAuthStateChanged(function (user) {
+      legacyNoPin = false;
+      if (!user) { me = null; authReady = true; cb(); return; }
+      fsdb.collection("players").doc(user.uid).get().then(function (s) {
+        if (s.exists && hasPinProvider(user)) { me = { uid: user.uid, name: s.data().name }; try { localStorage.setItem(LS_NAME, me.name); } catch (e) {} }
+        else { me = null; legacyNoPin = !!(s.exists && !hasPinProvider(user)); }
+      }).catch(function () { me = null; }).then(function () { authReady = true; cb(); });
+    });
+  }
+  function pinField(id, label) { return '<div class="lg-pin-field"><label for="' + id + '">' + label + '</label><input id="' + id + '" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="off" placeholder="\u2022\u2022\u2022\u2022" /></div>'; }
+  function accountHtml() {
+    if (!authReady) return '<div class="lg-account dy-account"><p class="lg-muted">Connecting\u2026</p></div>';
+    if (me) return '<div class="lg-account lg-account-in dy-account"><span>Coach <strong>' + esc(me.name) + '</strong></span> <button type="button" class="lg-link" data-act="signout">Sign out</button></div>';
+    if (legacyNoPin) return '<div class="lg-account dy-account"><p>Your Pick\'em username doesn\'t have a PIN yet. <a href="/pickem/">Set a PIN on Pick\'em</a>, then come back here.</p></div>';
+    var body;
+    if (joinStep === "name") {
+      body = '<label for="dy-uname"><strong>Sign in or pick a username</strong> <span class="lg-muted">Same username + PIN as Pick\'em and Fantasy. No email needed.</span></label>' +
+        '<div class="lg-row"><input id="dy-uname" type="text" maxlength="20" autocomplete="username" autocapitalize="off" spellcheck="false" placeholder="Username" /><button type="button" class="lg-btn" data-act="uname">Continue</button></div>';
+    } else if (joinStep === "signin") {
+      body = '<p><strong>Welcome back, ' + esc(joinName) + '.</strong> Enter your 4-digit PIN.</p><div class="lg-row">' + pinField("dy-pin", "PIN") + '<button type="button" class="lg-btn" data-act="signin">Sign in</button></div><button type="button" class="lg-link" data-act="back">Use a different username</button>';
+    } else {
+      body = '<p><strong>' + esc(joinName) + '</strong> is free. Choose a 4-digit PIN so you can sign in from any device.</p><div class="lg-row">' + pinField("dy-pin", "PIN") + pinField("dy-pin2", "Confirm PIN") + '<button type="button" class="lg-btn" data-act="create">Create account</button></div><button type="button" class="lg-link" data-act="back">Use a different username</button>';
+    }
+    return '<div class="lg-account dy-account" id="dy-account">' + body + '<p class="lg-status" id="dy-acct-status" role="status"></p></div>';
+  }
+  function friendlyAuthError(err, wrong) {
+    var code = err && err.code;
+    if (code === "auth/invalid-credential" || code === "auth/wrong-password" || code === "auth/user-not-found" || code === "auth/invalid-login-credentials") return wrong;
+    if (code === "auth/too-many-requests") return "Too many tries. Please wait a few minutes and try again.";
+    if (code === "auth/network-request-failed") return "Couldn't connect. Check your connection and try again.";
+    return "Something went wrong. Please try again.";
+  }
+  function accountAction(act) {
+    if (act === "signout") { auth.signOut(); try { localStorage.removeItem(LS_NAME); } catch (x) {} return true; }
+    if (act === "back") { joinStep = "name"; joinName = ""; render(true); return true; }
+    if (act === "uname") {
+      var name = ($("dy-uname").value || "").trim();
+      if (!NAME_RE.test(name)) { setStatus("dy-acct-status", "Use 3\u201320 letters, numbers or underscores (no spaces).", "err"); return true; }
+      var blockedName = nameBlocked(name);
+      setStatus("dy-acct-status", "Checking\u2026");
+      fsdb.collection("usernames").doc(name.toLowerCase()).get().then(function (snap) {
+        joinName = name;
+        if (!snap.exists) { if (blockedName) { joinName = ""; return setStatus("dy-acct-status", "That username isn't allowed. Try another one.", "err"); } joinStep = "create"; render(true); return; }
+        if (snap.data().pinSet === true) { joinStep = "signin"; render(true); return; }
+        setStatus("dy-acct-status", "That username is taken. If it's yours, open Pick'em on the device where you chose it and set a PIN there.", "err");
+      }).catch(function () { setStatus("dy-acct-status", "Couldn't check that username right now. Try again.", "err"); });
+      return true;
+    }
+    if (act === "signin") {
+      var pin = ($("dy-pin").value || "").trim();
+      if (!PIN_RE.test(pin)) { setStatus("dy-acct-status", "Enter your 4-digit PIN.", "err"); return true; }
+      setStatus("dy-acct-status", "Signing in\u2026");
+      auth.signInWithEmailAndPassword(pinEmail(joinName), pinPassword(joinName, pin)).then(function () { joinStep = "name"; joinName = ""; })
+        .catch(function (err) { setStatus("dy-acct-status", friendlyAuthError(err, "That PIN doesn't match this username. Try again."), "err"); });
+      return true;
+    }
+    if (act === "create") {
+      var p1 = ($("dy-pin").value || "").trim(), p2 = ($("dy-pin2").value || "").trim();
+      if (!PIN_RE.test(p1)) { setStatus("dy-acct-status", "Your PIN must be 4 digits.", "err"); return true; }
+      if (p1 !== p2) { setStatus("dy-acct-status", "Those PINs don't match.", "err"); return true; }
+      var nm = joinName, lower = nm.toLowerCase();
+      setStatus("dy-acct-status", "Saving\u2026");
+      var start = auth.currentUser ? Promise.resolve(auth.currentUser) : auth.signInAnonymously().then(function (c) { return c.user; });
+      start.then(function (user) {
+        if (hasPinProvider(user)) return user;
+        var cred = firebase.auth.EmailAuthProvider.credential(pinEmail(nm), pinPassword(nm, p1));
+        return user.linkWithCredential(cred).then(function (r) { return r.user; });
+      }).then(function (user) {
+        var ts = firebase.firestore.FieldValue.serverTimestamp();
+        var uref = fsdb.collection("usernames").doc(lower), pref = fsdb.collection("players").doc(user.uid);
+        return fsdb.runTransaction(function (tx) {
+          return tx.get(uref).then(function (snap) {
+            if (snap.exists) throw new Error("taken");
+            tx.set(uref, { uid: user.uid, createdAt: ts, pinSet: true });
+            tx.set(pref, { name: nm, nameLower: lower, createdAt: ts });
+          });
+        }).then(function () { return user.getIdToken(true); });
+      }).then(function () {
+        me = { uid: auth.currentUser.uid, name: nm };
+        try { localStorage.setItem(LS_NAME, nm); } catch (x) {}
+        joinStep = "name"; joinName = "";
+        afterAuth();
+      }).catch(function (err) {
+        var code = err && err.code;
+        if ((err && err.message === "taken") || code === "auth/credential-already-in-use" || code === "auth/email-already-in-use" || code === "auth/provider-already-linked") setStatus("dy-acct-status", "That username is taken. Go back and try another one.", "err");
+        else if (code === "permission-denied") setStatus("dy-acct-status", "That username isn't allowed or is taken. Try another one.", "err");
+        else setStatus("dy-acct-status", friendlyAuthError(err, "Couldn't save right now. Please try again."), "err");
+      });
+      return true;
+    }
+    return false;
+  }
+
+  // ---------- fighter pool (static JSON built from verified sources) + locks
+  function loadPool() {
+    return fetch(SEED.poolUrl, { cache: "force-cache" }).then(function (r) { return r.json(); }).then(function (j) {
+      // compact rows: [id, name, sport(u|b), division, record, rankLabel, value]
+      POOL = (j.f || []).map(function (r) { return { id: r[0], n: r[1], s: r[2] === "b" ? "boxing" : "ufc", d: r[3] || "", r: r[4] || "", rk: r[5] || "", v: r[6] || 0, q: (r[1] + " " + (r[3] || "")).toLowerCase() }; });
+      POOL_BY = {}; POOL.forEach(function (f) { POOL_BY[f.id] = f; });
+      poolReady = true;
+    }).catch(function () { poolReady = true; });
+  }
+  function fighter(fid) { return POOL_BY[fid] || { id: fid, n: fid.replace(/-/g, " ").replace(/\b\w/g, function (c) { return c.toUpperCase(); }), s: "ufc", d: "", r: "", rk: "", v: 0 }; }
+  function lockInfo(fid) {
+    var l = LOCKS[fid]; if (!l || typeof l.at !== "number") return null;
+    return { locked: serverNow() >= l.at, at: l.at };
+  }
+  function divisionsFor(sport) {
+    var seen = {}, out = [];
+    POOL.forEach(function (f) { if ((sport === "all" || f.s === sport) && f.d && !seen[f.d]) { seen[f.d] = 1; out.push(f.d); } });
+    return out.sort();
+  }
+
+  // ---------- my dynasty leagues
+  function loadMyLeagues() {
+    if (!me) { myLeagues = null; return Promise.resolve(); }
+    return rdb.ref("userDynasty/" + me.uid).once("value").then(function (s) {
+      var slots = s.val() || {};
+      return Promise.all(Object.keys(slots).map(function (slot) {
+        var code = slots[slot];
+        return Promise.all([rdb.ref("dynasty/" + code + "/meta").once("value"), rdb.ref("dynasty/" + code + "/members/" + me.uid).once("value")]).then(function (r) {
+          return { slot: slot, code: code, meta: r[0].val(), member: r[1].val() };
+        }).catch(function () { return { slot: slot, code: code, meta: null, member: null }; });
+      })).then(function (rows) {
+        rows.forEach(function (r) { if (!r.meta || !r.member) rdb.ref("userDynasty/" + me.uid + "/" + r.slot).remove().catch(function () {}); });
+        myLeagues = rows.filter(function (r) { return r.meta && r.member; });
+      });
+    }).catch(function () { myLeagues = []; });
+  }
+  function statusLabel(st) { return st === "lobby" ? "Lobby" : st === "drafting" ? "Drafting now" : st === "season" ? "Season " + SEASON.season : st || ""; }
+  function myLeaguesHtml() {
+    if (!me) return "";
+    if (myLeagues == null) return '<div class="dy-card"><p class="lg-muted">Loading your leagues\u2026</p></div>';
+    if (!myLeagues.length) return '<div class="dy-card"><h2 class="dy-h2">My dynasty leagues</h2><p class="lg-muted">No leagues yet. Create one below or open an invite link from a friend.</p></div>';
+    return '<div class="dy-card"><h2 class="dy-h2">My dynasty leagues</h2><ul class="dy-mylist">' + myLeagues.map(function (r) {
+      return '<li><a class="dy-myrow" href="' + leagueUrl(r.code) + '"><span class="dy-myname">' + esc(r.meta.name) + '</span><span class="dy-mysub">' + esc(r.member.gym) + " \u00b7 " + esc(statusLabel(r.meta.status)) + '</span><span class="dy-go" aria-hidden="true">\u203A</span></a></li>';
+    }).join("") + '</ul><p class="dy-fine">' + myLeagues.length + " of " + MAX_SLOTS + " dynasty spots used.</p></div>";
+  }
+  function selectHtml(id, label, opts, val) {
+    return '<label class="dy-field"><span>' + label + '</span><select id="' + id + '">' + opts.map(function (o) { return '<option value="' + o[0] + '"' + (String(o[0]) === String(val) ? " selected" : "") + ">" + esc(o[1]) + "</option>"; }).join("") + "</select></label>";
+  }
+  function createFormHtml() {
+    var coachOpts = []; for (var i = 2; i <= D.MAX_COACHES; i++) coachOpts.push([i, i + " coaches"]);
+    return '<div class="dy-card" id="dy-create"><h2 class="dy-h2">Start a dynasty league</h2>' +
+      '<label class="dy-field"><span>League name</span><input id="dy-lname" type="text" maxlength="32" placeholder="e.g. Fresno Fight Club" /></label>' +
+      '<label class="dy-field"><span>Your gym name</span><input id="dy-gname" type="text" maxlength="24" placeholder="e.g. Body Shot Barn" /></label>' +
+      '<div class="dy-grid3">' + selectHtml("dy-coaches", "Max coaches", coachOpts, 8) +
+      selectHtml("dy-rounds", "Draft rounds", D.ROUND_CHOICES.map(function (r) { return [r, r + " rounds"]; }), 40) +
+      selectHtml("dy-clock", "Pick clock", D.CLOCK_CHOICES.map(function (c) { return [c, c + " sec"]; }), 60) + "</div>" +
+      '<p class="dy-fine">Gyms hold up to 40 fighters. Fewer draft rounds leaves open spots to fill from free agency.</p>' +
+      '<button type="button" class="lg-btn dy-btn-big" data-act="create-league">Create league</button><p class="lg-status" id="dy-create-status" role="status"></p></div>' +
+      '<div class="dy-card"><h2 class="dy-h2">Have a code?</h2><div class="lg-row"><input id="dy-code" type="text" maxlength="10" autocapitalize="characters" placeholder="League code" /><button type="button" class="lg-btn" data-act="goto-code">Open</button></div><p class="lg-status" id="dy-code-status" role="status"></p></div>';
+  }
+  function hubHtml() {
+    return seasonBannerHtml(null) + accountHtml() + (me ? myLeaguesHtml() + createFormHtml() : "") + rulesHtml();
+  }
+  function genCode() { var s = ""; var a = new Uint32Array(6); crypto.getRandomValues(a); for (var i = 0; i < 6; i++) s += CODE_CHARS[a[i] % CODE_CHARS.length]; return s; }
+  function freeSlot() {
+    return rdb.ref("userDynasty/" + me.uid).once("value").then(function (s) {
+      var used = s.val() || {};
+      for (var i = 1; i <= MAX_SLOTS; i++) if (!used["d" + i]) return "d" + i;
+      return null;
+    });
+  }
+  function createLeague() {
+    var name = ($("dy-lname").value || "").trim(), gym = ($("dy-gname").value || "").trim();
+    var e = nameError(name, 3, 32, "League name") || nameError(gym, 2, 24, "Gym name");
+    if (e) return setStatus("dy-create-status", e, "err");
+    var coaches = Number($("dy-coaches").value) || 8, rounds = Number($("dy-rounds").value) || 40, clock = Number($("dy-clock").value) || 60;
+    setStatus("dy-create-status", "Creating\u2026");
+    freeSlot().then(function (slot) {
+      if (!slot) throw new Error("slots");
+      function attempt(n) {
+        var code = genCode();
+        return rdb.ref("dynasty/" + code + "/meta").once("value").then(function (m) {
+          if (m.exists()) { if (n > 4) throw new Error("code"); return attempt(n + 1); }
+          var p = {};
+          p["dynasty/" + code + "/meta"] = { name: name, commish: me.uid, commishName: me.name, createdAt: sv(), status: "lobby", maxCoaches: coaches, maxSeat: D.seatId(coaches), rounds: rounds, clock: clock, season: Number(SEASON.season) || 2027, slot: slot };
+          p["dynasty/" + code + "/seats/t01"] = me.uid;
+          p["dynasty/" + code + "/members/" + me.uid] = { name: me.name, gym: gym, seat: "t01", joinedAt: sv(), slot: slot };
+          p["userDynasty/" + me.uid + "/" + slot] = code;
+          p["dynastyIndex/" + code] = true;
+          return rdb.ref().update(p).then(function () { return code; });
+        });
+      }
+      return attempt(0);
+    }).then(function (code) { location.href = leagueUrl(code) + "#league"; })
+      .catch(function (err) {
+        if (err && err.message === "slots") setStatus("dy-create-status", "You're already in " + MAX_SLOTS + " dynasty leagues (the max).", "err");
+        else setStatus("dy-create-status", "Couldn't create the league. Check the names and try again.", "err");
+      });
+  }
+
+  // ---------- league data
+  function LD() { return L.data || {}; }
+  function meta() { return LD().meta || {}; }
+  function members() { return LD().members || {}; }
+  function seats() { return LD().seats || {}; }
+  function owners() { return LD().owners || {}; }
+  function gymsData() { return LD().gyms || {}; }
+  function draft() { return LD().draft || null; }
+  function myMember() { return me && members()[me.uid] ? members()[me.uid] : null; }
+  function myTid() { var m = myMember(); return m ? m.seat : null; }
+  function isCommish() { return !!(me && meta().commish === me.uid); }
+  function gymList() {
+    var ms = members(), bySeat = {};
+    Object.keys(ms).forEach(function (uid) { var m = ms[uid]; if (m && m.seat) bySeat[m.seat] = { tid: m.seat, uid: uid, name: m.name, gym: m.gym, joinedAt: m.joinedAt }; });
+    var order = list(LD().order), out = [];
+    order.forEach(function (t) { if (bySeat[t]) { out.push(bySeat[t]); delete bySeat[t]; } });
+    Object.keys(bySeat).sort().forEach(function (t) { out.push(bySeat[t]); });
+    return out;
+  }
+  function gymByTid(tid) { var g = gymList().filter(function (x) { return x.tid === tid; })[0]; return g || { tid: tid, gym: tid, name: "" }; }
+  function rosterOf(tid) {
+    var g = gymsData()[tid] || {};
+    return Object.keys(g).sort().map(function (s) { return { s: s, f: g[s] }; }).filter(function (x) { return !!x.f; });
+  }
+  function seasonScores() { var sc = (LD().scores || {})[SEASON.season] || {}; return sc; }
+  function fighterSeasonPts(tid) {
+    var led = (LD().ledger || {})[SEASON.season] || {}, out = {};
+    Object.keys(led).forEach(function (card) { var g = led[card] && led[card][tid]; if (g) Object.keys(g).forEach(function (fid) { out[fid] = (out[fid] || 0) + (Number(g[fid].p) || 0); }); });
+    return out;
+  }
+  function standings() {
+    var sc = seasonScores();
+    var rows = gymList().map(function (g) { var s = sc[g.tid] || {}; return { tid: g.tid, gym: g.gym, coach: g.name, pts: Number(s.pts) || 0, w: s.w || 0, l: s.l || 0, d: s.d || 0, fin: s.fin || 0, n: D.rosterCount(gymsData()[g.tid]) }; });
+    rows.sort(function (a, b) { return b.pts - a.pts || b.w - a.w || b.fin - a.fin || a.gym.localeCompare(b.gym); });
+    rows.forEach(function (r, i) { var p = rows[i - 1]; r.rank = p && p.pts === r.pts && p.w === r.w && p.fin === r.fin ? p.rank : i + 1; });
+    return rows;
+  }
+  function champion() { var c = (LD().champions || {})[SEASON.season]; return c || null; }
+
+  // ---------- fighter rows
+  function fighterRowHtml(f, opts) {
+    opts = opts || {};
+    var li = lockInfo(f.id);
+    var chips = sportChip(f.s) + (f.d ? '<span class="dy-chip">' + esc(f.d) + "</span>" : "") + (f.rk ? '<span class="dy-chip dy-chip-rk">' + esc(f.rk) + "</span>" : "") +
+      (li && li.locked ? '<span class="dy-chip dy-chip-lock">\uD83D\uDD12 Locked</span>' : li ? '<span class="dy-chip dy-chip-soon">Fights ' + esc(fmtDate(li.at)) + "</span>" : "");
+    return '<li class="dy-frow' + (opts.cls ? " " + opts.cls : "") + '" data-fid="' + esc(f.id) + '"><div class="dy-fmain"><span class="dy-fname">' + esc(f.n) + "</span>" +
+      '<span class="dy-fmeta">' + (f.r ? '<span class="dy-rec">' + esc(f.r) + "</span>" : "") + chips + "</span>" + (opts.sub ? '<span class="dy-fsub">' + opts.sub + "</span>" : "") + "</div>" +
+      (opts.right ? '<div class="dy-fright">' + opts.right + "</div>" : "") + "</li>";
+  }
+  function filterPool(q, sport, div, extra) {
+    q = String(q || "").trim().toLowerCase();
+    var own = owners();
+    return POOL.filter(function (f) {
+      if (own[f.id]) return false;
+      if (sport !== "all" && f.s !== sport) return false;
+      if (div && f.d !== div) return false;
+      if (q && f.q.indexOf(q) === -1) return false;
+      return extra ? extra(f) : true;
+    });
+  }
+  function filterBarHtml(prefix, q, sport, div) {
+    var divs = divisionsFor(sport);
+    return '<div class="dy-filters" id="' + prefix + '-filters"><input id="' + prefix + '-q" class="dy-search" type="search" inputmode="search" autocomplete="off" placeholder="Search fighters" value="' + esc(q) + '" aria-label="Search fighters" />' +
+      '<div class="dy-seg" role="group" aria-label="Sport">' + [["all", "All"], ["ufc", "UFC"], ["boxing", "Boxing"]].map(function (o) {
+        return '<button type="button" class="dy-seg-btn' + (sport === o[0] ? " on" : "") + '" data-act="' + prefix + '-sport" data-v="' + o[0] + '" aria-pressed="' + (sport === o[0]) + '">' + o[1] + "</button>";
+      }).join("") + "</div>" +
+      '<select id="' + prefix + '-div" class="dy-divsel" aria-label="Division"><option value="">All divisions</option>' + divs.map(function (d) { return '<option' + (d === div ? " selected" : "") + ">" + esc(d) + "</option>"; }).join("") + "</select></div>";
+  }
+
+  // ---------- tabs
+  var TABS = [["standings", "Standings", "\uD83C\uDFC6"], ["gym", "My Gym", "\uD83E\uDD4A"], ["fa", "Free Agents", "\uD83D\uDD0D"], ["draft", "Draft", "\uD83D\uDCCB"], ["league", "League", "\u2699\uFE0F"]];
+  function defaultTab() {
+    var st = meta().status;
+    if (st === "lobby") return "league";
+    if (st === "drafting") return "draft";
+    return myMember() ? "gym" : "standings";
+  }
+  function tabBarHtml() {
+    var dr = draft(), live = meta().status === "drafting";
+    var myTurn = live && dr && dr.meta && list(dr.meta.turns)[dr.meta.pickIndex] === myTid();
+    return '<nav class="dy-tabs" aria-label="Dynasty league">' + TABS.map(function (t) {
+      var badge = t[0] === "draft" && (myTurn ? '<span class="dy-badge">Pick</span>' : live ? '<span class="dy-dot" aria-hidden="true"></span>' : "");
+      return '<button type="button" class="dy-tab' + (ui.tab === t[0] ? " on" : "") + '" data-tab="' + t[0] + '"' + (ui.tab === t[0] ? ' aria-current="page"' : "") + '><span class="dy-tab-ic" aria-hidden="true">' + t[2] + '</span><span class="dy-tab-l">' + t[1] + "</span>" + (badge || "") + "</button>";
+    }).join("") + "</nav>";
+  }
+  function headerHtml() {
+    var m = meta();
+    return '<header class="dy-head"><div class="dy-head-row"><h1 class="dy-title">' + esc(m.name) + '</h1><span class="dy-chip dy-chip-st dy-st-' + esc(m.status) + '">' + esc(statusLabel(m.status)) + "</span></div>" +
+      '<p class="dy-head-sub">' + plural(gymList().length, "gym") + " \u00b7 " + esc(m.rounds) + "-round draft \u00b7 Season " + esc(m.season || SEASON.season) + (myMember() ? " \u00b7 You: <strong>" + esc(myMember().gym) + "</strong>" : "") + "</p></header>";
+  }
+  function msgHtml() { return ui.msg ? '<p class="dy-msg dy-msg-' + (ui.msg.kind || "ok") + '" role="status">' + esc(ui.msg.text) + "</p>" : ""; }
+  function flash(text, kind) { ui.msg = { text: text, kind: kind }; render(); clearTimeout(flash._t); flash._t = setTimeout(function () { ui.msg = null; render(); }, 4000); }
+
+  function joinHtml() {
+    var m = meta(), gl = gymList();
+    if (!me) return '<div class="dy-card dy-join"><h2 class="dy-h2">Join ' + esc(m.name) + "</h2><p>Sign in with your Pick'em username and PIN to claim a gym.</p></div>" + accountHtml();
+    if (m.status !== "lobby") return '<div class="dy-card dy-join"><p>This league has already drafted. You can follow along, but only its coaches can make moves.</p></div>';
+    if (gl.length >= m.maxCoaches) return '<div class="dy-card dy-join"><p>This league is full (' + m.maxCoaches + " coaches).</p></div>";
+    if ((LD().kicked || {})[me.uid]) return '<div class="dy-card dy-join"><p>The commissioner removed you from this league.</p></div>';
+    return '<div class="dy-card dy-join"><h2 class="dy-h2">Join ' + esc(m.name) + '</h2><p class="dy-fine">' + gl.length + " of " + m.maxCoaches + ' coaches so far. Name your gym to claim a spot.</p><label class="dy-field"><span>Your gym name</span><input id="dy-join-gym" type="text" maxlength="24" placeholder="e.g. Southpaw Society" /></label><button type="button" class="lg-btn dy-btn-big" data-act="join">Join league</button><p class="lg-status" id="dy-join-status" role="status"></p></div>';
+  }
+
+  // Standings
+  function standingsHtml() {
+    var rows = standings(), champ = champion();
+    var scored = (LD().scoredCards || {})[SEASON.season] || {};
+    var nCards = Object.keys(scored).length;
+    var h = seasonBannerHtml(champ);
+    h += '<div class="dy-card dy-stand"><h2 class="dy-h2">Standings <span class="dy-sub">' + (nCards ? plural(nCards, "card") + " scored" : "No " + SEASON.season + " cards scored yet") + "</span></h2><ol class=\"dy-standlist\">" + rows.map(function (r) {
+      var open = ui.openGym === r.tid;
+      var mine = r.tid === myTid();
+      var body = "";
+      if (open) {
+        var fp = fighterSeasonPts(r.tid);
+        var ro = rosterOf(r.tid).map(function (x) { var f = fighter(x.f); return fighterRowHtml(f, { right: '<span class="dy-pts ' + ((fp[f.id] || 0) > 0 ? "dy-pos" : (fp[f.id] || 0) < 0 ? "dy-neg" : "") + '">' + signed(fp[f.id] || 0) + "</span>" }); }).join("");
+        body = '<ul class="dy-flist dy-flist-in">' + (ro || '<li class="dy-empty">No fighters yet.</li>') + "</ul>";
+      }
+      return '<li class="dy-srow' + (mine ? " mine" : "") + (open ? " open" : "") + '"><button type="button" class="dy-sbtn" data-act="open-gym" data-tid="' + r.tid + '" aria-expanded="' + open + '"><span class="dy-rank">' + r.rank + '</span><span class="dy-sgym"><strong>' + esc(r.gym) + "</strong><span>" + esc(r.coach) + " \u00b7 " + r.n + "/40 \u00b7 " + r.w + "-" + r.l + (r.d ? "-" + r.d : "") + '</span></span><span class="dy-spts">' + signed(r.pts) + "<small>pts</small></span></button>" + body + "</li>";
+    }).join("") + "</ol></div>";
+    var cards = Object.keys(scored).map(function (k) { return scored[k]; }).sort(function (a, b) { return String(b.date).localeCompare(String(a.date)); });
+    if (cards.length) h += '<div class="dy-card"><h3>Scored cards</h3><ul class="dy-mini">' + cards.map(function (c) { return "<li>" + esc(c.name) + ' <span class="lg-muted">' + esc(c.date) + "</span></li>"; }).join("") + "</ul></div>";
+    return h;
+  }
+
+  // My Gym
+  function canMove() { return meta().status === "season" && !!myMember(); }
+  function myGymHtml() {
+    var mm = myMember();
+    if (!mm) return joinHtml();
+    var tid = mm.seat, ro = rosterOf(tid), fp = fighterSeasonPts(tid);
+    var sc = seasonScores()[tid] || {};
+    var h = '<div class="dy-card dy-gymhead">' + (ui.editGym ?
+      '<label class="dy-field"><span>Gym name</span><input id="dy-gym-name" type="text" maxlength="24" value="' + esc(mm.gym) + '" /></label><div class="dy-row2"><button type="button" class="lg-btn" data-act="save-gym">Save</button><button type="button" class="lg-btn lg-btn-ghost" data-act="cancel-gym">Cancel</button></div><p class="lg-status" id="dy-gym-status"></p>' :
+      '<div class="dy-gymtitle"><h2>' + esc(mm.gym) + '</h2><button type="button" class="dy-iconbtn" data-act="edit-gym" aria-label="Rename gym">\u270E</button></div>') +
+      '<div class="dy-meter" aria-label="' + ro.length + ' of 40 roster spots"><span style="width:' + Math.round((ro.length / 40) * 100) + '%"></span></div>' +
+      '<div class="dy-gymstats"><span><strong>' + ro.length + "</strong>/40 fighters</span><span><strong>" + signed(sc.pts || 0) + "</strong> pts</span><span><strong>" + (sc.w || 0) + "-" + (sc.l || 0) + "</strong> W-L</span></div></div>";
+    if (!canMove()) h += '<p class="dy-note">' + (meta().status === "lobby" ? "Your roster fills in the draft. Adds and drops open once the draft is done." : "Draft in progress. Adds and drops open once the draft is done.") + "</p>";
+    var sport = ui.gymSport;
+    h += '<div class="dy-seg dy-seg-wide" role="group" aria-label="Sport">' + [["all", "All " + ro.length], ["ufc", "UFC"], ["boxing", "Boxing"]].map(function (o) { return '<button type="button" class="dy-seg-btn' + (sport === o[0] ? " on" : "") + '" data-act="gym-sport" data-v="' + o[0] + '">' + o[1] + "</button>"; }).join("") + "</div>";
+    var rows = ro.map(function (x) { return fighter(x.f); }).filter(function (f) { return sport === "all" || f.s === sport; }).map(function (f) {
+      var li = lockInfo(f.id), right;
+      if (!canMove()) right = "";
+      else if (li && li.locked) right = '<span class="dy-lockmsg">Locked</span>';
+      else if (ui.confirm === "drop:" + f.id) right = '<div class="dy-confirm"><button type="button" class="dy-btn dy-btn-red" data-act="drop-yes" data-fid="' + esc(f.id) + '">Drop</button><button type="button" class="dy-btn dy-btn-ghost" data-act="cancel" aria-label="Cancel">\u2715</button></div>';
+      else right = '<button type="button" class="dy-btn dy-btn-ghost" data-act="drop" data-fid="' + esc(f.id) + '">Drop</button>';
+      var p = fp[f.id] || 0;
+      return fighterRowHtml(f, { right: right, sub: '<span class="' + (p > 0 ? "dy-pos" : p < 0 ? "dy-neg" : "") + '">' + signed(p) + " pts this season</span>" });
+    }).join("");
+    h += '<ul class="dy-flist">' + (rows || '<li class="dy-empty">No fighters here yet.' + (canMove() ? ' <button type="button" class="lg-link" data-tab="fa">Browse free agents</button>' : "") + "</li>") + "</ul>";
+    return h;
+  }
+
+  // Free agents
+  function faListHtml() {
+    var rows = filterPool(ui.faQ, ui.faSport, ui.faDiv);
+    var mine = myTid(), full = mine && D.rosterCount(gymsData()[mine]) >= D.MAX_ROSTER;
+    var shown = rows.slice(0, ui.faLimit).map(function (f) {
+      var li = lockInfo(f.id), right = "";
+      if (canMove()) {
+        if (li && li.locked) right = '<span class="dy-lockmsg">Locked</span>';
+        else if (ui.confirm === "add:" + f.id) right = '<div class="dy-confirm"><button type="button" class="dy-btn dy-btn-red" data-act="add-yes" data-fid="' + esc(f.id) + '">Add</button><button type="button" class="dy-btn dy-btn-ghost" data-act="cancel" aria-label="Cancel">\u2715</button></div>';
+        else right = '<button type="button" class="dy-btn" data-act="' + (full ? "swap" : "add") + '" data-fid="' + esc(f.id) + '">' + (full ? "Swap" : "Add") + "</button>";
+      }
+      return fighterRowHtml(f, { right: right });
+    }).join("");
+    return '<p class="dy-count">' + plural(rows.length, "free agent") + (full ? ' \u00b7 <span class="dy-neg">Your gym is full (40). Swap to add.</span>' : "") + "</p>" +
+      '<ul class="dy-flist">' + (shown || '<li class="dy-empty">No free agents match.</li>') + "</ul>" +
+      (rows.length > ui.faLimit ? '<button type="button" class="lg-btn lg-btn-ghost dy-more" data-act="fa-more">Show more (' + (rows.length - ui.faLimit) + ")</button>" : "");
+  }
+  function swapSheetHtml() {
+    if (!ui.swapFor) return "";
+    var f = fighter(ui.swapFor), tid = myTid();
+    var rows = rosterOf(tid).map(function (x) { return fighter(x.f); }).map(function (g) {
+      var li = lockInfo(g.id);
+      return fighterRowHtml(g, { right: li && li.locked ? '<span class="dy-lockmsg">Locked</span>' : '<button type="button" class="dy-btn dy-btn-red" data-act="swap-yes" data-fid="' + esc(g.id) + '">Drop</button>' });
+    }).join("");
+    return '<div class="dy-sheet-bg" data-act="swap-close"></div><div class="dy-sheet" role="dialog" aria-modal="true" aria-label="Swap fighters"><div class="dy-sheet-head"><strong>Add ' + esc(f.n) + '</strong><span>Your gym is full. Pick who to drop.</span><button type="button" class="dy-iconbtn" data-act="swap-close" aria-label="Close">\u2715</button></div><ul class="dy-flist">' + rows + "</ul></div>";
+  }
+  function faHtml() {
+    var h = "";
+    if (!myMember()) h += '<p class="dy-note">Free agents for this league. Only its coaches can add them.</p>';
+    else if (!canMove()) h += '<p class="dy-note">Adds and drops open once the draft is done.</p>';
+    return h + filterBarHtml("fa", ui.faQ, ui.faSport, ui.faDiv) + '<div id="dy-fa-list">' + faListHtml() + "</div>";
+  }
+
+  // Draft
+  function draftState() {
+    var dr = draft(); if (!dr || !dr.meta) return null;
+    var dm = dr.meta, turns = list(dm.turns), order = list(dm.order), n = order.length || 1;
+    var idx = dm.pickIndex || 0;
+    return { dm: dm, turns: turns, order: order, idx: idx, total: dm.total || turns.length, round: Math.floor(idx / n) + 1, inRound: (idx % n) + 1, onClock: turns[idx], log: list(dr.log), complete: dm.status === "complete" || idx >= (dm.total || turns.length) };
+  }
+  function clockHtml() {
+    var ds = draftState(); if (!ds || ds.complete) return "";
+    var now = serverNow(), left = ds.dm.deadline - now, warm = ds.idx === 0 && ds.dm.startedAt && now < ds.dm.startedAt + WARMUP_MS;
+    var mine = ds.onClock === myTid();
+    var g = gymByTid(ds.onClock);
+    var next = -1; var mt = myTid();
+    if (mt) for (var i = ds.idx; i < ds.turns.length; i++) if (ds.turns[i] === mt) { next = i - ds.idx; break; }
+    return '<div class="dy-clock' + (mine ? " mine" : "") + '" id="dy-clock"><div class="dy-clock-top"><span>Round ' + ds.round + " \u00b7 Pick " + (ds.idx + 1) + " of " + ds.total + '</span><span class="dy-timer' + (left < 10000 ? " low" : "") + '" id="dy-timer">' + (left > 0 ? dur(left) : "0:00") + "</span></div>" +
+      '<div class="dy-clock-who">' + (mine ? "<strong>You're on the clock!</strong>" : "On the clock: <strong>" + esc(g.gym) + "</strong>") + "</div>" +
+      (warm ? '<div class="dy-fine">Draft warm-up: the first clock includes a 1-minute head start.</div>' : "") +
+      (mt && !mine && next > 0 ? '<div class="dy-fine">You pick in ' + plural(next, "pick") + ".</div>" : "") +
+      (mt ? '<label class="dy-auto"><input type="checkbox" id="dy-automine"' + (autoMine() ? " checked" : "") + " /> Auto-draft my picks (best available)</label>" : "") + "</div>";
+  }
+  function draftListHtml() {
+    var ds = draftState(); if (!ds) return "";
+    var mine = ds.onClock === myTid() && !ds.complete;
+    var rows = filterPool(ui.dfQ, ui.dfSport, "", function (f) { var li = lockInfo(f.id); return !(li && li.locked); });
+    var shown = rows.slice(0, ui.dfLimit).map(function (f) {
+      var right = "";
+      if (mine) right = ui.confirm === "pick:" + f.id ? '<div class="dy-confirm"><button type="button" class="dy-btn dy-btn-red" id="dy-confirm-yes" data-act="pick-yes" data-fid="' + esc(f.id) + '">Confirm</button><button type="button" class="dy-btn dy-btn-ghost" data-act="cancel" aria-label="Cancel">\u2715</button></div>' : '<button type="button" class="dy-btn dy-draft-btn" data-act="pick" data-fid="' + esc(f.id) + '">Draft</button>';
+      return fighterRowHtml(f, { right: right });
+    }).join("");
+    return '<p class="dy-count">Best available \u00b7 ' + plural(rows.length, "fighter") + "</p><ul class=\"dy-flist\">" + (shown || '<li class="dy-empty">No fighters match.</li>') + "</ul>" +
+      (rows.length > ui.dfLimit ? '<button type="button" class="lg-btn lg-btn-ghost dy-more" data-act="df-more">Show more</button>' : "");
+  }
+  function pickFeedHtml(ds, max) {
+    var log = ds.log.slice().reverse().slice(0, max);
+    if (!log.length) return '<p class="lg-muted">No picks yet.</p>';
+    return '<ol class="dy-feed">' + log.map(function (e) {
+      var f = fighter(e.f), g = gymByTid(e.t), n = ds.order.length || 1, i = ds.log.indexOf(e);
+      return '<li><span class="dy-feed-n">' + (Math.floor(i / n) + 1) + "." + ((i % n) + 1) + '</span><span class="dy-feed-f"><strong>' + esc(f.n) + "</strong> " + sportChip(f.s) + '</span><span class="dy-feed-g">' + esc(g.gym) + (e.auto ? " \u00b7 auto" : "") + "</span></li>";
+    }).join("") + "</ol>";
+  }
+  function boardHtml(ds) {
+    var n = ds.order.length || 1, rounds = Math.ceil(ds.log.length / n), h = "";
+    for (var r = 1; r <= rounds; r++) {
+      var open = ui.openRound === r;
+      var picks = ds.log.slice((r - 1) * n, r * n);
+      h += '<div class="dy-round' + (open ? " open" : "") + '"><button type="button" class="dy-round-btn" data-act="open-round" data-r="' + r + '" aria-expanded="' + open + '">Round ' + r + '<span aria-hidden="true">' + (open ? "\u2212" : "+") + "</span></button>" +
+        (open ? '<ol class="dy-feed">' + picks.map(function (e, j) { var f = fighter(e.f); return '<li><span class="dy-feed-n">' + r + "." + (j + 1) + '</span><span class="dy-feed-f"><strong>' + esc(f.n) + "</strong> " + sportChip(f.s) + '</span><span class="dy-feed-g">' + esc(gymByTid(e.t).gym) + (e.auto ? " \u00b7 auto" : "") + "</span></li>"; }).join("") + "</ol>" : "") + "</div>";
+    }
+    return h;
+  }
+  function draftHtml() {
+    var m = meta(), gl = gymList();
+    if (m.status === "lobby") {
+      var h = '<div class="dy-card"><h2 class="dy-h2">Live snake draft</h2><p>' + esc(m.rounds) + " rounds \u00b7 " + esc(m.clock) + "-second pick clock \u00b7 order snakes each round. When the clock runs out, the best available fighter is picked automatically.</p>" +
+        '<h3>Draft order</h3><ol class="dy-order">' + gl.map(function (g) { return "<li><strong>" + esc(g.gym) + "</strong> <span class=\"lg-muted\">" + esc(g.name) + "</span></li>"; }).join("") + "</ol>";
+      if (isCommish()) h += '<div class="dy-row2"><button type="button" class="lg-btn lg-btn-ghost" data-act="shuffle">Shuffle order</button><button type="button" class="lg-btn dy-btn-big" data-act="start"' + (gl.length < 2 ? " disabled" : "") + ">Start draft</button></div>" + (gl.length < 2 ? '<p class="dy-fine">You need at least 2 coaches. Share the invite link from the League tab.</p>' : '<p class="dy-fine">Everyone gets a 1-minute head start after you press Start.</p>');
+      else h += '<p class="dy-note">Waiting for the commissioner to start the draft.</p>';
+      return h + '<p class="lg-status" id="dy-start-status" role="status"></p></div>';
+    }
+    var ds = draftState(); if (!ds) return '<p class="lg-muted">Loading draft\u2026</p>';
+    if (ds.complete) return '<div class="dy-card"><h2 class="dy-h2">Draft complete</h2><p class="dy-fine">' + ds.log.length + " picks. Free agency is open: drop and add from the Free Agents tab.</p></div>" + boardHtml(ds);
+    return clockHtml() + filterBarHtml("df", ui.dfQ, ui.dfSport, "").replace(/<select[\s\S]*<\/select>/, "") + '<div id="dy-draft-list">' + draftListHtml() + '</div><div class="dy-card"><h3>Latest picks</h3>' + pickFeedHtml(ds, 8) + "</div>";
+  }
+  function autoMine() { try { return localStorage.getItem("tgrDynAuto:" + L.code) === "1"; } catch (e) { return false; } }
+
+  // League tab
+  function leagueTabHtml() {
+    var m = meta(), gl = gymList(), lobby = m.status === "lobby";
+    var h = "";
+    if (!myMember()) h += joinHtml();
+    h += '<div class="dy-card dy-invite"><h2 class="dy-h2">Invite friends</h2><p class="dy-fine">Send this link. Friends sign in with their Pick\'em username and claim a gym' + (lobby ? "" : " (joining is closed once the draft starts)") + '.</p><div class="dy-code">' + esc(L.code) + '</div><input class="dy-link" id="dy-link" readonly value="' + esc(absLeagueUrl(L.code)) + '" aria-label="Invite link" /><div class="dy-row2"><button type="button" class="lg-btn" data-act="copy">Copy link</button>' + (navigator.share ? '<button type="button" class="lg-btn lg-btn-ghost" data-act="share">Share</button>' : "") + '</div><p class="lg-status" id="dy-copy-status" role="status"></p></div>';
+    h += '<div class="dy-card"><h3>Settings</h3>';
+    if (lobby && isCommish()) h += '<div class="dy-grid2">' + selectHtml("dy-set-rounds", "Draft rounds", D.ROUND_CHOICES.map(function (r) { return [r, r + " rounds"]; }), m.rounds) + selectHtml("dy-set-clock", "Pick clock", D.CLOCK_CHOICES.map(function (c) { return [c, c + " sec"]; }), m.clock) + '</div><p class="dy-fine">Max ' + m.maxCoaches + " coaches. Settings lock when the draft starts.</p>";
+    else h += '<ul class="dy-mini"><li>Coaches: ' + gl.length + " of " + esc(m.maxCoaches) + "</li><li>Draft: " + esc(m.rounds) + " rounds, " + esc(m.clock) + "-second clock</li><li>Roster max: 40 fighters</li><li>Commissioner: " + esc(m.commishName) + "</li></ul>";
+    h += "</div>";
+    h += '<div class="dy-card"><h3>Coaches</h3><ul class="dy-coaches">' + gl.map(function (g) {
+      var kick = lobby && isCommish() && g.uid !== me.uid ? '<button type="button" class="dy-btn dy-btn-ghost" data-act="kick" data-uid="' + esc(g.uid) + '" data-tid="' + g.tid + '">Remove</button>' : "";
+      return '<li><span><strong>' + esc(g.gym) + "</strong><small>" + esc(g.name) + (g.uid === m.commish ? " \u00b7 commissioner" : "") + "</small></span>" + kick + "</li>";
+    }).join("") + "</ul>" + (lobby && myMember() && !isCommish() ? '<button type="button" class="lg-link" data-act="leave">Leave this league</button>' : "") + "</div>";
+    var tx = LD().tx || {};
+    var txs = Object.keys(tx).map(function (k) { return tx[k]; }).sort(function (a, b) { return (b.ts || 0) - (a.ts || 0); }).slice(0, 60);
+    h += '<div class="dy-card"><h3>Transactions</h3>' + (txs.length ? '<ul class="dy-tx">' + txs.map(function (t) {
+      var g = gymByTid(t.t);
+      return "<li><span class=\"dy-tx-when\">" + esc(fmtWhen(t.ts)) + "</span><span><strong>" + esc(g.gym) + "</strong>" + (t.add ? ' <span class="dy-pos">+ ' + esc(fighter(t.add).n) + "</span>" : "") + (t.drop ? ' <span class="dy-neg">\u2212 ' + esc(fighter(t.drop).n) + "</span>" : "") + "</span></li>";
+    }).join("") + "</ul>" : '<p class="lg-muted">No adds or drops yet.</p>') + "</div>";
+    h += rulesHtml();
+    if (me) h += '<div class="dy-card dy-acctbox">' + accountHtml() + "</div>";
+    return h;
+  }
+
+  // ---------- render
+  function leagueHtml() {
+    if (!L.loaded) return '<p class="lg-muted">Loading league\u2026</p>';
+    if (!L.data || !L.data.meta) return '<div class="dy-card"><h2 class="dy-h2">League not found</h2><p>Check the code or ask your commissioner for a new link.</p><p><a class="lg-btn" href="/dynasty/">Dynasty home</a></p></div>';
+    if (!ui.tab) ui.tab = (location.hash || "").replace("#", "") || defaultTab();
+    if (!TABS.some(function (t) { return t[0] === ui.tab; })) ui.tab = defaultTab();
+    var body = ui.tab === "standings" ? standingsHtml() : ui.tab === "gym" ? myGymHtml() : ui.tab === "fa" ? faHtml() : ui.tab === "draft" ? draftHtml() : leagueTabHtml();
+    var pre = !me && ui.tab !== "league" && ui.tab !== "gym" ? '<div class="dy-signin-strip">' + accountHtml() + "</div>" : "";
+    return headerHtml() + msgHtml() + pre + '<div class="dy-panel" id="dy-panel">' + body + "</div>" + tabBarHtml() + swapSheetHtml();
+  }
+  function focusedInput() { var a = document.activeElement; return a && app.contains(a) && (a.tagName === "INPUT" || a.tagName === "SELECT") && a.type !== "checkbox" ? a : null; }
+  // Re-renders replace innerHTML; keep anything a coach has typed (or picked) and the caret.
+  function keepInputs(fn) {
+    var vals = {}, act = document.activeElement, fid = act && app.contains(act) ? act.id : null, sel = null;
+    Array.prototype.forEach.call(app.querySelectorAll("input[id], select[id], textarea[id]"), function (el) {
+      if (el.type === "checkbox" || el.type === "radio") return;
+      if (el.tagName === "SELECT") { var d = el.querySelector("option[selected]"); if (!d || d.value !== el.value) vals[el.id] = el.value; }
+      else if (el.value !== el.defaultValue) vals[el.id] = el.value;
+    });
+    if (fid && act.setSelectionRange) { try { sel = [act.selectionStart, act.selectionEnd]; } catch (e) { sel = null; } }
+    fn();
+    Object.keys(vals).forEach(function (id) { var el = $(id); if (el && el.tagName !== "SELECT" ? el.value === el.defaultValue : el && el.querySelector('option[value="' + String(vals[id]).replace(/"/g, "") + '"]')) el.value = vals[id]; });
+    if (fid) { var f = $(fid); if (f) { try { f.focus(); if (sel && f.setSelectionRange) f.setSelectionRange(sel[0], sel[1]); } catch (e) {} } }
+  }
+  function render(force) {
+    if (MODE === "hub") { keepInputs(function () { app.innerHTML = hubHtml(); }); return; }
+    var f = focusedInput();
+    if (f && (f.id === "fa-q" || f.id === "df-q")) { refreshLists(); return; }
+    if (f && L.loaded && !force) { render._dirty = true; return; }
+    keepInputs(function () { app.innerHTML = leagueHtml(); });
+    document.body.classList.toggle("dy-has-tabs", !!(L.data && L.data.meta));
+    setStickyVars();
+  }
+  function setStickyVars() {
+    var hdr = document.querySelector("header.site-header"), top = 0;
+    if (hdr) { var ps = getComputedStyle(hdr).position; if (ps === "sticky" || ps === "fixed") top = Math.round(hdr.getBoundingClientRect().height); }
+    var root = document.documentElement.style;
+    root.setProperty("--dy-top", top + "px");
+    var dh = document.querySelector(".dy-head"); if (dh) root.setProperty("--dy-head-h", Math.round(dh.getBoundingClientRect().height) + "px");
+  }
+  window.addEventListener("resize", function () { if (MODE === "league") setStickyVars(); });
+  function refreshLists() {
+    var a = $("dy-fa-list"); if (a) a.innerHTML = faListHtml();
+    var b = $("dy-draft-list"); if (b) b.innerHTML = draftListHtml();
+    var c = $("dy-clock"); if (c) { var tmp = document.createElement("div"); tmp.innerHTML = clockHtml(); if (tmp.firstChild) c.replaceWith(tmp.firstChild); }
+  }
+
+  // ---------- writes
+  function LREF() { return rdb.ref("dynasty/" + L.code); }
+  function pickFighter(fid, auto) {
+    var ds = draftState();
+    if (!ds || ds.complete) return Promise.reject(new Error("done"));
+    var t = ds.onClock, s = D.firstOpenSlot(gymsData()[t]), idx = ds.idx, p = {};
+    if (!s) return Promise.reject(new Error("full"));
+    var entry = { t: t, f: fid, s: s, ts: sv() }; if (auto) entry.auto = true;
+    p["draft/log/" + idx] = entry;
+    p["draft/meta/pickIndex"] = idx + 1;
+    p["draft/meta/deadline"] = serverNow() + (Number(meta().clock) || 60) * 1000 - 1500;
+    p["owners/" + fid] = { t: t, s: s, at: sv() };
+    p["gyms/" + t + "/" + s] = fid;
+    if (idx + 1 >= ds.total) { p["draft/meta/status"] = "complete"; p["meta/status"] = "season"; }
+    return LREF().update(p);
+  }
+  function addFighter(fid, dropFid) {
+    var t = myTid(), own = owners();
+    var s = dropFid ? own[dropFid] && own[dropFid].s : D.firstOpenSlot(gymsData()[t]);
+    if (!s) return Promise.reject(new Error("full"));
+    var p = {};
+    p["owners/" + fid] = { t: t, s: s, at: sv() };
+    p["gyms/" + t + "/" + s] = fid;
+    var tx = { t: t, by: me.uid, ts: sv(), add: fid };
+    if (dropFid) { p["owners/" + dropFid] = null; tx.drop = dropFid; }
+    p["tx/" + LREF().push().key] = tx;
+    return LREF().update(p);
+  }
+  function dropFighter(fid) {
+    var t = myTid(), o = owners()[fid];
+    if (!o || o.t !== t) return Promise.reject(new Error("notmine"));
+    var p = {};
+    p["owners/" + fid] = null;
+    p["gyms/" + t + "/" + o.s] = null;
+    p["tx/" + LREF().push().key] = { t: t, by: me.uid, ts: sv(), drop: fid };
+    return LREF().update(p);
+  }
+  function joinLeague() {
+    var gym = ($("dy-join-gym").value || "").trim();
+    var e = nameError(gym, 2, 24, "Gym name"); if (e) return setStatus("dy-join-status", e, "err");
+    var m = meta(), taken = seats(), seat = null;
+    for (var i = 1; i <= m.maxCoaches; i++) if (!taken[D.seatId(i)]) { seat = D.seatId(i); break; }
+    if (!seat) return setStatus("dy-join-status", "This league is full.", "err");
+    setStatus("dy-join-status", "Joining\u2026");
+    freeSlot().then(function (slot) {
+      if (!slot) throw new Error("slots");
+      var p = {};
+      p["dynasty/" + L.code + "/seats/" + seat] = me.uid;
+      p["dynasty/" + L.code + "/members/" + me.uid] = { name: me.name, gym: gym, seat: seat, joinedAt: sv(), slot: slot };
+      p["userDynasty/" + me.uid + "/" + slot] = L.code;
+      return rdb.ref().update(p);
+    }).then(function () { ui.tab = "league"; flash("You're in! Welcome to " + m.name + ".", "ok"); })
+      .catch(function (err) { setStatus("dy-join-status", err && err.message === "slots" ? "You're already in " + MAX_SLOTS + " dynasty leagues (the max)." : "Couldn't join. The spot may have just been taken. Try again.", "err"); });
+  }
+  function leaveLeague() {
+    var mm = myMember(); if (!mm) return;
+    var p = {};
+    p["dynasty/" + L.code + "/members/" + me.uid] = null;
+    p["dynasty/" + L.code + "/seats/" + mm.seat] = null;
+    p["userDynasty/" + me.uid + "/" + mm.slot] = null;
+    rdb.ref().update(p).then(function () { location.href = "/dynasty/"; }).catch(function () { flash("Couldn't leave right now.", "err"); });
+  }
+  function startDraft() {
+    var gl = gymList(); if (gl.length < 2) return;
+    var m = meta(), order = gl.map(function (g) { return g.tid; }), rounds = Number(m.rounds) || 40, clock = Number(m.clock) || 60;
+    var turns = D.snakeTurns(order, rounds);
+    var p = { draft: { meta: { status: "drafting", order: order, turns: turns, pickIndex: 0, total: turns.length, rounds: rounds, clock: clock, deadline: serverNow() + WARMUP_MS + clock * 1000, startedAt: sv() } }, "meta/status": "drafting" };
+    setStatus("dy-start-status", "Starting\u2026");
+    LREF().update(p).then(function () { ui.tab = "draft"; render(); }).catch(function () { setStatus("dy-start-status", "Couldn't start the draft. Try again.", "err"); });
+  }
+  function shuffleOrder() {
+    var o = gymList().map(function (g) { return g.tid; });
+    for (var i = o.length - 1; i > 0; i--) { var a = new Uint32Array(1); crypto.getRandomValues(a); var j = a[0] % (i + 1); var t = o[i]; o[i] = o[j]; o[j] = t; }
+    LREF().child("order").set(o).catch(function () { flash("Couldn't shuffle.", "err"); });
+  }
+
+  // ---------- auto-pick (clock ran out, or "auto-draft my picks")
+  var JITTER = 600 + Math.floor(Math.random() * 2400), lastMineIdx = -1, mineAt = 0, lastTurnBuzz = -1;
+  function tick() {
+    var t = $("dy-timer"), ds = MODE === "league" && L.data ? draftState() : null;
+    if (t && ds) { var left = ds.dm.deadline - serverNow(); t.textContent = left > 0 ? dur(left) : "0:00"; t.classList.toggle("low", left < 10000); }
+    Array.prototype.forEach.call(document.querySelectorAll("[data-cd]"), function (el) { el.textContent = dur(Number(el.getAttribute("data-cd")) - serverNow()); });
+    if (!ds || ds.complete || meta().status !== "drafting" || !myMember() || pending || !poolReady) return;
+    var now = serverNow(), mine = ds.onClock === myTid();
+    if (mine && lastTurnBuzz !== ds.idx) { lastTurnBuzz = ds.idx; try { if (navigator.vibrate) navigator.vibrate(150); } catch (e) {} }
+    var go = false;
+    if (mine && autoMine()) { if (lastMineIdx !== ds.idx) { lastMineIdx = ds.idx; mineAt = now + 1500; } go = now >= mineAt; }
+    else if (now > ds.dm.deadline + 1000 + JITTER && now > autoBackoff) go = true;
+    if (!go) return;
+    var f = D.bestAvailable(POOL, owners(), LOCKS, now);
+    if (!f) return;
+    pending = true;
+    pickFighter(f.id, true).catch(function () { autoBackoff = serverNow() + 3000; }).then(function () { pending = false; });
+  }
+
+  // ---------- events
+  function setTab(tab) { ui.tab = tab; ui.confirm = null; ui.swapFor = null; try { history.replaceState(null, "", "#" + tab); } catch (e) {} render(); window.scrollTo(0, 0); }
+  app.addEventListener("click", function (e) {
+    var tb = e.target.closest("[data-tab]");
+    if (tb) { setTab(tb.getAttribute("data-tab")); return; }
+    var b = e.target.closest("[data-act]");
+    if (!b) return;
+    // A tapped button should behave like it took focus (Enter-key and scripted clicks leave the input focused,
+    // which would otherwise hold back re-renders).
+    var fi = focusedInput(); if (fi && fi.id !== "fa-q" && fi.id !== "df-q") fi.blur();
+    var act = b.getAttribute("data-act"), fid = b.getAttribute("data-fid");
+    if (accountAction(act)) return;
+    if (act === "create-league") return createLeague();
+    if (act === "goto-code") { var c = ($("dy-code").value || "").trim().toUpperCase(); if (!CODE_RE.test(c)) return setStatus("dy-code-status", "Codes are 6 letters/numbers.", "err"); location.href = leagueUrl(c); return; }
+    if (act === "join") return joinLeague();
+    if (act === "leave") { if (confirm("Leave this league?")) leaveLeague(); return; }
+    if (act === "kick") { if (!confirm("Remove this coach?")) return; var p = {}; p["members/" + b.getAttribute("data-uid")] = null; p["seats/" + b.getAttribute("data-tid")] = null; p["kicked/" + b.getAttribute("data-uid")] = true; LREF().update(p).catch(function () { flash("Couldn't remove that coach.", "err"); }); return; }
+    if (act === "start") return startDraft();
+    if (act === "shuffle") return shuffleOrder();
+    if (act === "copy") { var inp = $("dy-link"); var done = function () { setStatus("dy-copy-status", "Link copied.", "ok"); }; if (navigator.clipboard) navigator.clipboard.writeText(inp.value).then(done, function () { inp.select(); document.execCommand("copy"); done(); }); else { inp.select(); document.execCommand("copy"); done(); } return; }
+    if (act === "share") { navigator.share({ title: meta().name + " \u00b7 Dynasty League", text: "Join my Garcia Report Dynasty League and claim a gym:", url: absLeagueUrl(L.code) }).catch(function () {}); return; }
+    if (act === "open-gym") { var tid = b.getAttribute("data-tid"); ui.openGym = ui.openGym === tid ? null : tid; render(); return; }
+    if (act === "open-round") { var r = Number(b.getAttribute("data-r")); ui.openRound = ui.openRound === r ? 0 : r; render(); return; }
+    if (act === "edit-gym") { ui.editGym = true; render(); var gi = $("dy-gym-name"); if (gi) gi.focus(); return; }
+    if (act === "cancel-gym") { ui.editGym = false; render(); return; }
+    if (act === "save-gym") { var nm = ($("dy-gym-name").value || "").trim(), er = nameError(nm, 2, 24, "Gym name"); if (er) return setStatus("dy-gym-status", er, "err"); LREF().child("members/" + me.uid + "/gym").set(nm).then(function () { ui.editGym = false; if (document.activeElement) document.activeElement.blur(); render(); }).catch(function () { setStatus("dy-gym-status", "Couldn't save that name.", "err"); }); return; }
+    if (act === "gym-sport") { ui.gymSport = b.getAttribute("data-v"); render(); return; }
+    if (act === "fa-sport") { ui.faSport = b.getAttribute("data-v"); ui.faDiv = ""; ui.faLimit = 40; render(); return; }
+    if (act === "df-sport") { ui.dfSport = b.getAttribute("data-v"); ui.dfLimit = 30; render(); return; }
+    if (act === "fa-more") { ui.faLimit += 40; refreshLists(); return; }
+    if (act === "df-more") { ui.dfLimit += 30; refreshLists(); return; }
+    if (act === "cancel") { ui.confirm = null; refreshOrRender(); return; }
+    if (act === "add" || act === "drop" || act === "pick") { ui.confirm = act + ":" + fid; refreshOrRender(); return; }
+    if (act === "add-yes") { ui.confirm = null; addFighter(fid).then(function () { flash(fighter(fid).n + " joined your gym.", "ok"); }).catch(function (err) { flash(err && err.message === "full" ? "Your gym is full (40). Drop someone first." : "Couldn't add " + fighter(fid).n + ". He may have just been taken or locked.", "err"); }); return; }
+    if (act === "drop-yes") { ui.confirm = null; dropFighter(fid).then(function () { flash(fighter(fid).n + " is now a free agent.", "ok"); }).catch(function () { flash("Couldn't drop " + fighter(fid).n + ". He may be locked for a fight.", "err"); }); return; }
+    if (act === "swap") { ui.swapFor = fid; render(); return; }
+    if (act === "swap-close") { ui.swapFor = null; render(); return; }
+    if (act === "swap-yes") { var add = ui.swapFor; ui.swapFor = null; addFighter(add, fid).then(function () { flash("Swapped: + " + fighter(add).n + ", \u2212 " + fighter(fid).n + ".", "ok"); }).catch(function () { flash("Couldn't make that swap. Someone may be locked or already taken.", "err"); }); return; }
+    if (act === "pick-yes") { ui.confirm = null; pending = true; pickFighter(fid, false).then(function () { pending = false; }).catch(function () { pending = false; flash("That pick didn't go through. Try again.", "err"); }); return; }
+  });
+  function refreshOrRender() { if ($("dy-fa-list") || $("dy-draft-list")) { if (ui.tab === "gym") render(); else refreshLists(); } else render(); }
+  app.addEventListener("input", function (e) {
+    if (e.target.id === "fa-q") { ui.faQ = e.target.value; ui.faLimit = 40; refreshLists(); }
+    if (e.target.id === "df-q") { ui.dfQ = e.target.value; ui.dfLimit = 30; refreshLists(); }
+  });
+  app.addEventListener("change", function (e) {
+    var id = e.target.id;
+    if (id === "fa-div") { ui.faDiv = e.target.value; ui.faLimit = 40; e.target.blur(); render(); }
+    if (id === "dy-automine") { try { localStorage.setItem("tgrDynAuto:" + L.code, e.target.checked ? "1" : "0"); } catch (x) {} }
+    if ((id === "dy-set-rounds" || id === "dy-set-clock") && isCommish()) { e.target.blur(); LREF().child("meta/" + (id === "dy-set-rounds" ? "rounds" : "clock")).set(Number(e.target.value)).catch(function () { flash("Couldn't change that setting.", "err"); }); }
+  });
+  app.addEventListener("keydown", function (e) {
+    if (e.key !== "Enter") return;
+    var map = { "dy-uname": "uname", "dy-pin": joinStep === "create" ? null : "signin", "dy-pin2": "create", "dy-code": "goto-code", "dy-join-gym": "join" };
+    var act = map[e.target.id]; if (!act) return;
+    e.preventDefault();
+    var btn = app.querySelector('[data-act="' + act + '"]'); if (btn) btn.click();
+  });
+  app.addEventListener("focusout", function () { if (render._dirty) { render._dirty = false; setTimeout(function () { if (!focusedInput()) render(); else render._dirty = true; }, 50); } });
+
+  // ---------- boot
+  function afterAuth() {
+    if (MODE === "hub") { render(); loadMyLeagues().then(function () { render(); }); return; }
+    render(true);
+  }
+  if (MODE === "league") {
+    var code = (new URLSearchParams(location.search).get("code") || "").trim().toUpperCase();
+    L.code = code;
+    if (!CODE_RE.test(code)) { L.loaded = true; L.data = null; }
+  }
+  render();
+  Promise.all([ensureSdk(), loadPool()]).then(function () {
+    initFirebase();
+    watchAuth(afterAuth);
+    if (MODE === "league" && CODE_RE.test(L.code)) {
+      LREF().on("value", function (s) { L.data = s.val(); L.loaded = true; render(); }, function () { L.loaded = true; L.data = null; render(); });
+      rdb.ref("dynastyLocks").on("value", function (s) { LOCKS = s.val() || {}; render(); });
+    }
+    setInterval(tick, 500);
+  }).catch(function () { app.innerHTML = '<p class="lg-muted">Couldn\'t load the Dynasty League. Check your connection and refresh.</p>'; });
+})();

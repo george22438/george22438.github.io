@@ -4809,3 +4809,184 @@ html.pk-dr-open, html.pk-dr-open body { overflow: hidden; }
 .fr-prose { max-width: 900px; }
 .fr-moments { max-width: 900px; }
 
+
+
+/* ===================== Dynasty League (2026-12-14) — phone-first ===================== */
+.dy-page { padding-top: 0.75rem; padding-bottom: 1rem; max-width: 760px; }
+.dy-crumb { margin: 0 0 0.6rem; font-size: 0.85rem; }
+body.dy-has-tabs { padding-bottom: calc(72px + env(safe-area-inset-bottom, 0px)); }
+.dy-hero { margin: 0.25rem 0 1rem; }
+.dy-hero h1 { font-family: "Bebas Neue", Impact, sans-serif; font-size: clamp(2.3rem, 9vw, 3.4rem); line-height: 0.95; margin: 0.4rem 0; letter-spacing: 0.01em; }
+.dy-hero h1 em { color: var(--red); font-style: normal; }
+.dy-hero .lead { color: var(--muted); font-size: 1rem; line-height: 1.5; margin: 0; }
+#dy-app { min-height: 50vh; }
+.dy-card { background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 1rem; margin: 0 0 0.85rem; }
+.dy-card h3 { margin: 0 0 0.6rem; font-size: 1rem; }
+.dy-h2 { font-family: "Bebas Neue", Impact, sans-serif; font-size: 1.55rem; letter-spacing: 0.02em; margin: 0 0 0.6rem; display: flex; align-items: baseline; gap: 0.5rem; flex-wrap: wrap; }
+.dy-sub { font-family: Inter, system-ui, sans-serif; font-size: 0.78rem; color: var(--muted); letter-spacing: 0; font-weight: 500; }
+.dy-fine { color: var(--muted); font-size: 0.84rem; line-height: 1.45; margin: 0.5rem 0 0; }
+.dy-note { background: rgba(212, 160, 23, 0.1); border: 1px solid rgba(212, 160, 23, 0.35); color: #f1d38a; border-radius: 10px; padding: 0.65rem 0.8rem; font-size: 0.88rem; margin: 0 0 0.75rem; }
+.dy-pos { color: #4ade80; } .dy-neg { color: #f87171; }
+.dy-account { margin-bottom: 0.85rem; }
+.dy-field { display: block; margin: 0 0 0.75rem; }
+.dy-field > span { display: block; font-size: 0.8rem; color: var(--muted); margin-bottom: 0.3rem; font-weight: 600; }
+.dy-field input, .dy-field select, .dy-page .lg-row input, .dy-search, .dy-divsel { width: 100%; min-height: 48px; font-size: 16px; background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: 10px; padding: 0 0.8rem; box-sizing: border-box; }
+.dy-field input:focus, .dy-field select:focus, .dy-search:focus, .dy-divsel:focus { outline: 2px solid var(--red); outline-offset: 1px; }
+.dy-grid3, .dy-grid2 { display: grid; grid-template-columns: 1fr; gap: 0 0.6rem; }
+@media (min-width: 520px) { .dy-grid3 { grid-template-columns: repeat(3, 1fr); } .dy-grid2 { grid-template-columns: repeat(2, 1fr); } }
+.dy-btn-big { width: 100%; min-height: 52px; font-size: 1.05rem; }
+.dy-row2 { display: flex; gap: 0.6rem; flex-wrap: wrap; margin-top: 0.4rem; }
+.dy-row2 > * { flex: 1 1 140px; min-height: 48px; }
+.dy-page .lg-btn { min-height: 46px; }
+.dy-page .lg-btn[disabled] { opacity: 0.45; cursor: not-allowed; }
+
+/* season banner + champion */
+.dy-season { display: grid; gap: 0.15rem; background: linear-gradient(135deg, #2a0705, #141416 70%); border: 1px solid rgba(225, 6, 0, 0.45); border-radius: 14px; padding: 0.9rem 1rem; margin: 0 0 0.85rem; }
+.dy-season-k { font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.08em; color: #fca5a5; font-weight: 700; }
+.dy-season strong { font-family: "Bebas Neue", Impact, sans-serif; font-size: 2rem; line-height: 1; letter-spacing: 0.02em; }
+.dy-season-s { font-size: 0.82rem; color: var(--muted); }
+.dy-champ { display: flex; gap: 0.8rem; align-items: center; background: linear-gradient(135deg, #3b2a05, #141416 75%); border: 1px solid var(--gold); border-radius: 14px; padding: 0.9rem 1rem; margin: 0 0 0.85rem; }
+.dy-champ-cup { font-size: 2.2rem; }
+.dy-champ div { display: grid; }
+.dy-champ strong { color: var(--gold); text-transform: uppercase; font-size: 0.78rem; letter-spacing: 0.08em; }
+.dy-champ-gym { font-family: "Bebas Neue", Impact, sans-serif; font-size: 1.9rem; line-height: 1.05; }
+.dy-champ-sub { font-size: 0.85rem; color: var(--muted); }
+
+/* rules */
+.dy-rule-list { list-style: none; margin: 0; padding: 0; }
+.dy-rule-list li { display: flex; justify-content: space-between; gap: 1rem; padding: 0.55rem 0; border-bottom: 1px solid var(--border); font-size: 0.92rem; }
+.dy-rule-list li:last-child { border-bottom: 0; }
+.dy-rule-list strong { font-variant-numeric: tabular-nums; min-width: 2.5rem; text-align: right; }
+
+/* my leagues */
+.dy-mylist { list-style: none; margin: 0; padding: 0; }
+.dy-myrow { display: grid; grid-template-columns: 1fr auto; grid-template-rows: auto auto; align-items: center; padding: 0.75rem 0.2rem; min-height: 56px; border-bottom: 1px solid var(--border); color: var(--text); text-decoration: none; }
+.dy-mylist li:last-child .dy-myrow { border-bottom: 0; }
+.dy-myname { font-weight: 700; } .dy-mysub { grid-row: 2; font-size: 0.83rem; color: var(--muted); }
+.dy-go { grid-row: 1 / span 2; grid-column: 2; font-size: 1.6rem; color: var(--red); }
+
+/* league header (sticky under the site header) */
+.dy-head { position: sticky; top: var(--dy-top, 0px); z-index: 20; background: rgba(10, 10, 11, 0.96); backdrop-filter: blur(6px); margin: 0 -1rem 0.75rem; padding: 0.55rem 1rem 0.5rem; border-bottom: 1px solid var(--border); }
+.dy-head-row { display: flex; align-items: center; gap: 0.5rem; justify-content: space-between; }
+.dy-title { font-family: "Bebas Neue", Impact, sans-serif; font-size: 1.7rem; line-height: 1; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.dy-head-sub { margin: 0.2rem 0 0; font-size: 0.78rem; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dy-chip { display: inline-flex; align-items: center; gap: 0.2rem; font-size: 0.7rem; font-weight: 700; padding: 0.15rem 0.45rem; border-radius: 999px; background: #26262c; color: #d4d4d8; white-space: nowrap; line-height: 1.4; }
+.dy-chip-ufc { background: rgba(225, 6, 0, 0.18); color: #fca5a5; }
+.dy-chip-box { background: rgba(212, 160, 23, 0.16); color: #f1d38a; }
+.dy-chip-rk { background: #1f2937; color: #e5e7eb; }
+.dy-chip-lock { background: rgba(248, 113, 113, 0.2); color: #fecaca; }
+.dy-chip-soon { background: rgba(96, 165, 250, 0.15); color: #bfdbfe; }
+.dy-chip-st { flex: 0 0 auto; }
+.dy-st-drafting { background: var(--red); color: #fff; }
+.dy-st-season { background: rgba(74, 222, 128, 0.15); color: #86efac; }
+.dy-msg { border-radius: 10px; padding: 0.6rem 0.8rem; margin: 0 0 0.75rem; font-size: 0.9rem; }
+.dy-msg-ok { background: rgba(74, 222, 128, 0.12); border: 1px solid rgba(74, 222, 128, 0.4); }
+.dy-msg-err { background: rgba(248, 113, 113, 0.12); border: 1px solid rgba(248, 113, 113, 0.45); }
+
+/* bottom tab bar */
+.dy-tabs { position: fixed; left: 0; right: 0; bottom: 0; z-index: 60; display: grid; grid-template-columns: repeat(5, 1fr); background: rgba(16, 16, 18, 0.98); border-top: 1px solid var(--border); padding-bottom: env(safe-area-inset-bottom, 0px); backdrop-filter: blur(8px); }
+.dy-tab { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0.15rem; min-height: 62px; background: none; border: 0; color: var(--muted); font: inherit; font-size: 0.68rem; font-weight: 600; cursor: pointer; padding: 0.35rem 0.1rem; -webkit-tap-highlight-color: transparent; }
+.dy-tab-ic { font-size: 1.25rem; line-height: 1; filter: grayscale(1); opacity: 0.75; }
+.dy-tab.on { color: #fff; }
+.dy-tab.on .dy-tab-ic { filter: none; opacity: 1; }
+.dy-tab.on::before { content: ""; position: absolute; top: 0; left: 22%; right: 22%; height: 3px; border-radius: 0 0 3px 3px; background: var(--red); }
+.dy-badge { position: absolute; top: 6px; right: 10%; background: var(--red); color: #fff; font-size: 0.6rem; border-radius: 999px; padding: 0.05rem 0.35rem; }
+.dy-dot { position: absolute; top: 9px; right: 30%; width: 8px; height: 8px; border-radius: 50%; background: var(--red); animation: dyPulse 1.4s infinite; }
+@keyframes dyPulse { 50% { opacity: 0.3; } }
+@media (min-width: 900px) { .dy-tabs { left: 50%; right: auto; transform: translateX(-50%); width: 720px; border: 1px solid var(--border); border-bottom: 0; border-radius: 14px 14px 0 0; } }
+
+/* standings */
+.dy-standlist { list-style: none; margin: 0; padding: 0; }
+.dy-srow { border-bottom: 1px solid var(--border); }
+.dy-srow:last-child { border-bottom: 0; }
+.dy-sbtn { display: grid; grid-template-columns: 2.1rem 1fr auto; align-items: center; gap: 0.6rem; width: 100%; min-height: 60px; background: none; border: 0; color: var(--text); font: inherit; text-align: left; padding: 0.5rem 0.1rem; cursor: pointer; }
+.dy-srow.mine .dy-sbtn { background: rgba(225, 6, 0, 0.08); border-radius: 10px; }
+.dy-rank { font-family: "Bebas Neue", Impact, sans-serif; font-size: 1.6rem; color: var(--muted); text-align: center; }
+.dy-srow:first-child .dy-rank { color: var(--gold); }
+.dy-sgym { display: grid; min-width: 0; }
+.dy-sgym strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dy-sgym span { font-size: 0.78rem; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dy-spts { font-family: "Bebas Neue", Impact, sans-serif; font-size: 1.7rem; text-align: right; line-height: 1; }
+.dy-spts small { display: block; font-family: Inter, sans-serif; font-size: 0.62rem; color: var(--muted); }
+.dy-flist-in { margin: 0 0 0.6rem; }
+.dy-mini { margin: 0; padding-left: 1.1rem; font-size: 0.9rem; line-height: 1.7; }
+
+/* fighter lists */
+.dy-filters { position: sticky; top: calc(var(--dy-top, 0px) + var(--dy-head-h, 62px)); z-index: 15; background: var(--bg); padding: 0.4rem 0 0.55rem; display: grid; gap: 0.5rem; margin-bottom: 0.25rem; }
+.dy-seg { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 3px; gap: 3px; }
+.dy-seg-wide { margin: 0 0 0.6rem; }
+.dy-seg-btn { min-height: 40px; border: 0; border-radius: 8px; background: transparent; color: var(--muted); font: inherit; font-weight: 700; font-size: 0.88rem; cursor: pointer; }
+.dy-seg-btn.on { background: var(--red); color: #fff; }
+.dy-count { font-size: 0.8rem; color: var(--muted); margin: 0.2rem 0 0.4rem; }
+.dy-flist { list-style: none; margin: 0; padding: 0; }
+.dy-frow { display: flex; align-items: center; gap: 0.6rem; padding: 0.6rem 0.75rem; min-height: 64px; background: var(--card); border: 1px solid var(--border); border-radius: 12px; margin-bottom: 0.45rem; }
+.dy-fmain { flex: 1 1 auto; min-width: 0; display: grid; gap: 0.25rem; }
+.dy-fname { font-weight: 700; font-size: 0.98rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dy-fmeta { display: flex; flex-wrap: wrap; gap: 0.3rem; align-items: center; }
+.dy-rec { font-size: 0.8rem; color: #e4e4e7; font-variant-numeric: tabular-nums; font-weight: 600; margin-right: 0.15rem; }
+.dy-fsub { font-size: 0.78rem; color: var(--muted); }
+.dy-fright { flex: 0 0 auto; display: flex; align-items: center; }
+.dy-pts { font-family: "Bebas Neue", Impact, sans-serif; font-size: 1.35rem; min-width: 2.4rem; text-align: right; }
+.dy-btn { min-height: 44px; min-width: 64px; padding: 0 0.9rem; border-radius: 10px; border: 1px solid var(--red); background: var(--red); color: #fff; font: inherit; font-weight: 700; font-size: 0.9rem; cursor: pointer; }
+.dy-btn-ghost { background: transparent; color: var(--text); border-color: var(--border); }
+.dy-btn-red { background: var(--red); }
+.dy-confirm { display: flex; gap: 0.35rem; }
+.dy-confirm .dy-btn-ghost { min-width: 44px; padding: 0; }
+.dy-lockmsg { font-size: 0.78rem; color: #fecaca; font-weight: 700; }
+.dy-empty { color: var(--muted); padding: 1rem 0.2rem; font-size: 0.92rem; }
+.dy-more { width: 100%; margin: 0.4rem 0 0.8rem; min-height: 48px; }
+.dy-iconbtn { min-width: 44px; min-height: 44px; border-radius: 10px; border: 1px solid var(--border); background: var(--surface); color: var(--text); font-size: 1.05rem; cursor: pointer; }
+
+/* my gym */
+.dy-gymtitle { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; }
+.dy-gymtitle h2 { font-family: "Bebas Neue", Impact, sans-serif; font-size: 1.9rem; margin: 0; line-height: 1; overflow-wrap: anywhere; }
+.dy-meter { height: 8px; background: var(--surface); border-radius: 99px; overflow: hidden; margin: 0.75rem 0 0.55rem; }
+.dy-meter span { display: block; height: 100%; background: linear-gradient(90deg, var(--red), #ff5a4f); border-radius: 99px; }
+.dy-gymstats { display: flex; justify-content: space-between; gap: 0.4rem; font-size: 0.82rem; color: var(--muted); }
+.dy-gymstats strong { color: var(--text); font-size: 1rem; }
+
+/* draft */
+.dy-clock { position: sticky; top: calc(var(--dy-top, 0px) + var(--dy-head-h, 62px)); z-index: 16; background: #18181b; border: 1px solid var(--border); border-radius: 14px; padding: 0.7rem 0.9rem; margin: 0 0 0.6rem; box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45); }
+.dy-clock.mine { border-color: var(--red); background: linear-gradient(135deg, #3a0a07, #18181b 70%); }
+.dy-clock-top { display: flex; justify-content: space-between; align-items: center; font-size: 0.8rem; color: var(--muted); font-weight: 600; }
+.dy-timer { font-family: "Bebas Neue", Impact, sans-serif; font-size: 1.9rem; color: var(--text); line-height: 1; font-variant-numeric: tabular-nums; }
+.dy-timer.low { color: #f87171; }
+.dy-clock-who { font-size: 1rem; margin-top: 0.1rem; }
+.dy-auto { display: flex; align-items: center; gap: 0.5rem; margin-top: 0.45rem; font-size: 0.85rem; color: var(--muted); min-height: 36px; }
+.dy-auto input { width: 22px; height: 22px; accent-color: var(--red); }
+.dy-clock + .dy-filters { top: calc(var(--dy-top, 0px) + var(--dy-head-h, 62px) + var(--dy-clock-h, 0px)); position: static; }
+.dy-feed { list-style: none; margin: 0; padding: 0; }
+.dy-feed li { display: grid; grid-template-columns: 2.6rem 1fr; gap: 0.1rem 0.5rem; padding: 0.5rem 0; border-bottom: 1px solid var(--border); font-size: 0.9rem; }
+.dy-feed li:last-child { border-bottom: 0; }
+.dy-feed-n { grid-row: 1 / span 2; color: var(--muted); font-variant-numeric: tabular-nums; font-size: 0.8rem; padding-top: 0.15rem; }
+.dy-feed-f { display: flex; gap: 0.35rem; align-items: center; flex-wrap: wrap; }
+.dy-feed-g { font-size: 0.78rem; color: var(--muted); }
+.dy-order { margin: 0 0 0.75rem; padding-left: 1.4rem; line-height: 1.9; }
+.dy-round { background: var(--card); border: 1px solid var(--border); border-radius: 12px; margin: 0 0 0.45rem; overflow: hidden; }
+.dy-round-btn { display: flex; justify-content: space-between; width: 100%; min-height: 50px; padding: 0 1rem; background: none; border: 0; color: var(--text); font: inherit; font-weight: 700; cursor: pointer; align-items: center; }
+.dy-round .dy-feed { padding: 0 1rem 0.5rem; }
+
+/* league tab */
+.dy-code { font-family: "Bebas Neue", Impact, sans-serif; font-size: 2.6rem; letter-spacing: 0.14em; text-align: center; margin: 0.4rem 0; color: #fff; }
+.dy-link { width: 100%; min-height: 46px; font-size: 14px; background: var(--surface); color: var(--muted); border: 1px solid var(--border); border-radius: 10px; padding: 0 0.7rem; box-sizing: border-box; }
+.dy-coaches { list-style: none; margin: 0 0 0.5rem; padding: 0; }
+.dy-coaches li { display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; min-height: 54px; border-bottom: 1px solid var(--border); }
+.dy-coaches li:last-child { border-bottom: 0; }
+.dy-coaches span { display: grid; min-width: 0; }
+.dy-coaches small { color: var(--muted); font-size: 0.78rem; }
+.dy-tx { list-style: none; margin: 0; padding: 0; }
+.dy-tx li { display: grid; gap: 0.1rem; padding: 0.5rem 0; border-bottom: 1px solid var(--border); font-size: 0.9rem; }
+.dy-tx-when { font-size: 0.74rem; color: var(--muted); }
+.dy-acctbox .dy-account { margin: 0; }
+.dy-signin-strip { margin-bottom: 0.6rem; }
+
+/* swap bottom sheet */
+.dy-sheet-bg { position: fixed; inset: 0; background: rgba(0, 0, 0, 0.6); z-index: 80; }
+.dy-sheet { position: fixed; left: 0; right: 0; bottom: 0; z-index: 81; max-height: 78vh; overflow-y: auto; background: var(--surface); border-radius: 18px 18px 0 0; padding: 0.4rem 0.8rem calc(1rem + env(safe-area-inset-bottom, 0px)); border-top: 1px solid var(--border); }
+.dy-sheet-head { position: sticky; top: 0; background: var(--surface); display: grid; grid-template-columns: 1fr auto; padding: 0.6rem 0 0.7rem; gap: 0.1rem 0.5rem; }
+.dy-sheet-head span { grid-row: 2; font-size: 0.84rem; color: var(--muted); }
+.dy-sheet-head .dy-iconbtn { grid-row: 1 / span 2; grid-column: 2; }
+@media (min-width: 700px) { .dy-sheet { left: 50%; right: auto; width: 640px; transform: translateX(-50%); } }
+.dy-page-league .dy-crumb { display: none; }
+@media (min-width: 700px) { .dy-page-league .dy-crumb { display: block; } }
+.fx-hub-card-dynasty { border-color: rgba(212, 160, 23, 0.55); }
