@@ -5320,3 +5320,63 @@ body.dy-has-tabs { padding-bottom: calc(72px + env(safe-area-inset-bottom, 0px))
 .dy-mycard .dy-mylist > li.dy-myli { display: flex; align-items: stretch; gap: 0.4rem; margin: 0 0 0.5rem; }
 .dy-mycard .dy-mylist > li.dy-myli > .dy-myrow { flex: 1 1 auto; min-width: 0; margin: 0; }
 .dy-mycard .dy-manage { background: #ffffff; color: #18181b; }
+
+/* ---------- Green Dynasty homepage banner (Dec 14, 2026): emerald + white lettering + gold accents; same .ncb frame as the UFC + boxing banners ---------- */
+.ncb-dynasty {
+  --ncb-bg: linear-gradient(100deg, #064e3b 0%, #047857 100%);
+  --ncb-fg: #FFFFFF;
+  --ncb-cta-bg: #F5B301;
+  --ncb-cta-fg: #0b1f17;
+  --ncb-kicker-bg: #022c22;
+  --ncb-kicker-fg: #F5B301;
+  --ncb-border: #022c22;
+  background: var(--ncb-bg);
+  box-shadow: 0 2px 0 #000, 0 6px 18px rgba(0, 0, 0, 0.35);
+}
+.ncb-dynasty:hover,
+.ncb-dynasty:focus-visible { box-shadow: 0 2px 0 #000, 0 8px 22px rgba(0, 0, 0, 0.45); }
+.ncb-dynasty .ncb-item:first-child { color: #FCD34D; font-weight: 800; }
+.ncb-dynasty .ncb-dot { color: #FCD34D; opacity: 0.8; }
+.ncb-dynasty .ncb-cta { font-weight: 800; min-height: 44px; }
+.ncb-dynasty:hover .ncb-cta,
+.ncb-dynasty:focus-visible .ncb-cta { background: #FFC933; color: #0b1f17; }
+.ncb-dynasty .ncb-cta-short { display: none; }
+.ncb-dy-cd {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0.35rem;
+  background: rgba(2, 44, 34, 0.55);
+  border: 1px solid rgba(252, 211, 77, 0.45);
+  border-radius: 999px;
+  padding: 0.3rem 0.65rem;
+  font-size: 0.72rem;
+  font-weight: 600;
+  line-height: 1.2;
+  color: #FFFFFF;
+  white-space: nowrap;
+}
+.ncb-dy-cd strong { color: #FCD34D; font-weight: 800; font-variant-numeric: tabular-nums; }
+@media (max-width: 900px) and (min-width: 601px) {
+  .ncb-dy-cd-k { display: none; }
+}
+@media (max-width: 640px) {
+  .ncb-dynasty .ncb-cta-full { display: none; }
+  .ncb-dynasty .ncb-cta-short { display: inline; }
+}
+/* Phones (<=600px): kicker + countdown on row 1, pitch line row 2, full-width 44px+ button row 3 */
+@media (max-width: 600px) {
+  .ncb-dynasty { padding: 0.65rem 0.7rem 0.7rem; row-gap: 0.5rem; }
+  .ncb-dynasty .ncb-kicker { order: 1; font-size: 0.64rem; padding: 0.3rem 0.45rem; }
+  .ncb-dynasty .ncb-dy-cd { order: 2; margin-left: auto; font-size: 0.7rem; padding: 0.28rem 0.55rem; min-width: 0; }
+  .ncb-dynasty .ncb-dy-cd-yr { display: none; }
+  .ncb-dynasty .ncb-static { order: 3; font-size: 0.95rem; line-height: 1.35; }
+  .ncb-dynasty .ncb-cta { order: 4; flex: 1 0 100%; max-width: none; justify-content: center; min-height: 48px; font-size: 0.9rem; margin-left: 0; }
+}
+@media (max-width: 380px) {
+  .ncb-dynasty .ncb-dy-cd { padding: 0.28rem 0.45rem; font-size: 0.66rem; gap: 0.25rem; }
+  .ncb-dynasty .ncb-kicker { letter-spacing: 0.06em; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ncb-dynasty .ncb-static { display: block; }
+}
