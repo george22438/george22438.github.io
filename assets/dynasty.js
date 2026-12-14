@@ -240,9 +240,9 @@
   function statusLabel(st) { return st === "lobby" ? "Lobby" : st === "drafting" ? "Drafting now" : st === "season" ? "Season " + SEASON.season : st || ""; }
   function myLeaguesHtml() {
     if (!me) return "";
-    if (myLeagues == null) return '<div class="dy-card"><p class="lg-muted">Loading your leagues\u2026</p></div>';
-    if (!myLeagues.length) return '<div class="dy-card"><h2 class="dy-h2">My dynasty leagues</h2><p class="lg-muted">No leagues yet. Create one below or open an invite link from a friend.</p></div>';
-    return '<div class="dy-card"><h2 class="dy-h2">My dynasty leagues</h2><ul class="dy-mylist">' + myLeagues.map(function (r) {
+    if (myLeagues == null) return '<div class="dy-card dy-mycard"><p class="lg-muted">Loading your leagues\u2026</p></div>';
+    if (!myLeagues.length) return '<div class="dy-card dy-mycard"><h2 class="dy-h2">My dynasty leagues</h2><p class="lg-muted">No leagues yet. Create one below or open an invite link from a friend.</p></div>';
+    return '<div class="dy-card dy-mycard"><h2 class="dy-h2">My dynasty leagues</h2><ul class="dy-mylist">' + myLeagues.map(function (r) {
       return '<li><a class="dy-myrow" href="' + leagueUrl(r.code) + '"><span class="dy-myname">' + esc(r.meta.name) + '</span><span class="dy-mysub">' + esc(r.member.gym) + " \u00b7 " + esc(statusLabel(r.meta.status)) + '</span><span class="dy-go" aria-hidden="true">\u203A</span></a></li>';
     }).join("") + '</ul><p class="dy-fine">' + myLeagues.length + " of " + MAX_SLOTS + " dynasty spots used.</p></div>";
   }

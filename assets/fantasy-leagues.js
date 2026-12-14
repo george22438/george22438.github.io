@@ -424,15 +424,16 @@
     if (myLeagues == null) return '<p class="lg-muted">Loading your leagues\u2026</p>';
     var rows = myLeagues.map(function (r) {
       var card = cardByKey(r.meta.cardKey);
-      return '<li><a href="' + leagueUrl(r.code) + '"><strong>' + esc(r.meta.name) + '</strong> ' + statusChip(r.meta, r.draft) + (r.meta.solo ? ' <span class="lg-chip lg-chip-ai">vs A.I.</span>' : "") + (sportOf(r.meta) === "boxing" ? " " + sportChip("boxing") : "") +
+      var live = r.meta.status === "drafting" && r.draft !== "complete";
+      return '<li' + (live ? ' class="lg-my-live"' : '') + '><a href="' + leagueUrl(r.code) + '">' + (live ? '<span class="lg-my-dot" aria-hidden="true"></span>' : '') + '<strong>' + esc(r.meta.name) + '</strong> ' + statusChip(r.meta, r.draft) + (r.meta.solo ? ' <span class="lg-chip lg-chip-ai">vs A.I.</span>' : "") + (sportOf(r.meta) === "boxing" ? " " + sportChip("boxing") : "") +
         '<span class="lg-muted">' + esc(card ? card.shortName + " \u00b7 " + card.dateLabel : r.meta.cardKey) + " \u00b7 " + esc(r.member.team) + (r.meta.commish === me.uid ? " \u00b7 Commissioner" : "") + "</span></a></li>";
     }).join("");
     var hist = (myHistory || []).slice(0, compact ? 3 : 10).map(function (h) {
       return '<li><a href="' + leagueUrl(h.code) + '"><strong>' + esc(h.name) + '</strong> <span class="lg-chip">Final</span></a></li>';
     }).join("");
-    return '<div class="lg-my"><div class="lg-my-head"><h2>My <em>leagues</em></h2>' + (compact ? '<a class="lg-profile-link lg-btn lg-btn-gold" href="/fantasy/profile/">My profile \u2192</a>' : "") + '</div>' +
+    return '<div class="lg-my"><p class="lg-my-kicker">Your leagues</p><div class="lg-my-head"><h2>My <em>leagues</em></h2>' + (compact ? '<a class="lg-profile-link lg-btn lg-btn-gold" href="/fantasy/profile/">My profile \u2192</a>' : "") + '</div>' +
       (rows ? '<ul class="lg-list">' + rows + "</ul>" : '<p class="lg-muted">You\'re not in a league yet.' + (compact ? ' <a href="/fantasy/leagues/">Create or join one \u2192</a>' : "") + "</p>") +
-      (hist ? '<h3 class="lg-h3">Past leagues</h3><ul class="lg-list">' + hist + "</ul>" : "") +
+      (hist ? '<h3 class="lg-h3">Past leagues</h3><ul class="lg-list lg-list-past">' + hist + "</ul>" : "") +
       '<p class="lg-fine">' + myLeagues.filter(function (r) { return !r.meta.solo; }).length + " of " + MAX_SLOTS + " friend-league spots used \u00b7 " + myLeagues.filter(function (r) { return r.meta.solo; }).length + " of " + MAX_SOLO + " A.I. games used.</p></div>";
   }
 

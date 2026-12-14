@@ -5144,3 +5144,119 @@ body.dy-has-tabs { padding-bottom: calc(72px + env(safe-area-inset-bottom, 0px))
   .lb-chips::-webkit-scrollbar { display: none; }
   .lb-chips .lb-chip { flex: 0 0 auto; white-space: nowrap; }
 }
+
+/* ---------- "My leagues" stands out (Dec 14, 2026): distinct card on /fantasy/ and /fantasy/leagues/ ---------- */
+.lg-my {
+  position: relative;
+  margin: 1rem 0 0;
+  padding: 0.95rem 0.9rem 0.9rem 1rem;
+  border-radius: 14px;
+  background:
+    linear-gradient(180deg, rgba(225, 6, 0, 0.16) 0%, rgba(225, 6, 0, 0.05) 55%, rgba(225, 6, 0, 0.02) 100%),
+    #26262d;
+  border: 1px solid rgba(225, 6, 0, 0.5);
+  border-left: 5px solid var(--red);
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.03), 0 0 26px rgba(225, 6, 0, 0.2), 0 10px 26px rgba(0, 0, 0, 0.45);
+  overflow: hidden;
+}
+.lg-my::before {
+  content: "";
+  position: absolute; left: 0; right: 0; top: 0; height: 3px;
+  background: linear-gradient(90deg, var(--red), #ff4d45 60%, rgba(225, 6, 0, 0.15));
+}
+.lg-panel .lg-my { margin-top: 0; }
+.lg-my-kicker {
+  display: inline-flex; align-items: center; gap: 0.35rem;
+  margin: 0 0 0.15rem;
+  font-size: 0.7rem; font-weight: 800; letter-spacing: 0.12em; text-transform: uppercase;
+  color: #ff5a52;
+}
+.lg-my-kicker::before { content: "\2605"; font-size: 0.72rem; color: var(--red); }
+.lg-my h2, .lg-my .lg-my-head h2 { font-size: 1.6rem; font-weight: 900; line-height: 1.1; letter-spacing: -0.01em; color: #fff; }
+.lg-my .lg-my-head { margin: 0 0 0.75rem; }
+.lg-my .lg-my-head .lg-profile-link { min-height: 44px; display: inline-flex; align-items: center; }
+/* Active league rows pop */
+.lg-my .lg-list a {
+  min-height: 56px;
+  padding: 0.8rem 0.9rem;
+  background: #34343d;
+  border: 1px solid #4a4a55;
+  border-left: 5px solid var(--red);
+  border-radius: 10px;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.35);
+  color: #fff;
+}
+.lg-my .lg-list a strong { font-size: 1.05rem; }
+.lg-my .lg-list a .lg-muted { color: #d4d4d8; }
+.lg-my .lg-list a:hover, .lg-my .lg-list a:focus-visible { border-color: var(--red); background: #3c3c46; }
+/* Live draft row: pulsing red dot + soft pulsing border */
+.lg-my-dot {
+  display: inline-block; width: 10px; height: 10px; border-radius: 50%;
+  background: #ff2a22; box-shadow: 0 0 0 0 rgba(225, 6, 0, 0.7);
+  flex: 0 0 auto;
+}
+.lg-my .lg-my-live a { border-color: rgba(225, 6, 0, 0.55); border-left-color: var(--red); }
+@keyframes lgMyPulse {
+  0% { box-shadow: 0 0 0 0 rgba(255, 42, 34, 0.7); }
+  70% { box-shadow: 0 0 0 8px rgba(255, 42, 34, 0); }
+  100% { box-shadow: 0 0 0 0 rgba(255, 42, 34, 0); }
+}
+@keyframes lgMyRowPulse {
+  0%, 100% { box-shadow: 0 2px 10px rgba(0, 0, 0, 0.35), 0 0 0 0 rgba(225, 6, 0, 0); }
+  50% { box-shadow: 0 2px 10px rgba(0, 0, 0, 0.35), 0 0 0 3px rgba(225, 6, 0, 0.35); }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .lg-my-dot { animation: lgMyPulse 1.8s ease-out infinite; }
+  .lg-my .lg-my-live a { animation: lgMyRowPulse 2.4s ease-in-out infinite; }
+}
+/* Past leagues: quieter, still readable */
+.lg-my .lg-h3 { color: #c9c9d1; font-size: 0.82rem; }
+.lg-my .lg-list-past a {
+  min-height: 48px;
+  background: #232329;
+  border-color: #3a3a42;
+  border-left: 4px solid #7a7a85;
+  box-shadow: none;
+}
+.lg-my .lg-list-past a strong { color: #e4e4e7; font-size: 1rem; }
+.lg-my .lg-list-past a:hover, .lg-my .lg-list-past a:focus-visible { border-color: #a1a1aa; border-left-color: #a1a1aa; }
+.lg-my > .lg-muted, .lg-my .lg-muted { color: #cfcfd6; }
+/* Spots-used line: higher contrast */
+.lg-my .lg-fine { color: #e4e4e7; font-size: 0.84rem; font-weight: 600; margin-top: 0.75rem; }
+@media (min-width: 900px) {
+  .lg-my { padding: 1.15rem 1.25rem 1.1rem 1.35rem; }
+  .lg-my h2, .lg-my .lg-my-head h2 { font-size: 1.8rem; }
+}
+
+/* ---------- Dynasty "My dynasty leagues": same standout card ---------- */
+.dy-mycard {
+  position: relative;
+  background:
+    linear-gradient(180deg, rgba(225, 6, 0, 0.16) 0%, rgba(225, 6, 0, 0.05) 55%, rgba(225, 6, 0, 0.02) 100%),
+    #26262d;
+  border: 1px solid rgba(225, 6, 0, 0.5);
+  border-left: 5px solid var(--red);
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.03), 0 0 26px rgba(225, 6, 0, 0.2), 0 10px 26px rgba(0, 0, 0, 0.45);
+  overflow: hidden;
+}
+.dy-mycard::before {
+  content: "";
+  position: absolute; left: 0; right: 0; top: 0; height: 3px;
+  background: linear-gradient(90deg, var(--red), #ff4d45 60%, rgba(225, 6, 0, 0.15));
+}
+.dy-mycard .dy-h2 { font-size: 1.8rem; color: #fff; }
+.dy-mycard .dy-myrow {
+  min-height: 56px;
+  margin: 0 0 0.5rem;
+  padding: 0.7rem 0.85rem;
+  background: #34343d;
+  border: 1px solid #4a4a55;
+  border-left: 5px solid var(--red);
+  border-radius: 10px;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.35);
+}
+.dy-mycard .dy-mylist li:last-child .dy-myrow { border-bottom: 1px solid #4a4a55; border-left-color: var(--red); }
+.dy-mycard .dy-myname { font-size: 1.05rem; }
+.dy-mycard .dy-mysub { color: #d4d4d8; }
+.dy-mycard .lg-muted { color: #cfcfd6; }
+.dy-mycard .dy-fine { color: #e4e4e7; font-weight: 600; }
