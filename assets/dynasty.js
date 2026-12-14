@@ -237,13 +237,83 @@
       });
     }).catch(function () { myLeagues = []; });
   }
+
+  // ---------- Manage a dynasty league from "My dynasty leagues" (Dec 14, 2026): delete (commissioner) / leave (member, lobby only)
+  var DY_SHEET = null;
+  function closeDySheet() {
+    Array.prototype.forEach.call(document.querySelectorAll(".lg-sheet, .lg-sheet-bg"), function (el) { el.remove(); });
+    document.body.style.overflow = DY_SHEET ? DY_SHEET.prevOverflow : "";
+    DY_SHEET = null;
+  }
+  function openDySheet(o) {
+    closeDySheet();
+    DY_SHEET = { prevOverflow: document.body.style.overflow, busy: false };
+    document.body.style.overflow = "hidden";
+    var bg = document.createElement("div"); bg.className = "lg-sheet-bg"; bg.setAttribute("data-sheet-close", "1");
+    var sh = document.createElement("div"); sh.className = "lg-sheet"; sh.setAttribute("role", "dialog"); sh.setAttribute("aria-modal", "true"); sh.setAttribute("aria-labelledby", "lg-sheet-title");
+    sh.innerHTML = '<h2 id="lg-sheet-title">' + esc(o.title) + "</h2><p>" + o.body + "</p>" +
+      '<div class="lg-sheet-actions"><button type="button" class="lg-btn lg-sheet-danger" data-sheet-go="1">' + esc(o.confirm) + "</button>" +
+      '<button type="button" class="lg-btn lg-sheet-cancel" data-sheet-close="1">Cancel</button></div><p class="lg-status" id="lg-sheet-status" role="status"></p>';
+    document.body.appendChild(bg); document.body.appendChild(sh);
+    sh.addEventListener("click", function (e) {
+      var t = e.target.closest("[data-sheet-go]");
+      if (!t || !DY_SHEET || DY_SHEET.busy) return;
+      DY_SHEET.busy = true; t.disabled = true;
+      var st = document.getElementById("lg-sheet-status"); if (st) st.textContent = "Working\u2026";
+      o.run().then(function () { closeDySheet(); return loadMyLeagues(); }).then(function () { render(); })
+        .catch(function (err) { if (DY_SHEET) DY_SHEET.busy = false; t.disabled = false; if (st) { st.textContent = (err && err.userMsg) || "That didn't work. Check your connection and try again."; st.className = "lg-status err"; } });
+    });
+    var cancel = sh.querySelector(".lg-sheet-cancel"); if (cancel) cancel.focus();
+  }
+  document.addEventListener("click", function (e) {
+    if (DY_SHEET && e.target.closest && e.target.closest("[data-sheet-close]")) closeDySheet();
+  });
+  document.addEventListener("keydown", function (e) { if (e.key === "Escape" && DY_SHEET) closeDySheet(); });
+  function clearMyDynastySlots(code) {
+    return rdb.ref("userDynasty/" + me.uid).once("value").then(function (s) {
+      var slots = s.val() || {}, p = {};
+      Object.keys(slots).forEach(function (k) { if (slots[k] === code) p["userDynasty/" + me.uid + "/" + k] = null; });
+      return Object.keys(p).length ? rdb.ref().update(p) : null;
+    });
+  }
+  function deleteDynastyLeague(code) {
+    return rdb.ref("dynasty/" + code + "/meta").once("value").then(function (s) {
+      var m = s.val();
+      if (!m) return clearMyDynastySlots(code);
+      if (m.commish !== me.uid) { var e = new Error("commish"); e.userMsg = "Only the commissioner can delete this league."; throw e; }
+      // Other members' slots are freed the next time they open the Dynasty page (a slot whose league is gone is removed).
+      var p = {}; p["dynasty/" + code] = null; p["dynastyIndex/" + code] = null;
+      return rdb.ref().update(p).then(function () { return clearMyDynastySlots(code); });
+    });
+  }
+  function leaveDynastyFromList(code) {
+    return Promise.all([rdb.ref("dynasty/" + code + "/meta").once("value"), rdb.ref("dynasty/" + code + "/members/" + me.uid).once("value")]).then(function (r) {
+      var m = r[0].val(), mm = r[1].val();
+      if (!m || !mm) return clearMyDynastySlots(code);
+      if (m.status !== "lobby") { var e = new Error("started"); e.userMsg = "You can only leave a dynasty league while it's still in the lobby."; throw e; }
+      var p = {};
+      p["dynasty/" + code + "/members/" + me.uid] = null;
+      p["dynasty/" + code + "/seats/" + mm.seat] = null;
+      p["userDynasty/" + me.uid + "/" + mm.slot] = null;
+      return rdb.ref().update(p);
+    });
+  }
+  function openDynastyManage(b) {
+    var code = b.getAttribute("data-code"), kind = b.getAttribute("data-kind");
+    var name = "<strong>" + esc(b.getAttribute("data-name")) + "</strong>";
+    if (kind === "ai") openDySheet({ title: "Delete this A.I. league?", body: name + " will be deleted, with its draft, gyms and season, and your dynasty spot freed. This can't be undone.", confirm: "Delete league", run: function () { return deleteDynastyLeague(code); } });
+    else if (kind === "commish") openDySheet({ title: "Delete this league for everyone?", body: "You're the commissioner of " + name + ". Deleting it removes the league, its draft, every gym and the whole season <strong>for every coach</strong>, and frees everyone's dynasty spot. This can't be undone.", confirm: "Delete league for everyone", run: function () { return deleteDynastyLeague(code); } });
+    else if (kind === "leave") openDySheet({ title: "Leave this league?", body: "You'll leave " + name + " and your dynasty spot is freed. The league stays for the other coaches.", confirm: "Leave league", run: function () { return leaveDynastyFromList(code); } });
+  }
+
   function statusLabel(st) { return st === "lobby" ? "Lobby" : st === "drafting" ? "Drafting now" : st === "season" ? "Season " + SEASON.season : st || ""; }
   function myLeaguesHtml() {
     if (!me) return "";
     if (myLeagues == null) return '<div class="dy-card dy-mycard"><p class="lg-muted">Loading your leagues\u2026</p></div>';
     if (!myLeagues.length) return '<div class="dy-card dy-mycard"><h2 class="dy-h2">My dynasty leagues</h2><p class="lg-muted">No leagues yet. Create one below or open an invite link from a friend.</p></div>';
     return '<div class="dy-card dy-mycard"><h2 class="dy-h2">My dynasty leagues</h2><ul class="dy-mylist">' + myLeagues.map(function (r) {
-      return '<li><a class="dy-myrow" href="' + leagueUrl(r.code) + '"><span class="dy-myname">' + esc(r.meta.name) + '</span><span class="dy-mysub">' + esc(r.member.gym) + " \u00b7 " + esc(statusLabel(r.meta.status)) + '</span><span class="dy-go" aria-hidden="true">\u203A</span></a></li>';
+      var kind = r.meta.commish === me.uid ? (r.meta.aiGyms ? "ai" : "commish") : (r.meta.status === "lobby" ? "leave" : "");
+      return '<li class="dy-myli">' + '<a class="dy-myrow" href="' + leagueUrl(r.code) + '"><span class="dy-myname">' + esc(r.meta.name) + '</span><span class="dy-mysub">' + esc(r.member.gym) + " \u00b7 " + esc(statusLabel(r.meta.status)) + '</span><span class="dy-go" aria-hidden="true">\u203A</span></a>' + (kind ? '<button type="button" class="lg-my-manage dy-manage" data-act="dy-manage" data-code="' + esc(r.code) + '" data-kind="' + kind + '" data-name="' + esc(r.meta.name) + '" aria-label="Manage ' + esc(r.meta.name) + '" aria-haspopup="dialog">\u22ef</button>' : "") + "</li>";
     }).join("") + '</ul><p class="dy-fine">' + myLeagues.length + " of " + MAX_SLOTS + " dynasty spots used.</p></div>";
   }
   function selectHtml(id, label, opts, val) {
@@ -789,6 +859,7 @@
     var fi = focusedInput(); if (fi && fi.id !== "fa-q" && fi.id !== "df-q") fi.blur();
     var act = b.getAttribute("data-act"), fid = b.getAttribute("data-fid");
     if (accountAction(act)) return;
+    if (act === "dy-manage") return openDynastyManage(b);
     if (act === "create-league") return createLeague();
     if (act === "create-ai") return createAiLeague();
     if (act === "ai-inc") return setAiGyms(aiTarget() + 1);
