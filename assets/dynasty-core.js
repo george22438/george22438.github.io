@@ -5,8 +5,8 @@
   else root.TGRDynasty = factory();
 })(typeof self !== "undefined" ? self : this, function () {
   "use strict";
-  var MAX_ROSTER = 40;
-  var ROUND_CHOICES = [10, 20, 30, 40];
+  var MAX_ROSTER = 20; // fighters per gym (slots s01..s20)
+  var DRAFT_ROUNDS = 20; // the snake draft is always 20 rounds, so every gym ends the draft with MAX_ROSTER fighters
   var CLOCK_CHOICES = [30, 60, 90, 120];
   var MAX_COACHES = 12;
   // Per fight, for the gym that rostered the fighter when the fight happened (mirrors the Pick'em tiers).
@@ -77,7 +77,7 @@
     var top = list.slice(0, 3), r = rand();
     return top[top.length === 1 || r < 0.6 ? 0 : top.length === 2 || r < 0.85 ? 1 : 2];
   }
-  return { MAX_ROSTER: MAX_ROSTER, ROUND_CHOICES: ROUND_CHOICES, CLOCK_CHOICES: CLOCK_CHOICES, MAX_COACHES: MAX_COACHES, POINTS: POINTS, RULES: RULES,
+  return { MAX_ROSTER: MAX_ROSTER, DRAFT_ROUNDS: DRAFT_ROUNDS, CLOCK_CHOICES: CLOCK_CHOICES, MAX_COACHES: MAX_COACHES, POINTS: POINTS, RULES: RULES,
     pointsFor: pointsFor, pad2: pad2, seatId: seatId, slotId: slotId, snakeTurns: snakeTurns, firstOpenSlot: firstOpenSlot, rosterCount: rosterCount, isLocked: isLocked, bestAvailable: bestAvailable,
     AI_GYMS: AI_GYMS, AI_STYLES: AI_STYLES, AI_STYLE_BLURB: AI_STYLE_BLURB, makeAiGyms: makeAiGyms, aiPick: aiPick };
 });

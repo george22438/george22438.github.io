@@ -97,7 +97,7 @@
     }).join("") + "</ul>" +
       '<p class="dy-fine">Every fight a fighter on your gym has counts, UFC and boxing. Points go to the gym that had the fighter when the fight happened; dropping him later doesn\'t remove them. Totals can go negative.</p>' +
       '<p class="dy-fine">Season ' + esc(SEASON.season) + ": cards from Jan 1 through " + esc(SEASON.seasonEndLabel || "UFC's last card of the year") + ". Most points wins the championship. It's a dynasty: gyms keep their fighters next season and points reset.</p>" +
-      '<p class="dy-fine">Free agency: any fighter not on a gym is a free agent. Drop and add any time you have an open spot (40 max). Fighters lock when their card starts and unlock once results are in.</p></div>';
+      '<p class="dy-fine">Free agency: any fighter not on a gym is a free agent. Drop and add any time you have an open spot (20 max). Fighters lock when their card starts and unlock once results are in.</p></div>';
   }
 
   // ---------- Firebase + account (same username + PIN as Pick'em / Fantasy)
@@ -254,10 +254,9 @@
     return '<div class="dy-card" id="dy-create"><h2 class="dy-h2">Start a dynasty league</h2>' +
       '<label class="dy-field"><span>League name</span><input id="dy-lname" type="text" maxlength="32" placeholder="e.g. Fresno Fight Club" /></label>' +
       '<label class="dy-field"><span>Your gym name</span><input id="dy-gname" type="text" maxlength="24" placeholder="e.g. Body Shot Barn" /></label>' +
-      '<div class="dy-grid3">' + selectHtml("dy-coaches", "Max coaches", coachOpts, 8) +
-      selectHtml("dy-rounds", "Draft rounds", D.ROUND_CHOICES.map(function (r) { return [r, r + " rounds"]; }), 40) +
+      '<div class="dy-grid2">' + selectHtml("dy-coaches", "Max coaches", coachOpts, 8) +
       selectHtml("dy-clock", "Pick clock", D.CLOCK_CHOICES.map(function (c) { return [c, c + " sec"]; }), 120) + "</div>" +
-      '<p class="dy-fine">Gyms hold up to 40 fighters. Fewer draft rounds leaves open spots to fill from free agency.</p>' +
+      '<p class="dy-fine">20-round draft, gyms hold 20 fighters. The draft ends when every gym has 20.</p>' +
       '<button type="button" class="lg-btn dy-btn-big" data-act="create-league">Create league</button><p class="lg-status" id="dy-create-status" role="status"></p></div>' +
       '<div class="dy-card"><h2 class="dy-h2">Have a code?</h2><div class="lg-row"><input id="dy-code" type="text" maxlength="10" autocapitalize="characters" placeholder="League code" /><button type="button" class="lg-btn" data-act="goto-code">Open</button></div><p class="lg-status" id="dy-code-status" role="status"></p></div>';
   }
@@ -265,7 +264,7 @@
     var aiOpts = []; for (var i = 1; i <= D.MAX_COACHES - 1; i++) aiOpts.push([i, plural(i, "A.I. gym")]);
     return '<div class="dy-card dy-aicard" id="dy-ai"><h2 class="dy-h2">Play against A.I.</h2><p class="dy-fine">No friends needed: draft against A.I. gyms right now. No pick clock when it\'s just you. A.I. gyms score like everyone else and keep their rosters all season.</p>' +
       '<label class="dy-field"><span>Your gym name</span><input id="dy-ai-gym" type="text" maxlength="24" placeholder="e.g. Iron Chin Academy" /></label>' +
-      '<div class="dy-grid2">' + selectHtml("dy-ai-n", "Opponents", aiOpts, 7) + selectHtml("dy-ai-rounds", "Draft rounds", D.ROUND_CHOICES.map(function (r) { return [r, r + " rounds"]; }), 20) + "</div>" +
+      selectHtml("dy-ai-n", "Opponents", aiOpts, 7) + '<p class="dy-fine">20-round draft, gyms hold 20 fighters. The draft ends when every gym has 20.</p>' +
       '<button type="button" class="lg-btn dy-btn-big" data-act="create-ai">Play against A.I.</button><p class="lg-status" id="dy-ai-status" role="status"></p></div>';
   }
   function hubHtml() {
@@ -283,14 +282,14 @@
     var name = ($("dy-lname").value || "").trim(), gym = ($("dy-gname").value || "").trim();
     var e = nameError(name, 3, 32, "League name") || nameError(gym, 2, 24, "Gym name");
     if (e) return setStatus("dy-create-status", e, "err");
-    var coaches = Number($("dy-coaches").value) || 8, rounds = Number($("dy-rounds").value) || 40, clock = Number($("dy-clock").value) || 120;
+    var coaches = Number($("dy-coaches").value) || 8, rounds = D.DRAFT_ROUNDS, clock = Number($("dy-clock").value) || 120;
     writeNewLeague({ name: name, gym: gym, coaches: coaches, rounds: rounds, clock: clock, ai: 0 }, "dy-create-status", "#league");
   }
   function createAiLeague() {
     var gym = ($("dy-ai-gym").value || "").trim();
     var e = nameError(gym, 2, 24, "Gym name");
     if (e) return setStatus("dy-ai-status", e, "err");
-    var n = Math.max(1, Math.min(D.MAX_COACHES - 1, Number($("dy-ai-n").value) || 7)), rounds = Number($("dy-ai-rounds").value) || 20;
+    var n = Math.max(1, Math.min(D.MAX_COACHES - 1, Number($("dy-ai-n").value) || 7)), rounds = D.DRAFT_ROUNDS;
     writeNewLeague({ name: "Play against A.I.", gym: gym, coaches: n + 1, rounds: rounds, clock: 120, ai: n }, "dy-ai-status", "#draft");
   }
   function writeNewLeague(o, statusId, hash) {
@@ -413,7 +412,7 @@
   function headerHtml() {
     var m = meta();
     return '<header class="dy-head"><div class="dy-head-row"><h1 class="dy-title">' + esc(m.name) + '</h1><span class="dy-chip dy-chip-st dy-st-' + esc(m.status) + '">' + esc(statusLabel(m.status)) + "</span></div>" +
-      '<p class="dy-head-sub">' + plural(gymList().length, "gym") + " \u00b7 " + esc(m.rounds) + "-round draft \u00b7 Season " + esc(m.season || SEASON.season) + (myMember() ? " \u00b7 You: <strong>" + esc(myMember().gym) + "</strong>" : "") + "</p></header>";
+      '<p class="dy-head-sub">' + plural(gymList().length, "gym") + " \u00b7 " + roundsOf(m) + "-round draft \u00b7 Season " + esc(m.season || SEASON.season) + (myMember() ? " \u00b7 You: <strong>" + esc(myMember().gym) + "</strong>" : "") + "</p></header>";
   }
   function msgHtml() { return ui.msg ? '<p class="dy-msg dy-msg-' + (ui.msg.kind || "ok") + '" role="status">' + esc(ui.msg.text) + "</p>" : ""; }
   function flash(text, kind) { ui.msg = { text: text, kind: kind }; render(); clearTimeout(flash._t); flash._t = setTimeout(function () { ui.msg = null; render(); }, 4000); }
@@ -442,7 +441,7 @@
         var ro = rosterOf(r.tid).map(function (x) { var f = fighter(x.f); return fighterRowHtml(f, { right: '<span class="dy-pts ' + ((fp[f.id] || 0) > 0 ? "dy-pos" : (fp[f.id] || 0) < 0 ? "dy-neg" : "") + '">' + signed(fp[f.id] || 0) + "</span>" }); }).join("");
         body = '<ul class="dy-flist dy-flist-in">' + (ro || '<li class="dy-empty">No fighters yet.</li>') + "</ul>";
       }
-      return '<li class="dy-srow' + (mine ? " mine" : "") + (open ? " open" : "") + (isBot(r.tid) ? " ai" : "") + '"><button type="button" class="dy-sbtn" data-act="open-gym" data-tid="' + r.tid + '" aria-expanded="' + open + '"><span class="dy-rank">' + r.rank + '</span><span class="dy-sgym"><strong>' + esc(r.gym) + "</strong><span>" + esc(r.coach) + " \u00b7 " + r.n + "/40 \u00b7 " + r.w + "-" + r.l + (r.d ? "-" + r.d : "") + '</span></span><span class="dy-spts">' + signed(r.pts) + "<small>pts</small></span></button>" + body + "</li>";
+      return '<li class="dy-srow' + (mine ? " mine" : "") + (open ? " open" : "") + (isBot(r.tid) ? " ai" : "") + '"><button type="button" class="dy-sbtn" data-act="open-gym" data-tid="' + r.tid + '" aria-expanded="' + open + '"><span class="dy-rank">' + r.rank + '</span><span class="dy-sgym"><strong>' + esc(r.gym) + "</strong><span>" + esc(r.coach) + " \u00b7 " + r.n + "/" + D.MAX_ROSTER + " \u00b7 " + r.w + "-" + r.l + (r.d ? "-" + r.d : "") + '</span></span><span class="dy-spts">' + signed(r.pts) + "<small>pts</small></span></button>" + body + "</li>";
     }).join("") + "</ol></div>";
     var cards = Object.keys(scored).map(function (k) { return scored[k]; }).sort(function (a, b) { return String(b.date).localeCompare(String(a.date)); });
     if (cards.length) h += '<div class="dy-card"><h3>Scored cards</h3><ul class="dy-mini">' + cards.map(function (c) { return "<li>" + esc(c.name) + ' <span class="lg-muted">' + esc(c.date) + "</span></li>"; }).join("") + "</ul></div>";
@@ -459,8 +458,8 @@
     var h = '<div class="dy-card dy-gymhead">' + (ui.editGym ?
       '<label class="dy-field"><span>Gym name</span><input id="dy-gym-name" type="text" maxlength="24" value="' + esc(mm.gym) + '" /></label><div class="dy-row2"><button type="button" class="lg-btn" data-act="save-gym">Save</button><button type="button" class="lg-btn lg-btn-ghost" data-act="cancel-gym">Cancel</button></div><p class="lg-status" id="dy-gym-status"></p>' :
       '<div class="dy-gymtitle"><h2>' + esc(mm.gym) + '</h2><button type="button" class="dy-iconbtn" data-act="edit-gym" aria-label="Rename gym">\u270E</button></div>') +
-      '<div class="dy-meter" aria-label="' + ro.length + ' of 40 roster spots"><span style="width:' + Math.round((ro.length / 40) * 100) + '%"></span></div>' +
-      '<div class="dy-gymstats"><span><strong>' + ro.length + "</strong>/40 fighters</span><span><strong>" + signed(sc.pts || 0) + "</strong> pts</span><span><strong>" + (sc.w || 0) + "-" + (sc.l || 0) + "</strong> W-L</span></div></div>";
+      '<div class="dy-meter" aria-label="' + ro.length + ' of ' + D.MAX_ROSTER + ' roster spots"><span style="width:' + Math.min(100, Math.round((ro.length / D.MAX_ROSTER) * 100)) + '%"></span></div>' +
+      '<div class="dy-gymstats"><span><strong>' + ro.length + "</strong>/" + D.MAX_ROSTER + " fighters</span><span><strong>" + signed(sc.pts || 0) + "</strong> pts</span><span><strong>" + (sc.w || 0) + "-" + (sc.l || 0) + "</strong> W-L</span></div></div>";
     if (!canMove()) h += '<p class="dy-note">' + (meta().status === "lobby" ? "Your roster fills in the draft. Adds and drops open once the draft is done." : "Draft in progress. Adds and drops open once the draft is done.") + "</p>";
     var sport = ui.gymSport;
     h += '<div class="dy-seg dy-seg-wide" role="group" aria-label="Sport">' + [["all", "All " + ro.length], ["ufc", "UFC"], ["boxing", "Boxing"]].map(function (o) { return '<button type="button" class="dy-seg-btn' + (sport === o[0] ? " on" : "") + '" data-act="gym-sport" data-v="' + o[0] + '">' + o[1] + "</button>"; }).join("") + "</div>";
@@ -490,7 +489,7 @@
       }
       return fighterRowHtml(f, { right: right });
     }).join("");
-    return '<p class="dy-count">' + plural(rows.length, "free agent") + (full ? ' \u00b7 <span class="dy-neg">Your gym is full (40). Swap to add.</span>' : "") + "</p>" +
+    return '<p class="dy-count">' + plural(rows.length, "free agent") + (full ? ' \u00b7 <span class="dy-neg">Your gym is full (' + D.MAX_ROSTER + '). Swap to add.</span>' : "") + "</p>" +
       '<ul class="dy-flist">' + (shown || '<li class="dy-empty">No free agents match.</li>') + "</ul>" +
       (rows.length > ui.faLimit ? '<button type="button" class="lg-btn lg-btn-ghost dy-more" data-act="fa-more">Show more (' + (rows.length - ui.faLimit) + ")</button>" : "");
   }
@@ -564,7 +563,7 @@
     var m = meta(), gl = gymList();
     if (m.status === "lobby") {
       var ai = aiTarget(), humans = gl.length, total = humans + ai, maxAi = Math.max(0, (Number(m.maxCoaches) || 2) - humans), solo = humans === 1 && ai > 0;
-      var h = '<div class="dy-card"><h2 class="dy-h2">Live snake draft</h2><p>' + esc(m.rounds) + " rounds \u00b7 " + (solo ? "no pick clock (just you vs A.I.)" : esc(m.clock) + "-second pick clock") + " \u00b7 order snakes each round." + (solo ? "" : " When the clock runs out, the best available fighter is picked automatically.") + "</p>" +
+      var h = '<div class="dy-card"><h2 class="dy-h2">Live snake draft</h2><p>' + roundsOf(m) + " rounds, every gym ends with " + D.MAX_ROSTER + " fighters \u00b7 " + (solo ? "no pick clock (just you vs A.I.)" : esc(m.clock) + "-second pick clock") + " \u00b7 order snakes each round." + (solo ? "" : " When the clock runs out, the best available fighter is picked automatically.") + "</p>" +
         '<h3>Draft order</h3><ol class="dy-order">' + gl.map(function (g) { return "<li><strong>" + esc(g.gym) + "</strong> <span class=\"lg-muted\">" + esc(g.name) + "</span></li>"; }).join("") +
         (ai ? '<li class="dy-order-ai"><strong>+ ' + plural(ai, "A.I. gym") + '</strong> <span class="lg-muted">named and placed at random when the draft starts</span></li>' : "") + "</ol>";
       if (isCommish()) {
@@ -588,8 +587,8 @@
     if (!myMember()) h += joinHtml();
     h += '<div class="dy-card dy-invite"><h2 class="dy-h2">Invite friends</h2><p class="dy-fine">Send this link. Friends sign in with their Pick\'em username and claim a gym' + (lobby ? "" : " (joining is closed once the draft starts)") + '.</p><div class="dy-code">' + esc(L.code) + '</div><input class="dy-link" id="dy-link" readonly value="' + esc(absLeagueUrl(L.code)) + '" aria-label="Invite link" /><div class="dy-row2"><button type="button" class="lg-btn" data-act="copy">Copy link</button>' + (navigator.share ? '<button type="button" class="lg-btn lg-btn-ghost" data-act="share">Share</button>' : "") + '</div><p class="lg-status" id="dy-copy-status" role="status"></p></div>';
     h += '<div class="dy-card"><h3>Settings</h3>';
-    if (lobby && isCommish()) h += '<div class="dy-grid2">' + selectHtml("dy-set-rounds", "Draft rounds", D.ROUND_CHOICES.map(function (r) { return [r, r + " rounds"]; }), m.rounds) + selectHtml("dy-set-clock", "Pick clock", D.CLOCK_CHOICES.map(function (c) { return [c, c + " sec"]; }), m.clock) + '</div><p class="dy-fine">Max ' + m.maxCoaches + " coaches. Settings lock when the draft starts.</p>";
-    else h += '<ul class="dy-mini"><li>Coaches: ' + gl.length + " of " + esc(m.maxCoaches) + "</li><li>Draft: " + esc(m.rounds) + " rounds, " + esc(m.clock) + "-second clock</li><li>Roster max: 40 fighters</li><li>Commissioner: " + esc(m.commishName) + "</li></ul>";
+    if (lobby && isCommish()) h += '<div class="dy-grid2">' + selectHtml("dy-set-clock", "Pick clock", D.CLOCK_CHOICES.map(function (c) { return [c, c + " sec"]; }), m.clock) + '</div><p class="dy-fine">20-round draft, gyms hold 20 fighters. Max ' + m.maxCoaches + " coaches. Settings lock when the draft starts.</p>";
+    else h += '<ul class="dy-mini"><li>Coaches: ' + gl.length + " of " + esc(m.maxCoaches) + "</li><li>Draft: " + roundsOf(m) + " rounds, " + esc(m.clock) + "-second clock</li><li>Roster max: " + D.MAX_ROSTER + " fighters</li><li>Commissioner: " + esc(m.commishName) + "</li></ul>";
     h += "</div>";
     h += '<div class="dy-card"><h3>Coaches</h3><ul class="dy-coaches">' + gl.map(function (g) {
       var kick = lobby && isCommish() && g.uid && g.uid !== me.uid ? '<button type="button" class="dy-btn dy-btn-ghost" data-act="kick" data-uid="' + esc(g.uid) + '" data-tid="' + g.tid + '">Remove</button>' : "";
@@ -717,11 +716,13 @@
     p["userDynasty/" + me.uid + "/" + mm.slot] = null;
     rdb.ref().update(p).then(function () { location.href = "/dynasty/"; }).catch(function () { flash("Couldn't leave right now.", "err"); });
   }
+  /** rounds to show: lobby leagues always start a 20-round draft; a draft already underway keeps what it was started with */
+  function roundsOf(m) { return m.status === "lobby" ? D.DRAFT_ROUNDS : esc(Number(m.rounds) || D.DRAFT_ROUNDS); }
   function rnd() { var a = new Uint32Array(1); crypto.getRandomValues(a); return a[0] / 4294967296; }
   function startDraft() {
     var gl = gymList(), m = meta(), ai = aiTarget();
     if (gl.length + ai < 2) return;
-    var order = gl.map(function (g) { return g.tid; }), rounds = Number(m.rounds) || 40, clock = Number(m.clock) || 120;
+    var order = gl.map(function (g) { return g.tid; }), rounds = D.DRAFT_ROUNDS, clock = Number(m.clock) || 120; // always 20 rounds, whatever an older league had saved
     var botSeats = [], taken = seats();
     for (var i = 1; i <= (Number(m.maxCoaches) || 2) && botSeats.length < ai; i++) { var sid = D.seatId(i); if (!taken[sid]) botSeats.push(sid); }
     var newBots = botSeats.length ? D.makeAiGyms(botSeats, rnd) : null;
@@ -730,7 +731,7 @@
     var turns = D.snakeTurns(order, rounds), solo = gl.length === 1 && botSeats.length > 0;
     var dm = { status: "drafting", order: order, turns: turns, pickIndex: 0, total: turns.length, rounds: rounds, clock: clock, deadline: serverNow() + WARMUP_MS + clock * 1000, startedAt: sv() };
     if (solo) dm.noClock = true;
-    var p = { draft: { meta: dm }, "meta/status": "drafting" };
+    var p = { draft: { meta: dm }, "meta/status": "drafting", "meta/rounds": rounds };
     if (newBots) p.bots = newBots;
     setStatus("dy-start-status", "Starting\u2026");
     LREF().update(p).then(function () { ui.tab = "draft"; render(); }).catch(function () { setStatus("dy-start-status", "Couldn't start the draft. Try again.", "err"); });
@@ -812,9 +813,9 @@
     if (act === "df-more") { ui.dfLimit += 30; refreshLists(); return; }
     if (act === "cancel") { ui.confirm = null; refreshOrRender(); return; }
     if (act === "add" || act === "drop" || act === "pick") { ui.confirm = act + ":" + fid; refreshOrRender(); return; }
-    if (act === "add-yes") { ui.confirm = null; addFighter(fid).then(function () { flash(fighter(fid).n + " joined your gym.", "ok"); }).catch(function (err) { flash(err && err.message === "full" ? "Your gym is full (40). Drop someone first." : "Couldn't add " + fighter(fid).n + ". He may have just been taken or locked.", "err"); }); return; }
+    if (act === "add-yes") { ui.confirm = null; addFighter(fid).then(function () { flash(fighter(fid).n + " joined your gym.", "ok"); }).catch(function (err) { flash(err && err.message === "full" ? "Your gym is full (" + D.MAX_ROSTER + "). Drop someone first." : "Couldn't add " + fighter(fid).n + ". He may have just been taken or locked.", "err"); }); return; }
     if (act === "drop-yes") { ui.confirm = null; dropFighter(fid).then(function () { flash(fighter(fid).n + " is now a free agent.", "ok"); }).catch(function () { flash("Couldn't drop " + fighter(fid).n + ". He may be locked for a fight.", "err"); }); return; }
-    if (act === "swap") { ui.swapFor = fid; render(); return; }
+    if (act === "swap") { ui.swapFor = fid; var sf = focusedInput(); if (sf) sf.blur(); render(true); return; } // a focused search box would otherwise swallow the sheet (phones keep it focused on a button tap)
     if (act === "swap-close") { ui.swapFor = null; render(); return; }
     if (act === "swap-yes") { var add = ui.swapFor; ui.swapFor = null; addFighter(add, fid).then(function () { flash("Swapped: + " + fighter(add).n + ", \u2212 " + fighter(fid).n + ".", "ok"); }).catch(function () { flash("Couldn't make that swap. Someone may be locked or already taken.", "err"); }); return; }
     if (act === "pick-yes") { ui.confirm = null; pending = true; pickFighter(fid, false).then(function () { pending = false; }).catch(function () { pending = false; flash("That pick didn't go through. Try again.", "err"); }); return; }
@@ -828,7 +829,7 @@
     var id = e.target.id;
     if (id === "fa-div") { ui.faDiv = e.target.value; ui.faLimit = 40; e.target.blur(); render(); }
     if (id === "dy-automine") { try { localStorage.setItem("tgrDynAuto:" + L.code, e.target.checked ? "1" : "0"); } catch (x) {} }
-    if ((id === "dy-set-rounds" || id === "dy-set-clock") && isCommish()) { e.target.blur(); LREF().child("meta/" + (id === "dy-set-rounds" ? "rounds" : "clock")).set(Number(e.target.value)).catch(function () { flash("Couldn't change that setting.", "err"); }); }
+    if (id === "dy-set-clock" && isCommish()) { e.target.blur(); LREF().child("meta/clock").set(Number(e.target.value)).catch(function () { flash("Couldn't change that setting.", "err"); }); }
   });
   app.addEventListener("keydown", function (e) {
     if (e.key !== "Enter") return;
