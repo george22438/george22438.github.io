@@ -150,7 +150,14 @@
     return Array.isArray(v) ? v.filter(Boolean) : Object.keys(v).map(function (k) { return v[k]; }).filter(Boolean);
   }
   // Standings math lives in league-scoring.js (the same file finalize uses on the box).
-  function computeStandings() { return SCR.computeStandings(L.draft, L.stats, L.points, L.members, L.scoring, sportOf(L.meta)); }
+  // Gyms handed to the A.I. after the draft started (handoffs/<seat>) count as A.I. teams in standings.
+  function withHandoffs(draft, handoffs) {
+    if (!draft || !handoffs || !Object.keys(handoffs).length) return draft;
+    var teams = Object.assign({}, draft.teams || {});
+    Object.keys(handoffs).forEach(function (st) { if (handoffs[st]) teams[st] = Object.assign({}, teams[st] || {}, { ai: true, owner: "AI" }); });
+    return Object.assign({}, draft, { teams: teams });
+  }
+  function computeStandings() { return SCR.computeStandings(withHandoffs(L.draft, L.handoffs), L.stats, L.points, L.members, L.scoring, sportOf(L.meta)); }
 
   // ---------- Scoring settings (custom scoring per league)
   var SC_EDIT = {}; // in-progress form values by form prefix, so re-renders don't wipe what's typed
@@ -413,6 +420,116 @@
       });
     }).catch(function () { myLeagues = []; myHistory = []; myHistRaw = {}; });
   }
+  // ---------- Manage a league from "My leagues" (Dec 14, 2026): delete, hand gym to A.I., remove from list
+  function manageBtn(code, kind, name, past) {
+    return '<button type="button" class="lg-my-manage" data-act="my-manage" data-code="' + esc(code) + '" data-kind="' + kind + '"' + (past ? ' data-past="1"' : "") + ' data-name="' + esc(name || "this league") + '" aria-label="Manage ' + esc(name || "league") + '" aria-haspopup="dialog">\u22ef</button>';
+  }
+  var SHEET = null;
+  function closeSheet() {
+    Array.prototype.forEach.call(document.querySelectorAll(".lg-sheet, .lg-sheet-bg"), function (el) { el.remove(); });
+    document.body.style.overflow = SHEET ? SHEET.prevOverflow : "";
+    SHEET = null;
+  }
+  function openSheet(o) {
+    closeSheet();
+    SHEET = { prevOverflow: document.body.style.overflow, busy: false };
+    document.body.style.overflow = "hidden";
+    var bg = document.createElement("div"); bg.className = "lg-sheet-bg"; bg.setAttribute("data-sheet-close", "1");
+    var sh = document.createElement("div"); sh.className = "lg-sheet"; sh.setAttribute("role", "dialog"); sh.setAttribute("aria-modal", "true"); sh.setAttribute("aria-labelledby", "lg-sheet-title");
+    sh.innerHTML = '<h2 id="lg-sheet-title">' + esc(o.title) + "</h2><p>" + o.body + "</p>" +
+      '<div class="lg-sheet-actions"><button type="button" class="lg-btn lg-sheet-danger" data-sheet-go="1">' + esc(o.confirm) + "</button>" +
+      '<button type="button" class="lg-btn lg-sheet-cancel" data-sheet-close="1">Cancel</button></div><p class="lg-status" id="lg-sheet-status" role="status"></p>';
+    document.body.appendChild(bg); document.body.appendChild(sh);
+    sh.addEventListener("click", function (e) {
+      var t = e.target.closest("[data-sheet-go]");
+      if (!t || !SHEET || SHEET.busy) return;
+      SHEET.busy = true; t.disabled = true;
+      setStatus("lg-sheet-status", "Working\u2026", "");
+      o.run().then(function () { closeSheet(); return loadMyLeagues(); }).then(function () { render(); })
+        .catch(function (err) { if (SHEET) SHEET.busy = false; t.disabled = false; setStatus("lg-sheet-status", (err && err.userMsg) || "That didn't work. Check your connection and try again.", "err"); });
+    });
+    var cancel = sh.querySelector(".lg-sheet-cancel"); if (cancel) cancel.focus();
+  }
+  document.addEventListener("click", function (e) {
+    if (SHEET && e.target.closest && e.target.closest("[data-sheet-close]")) closeSheet();
+  });
+  document.addEventListener("keydown", function (e) { if (e.key === "Escape" && SHEET) closeSheet(); });
+  function fail(msg) { var e = new Error(msg); e.userMsg = msg; return e; }
+  function clearMySlots(code) {
+    return rdb.ref("userLeagues/" + me.uid).once("value").then(function (s) {
+      var slots = s.val() || {}, p = {};
+      Object.keys(slots).forEach(function (k) { if (slots[k] === code) p[k] = null; });
+      return Object.keys(p).length ? rdb.ref("userLeagues/" + me.uid).update(p) : null;
+    });
+  }
+  function deleteLeague(code) {
+    // The commissioner (or the solo player) deletes the league for everyone. Other members' slots are freed
+    // the next time they load "My leagues" (a slot whose league is gone is removed automatically).
+    return rdb.ref("leagues/" + code + "/meta").once("value").then(function (s) {
+      var m = s.val();
+      if (!m) return null;
+      if (m.commish !== me.uid) throw fail("Only the commissioner can delete this league.");
+      return rdb.ref("leagues/" + code).remove();
+    }).then(function () { return clearMySlots(code); });
+  }
+  function handoffGym(code) {
+    return Promise.all([
+      rdb.ref("leagues/" + code + "/meta").once("value"),
+      rdb.ref("leagues/" + code + "/members/" + me.uid).once("value"),
+      rdb.ref("leagues/" + code + "/draft").once("value"),
+    ]).then(function (r) {
+      var m = r[0].val(), mm = r[1].val(), d = r[2].val();
+      if (!m) throw fail("This league no longer exists.");
+      if (!mm) throw fail("You're not in this league any more.");
+      if (m.commish === me.uid) throw fail("The commissioner can't hand off their gym. Delete the league instead.");
+      var p = {};
+      p["leagues/" + code + "/members/" + me.uid] = null;
+      if (mm.slot) p["userLeagues/" + me.uid + "/" + mm.slot] = null;
+      if (m.status === "lobby" || !d) {
+        // Lobby: free the seat and remember the gym; Start turns it into an A.I. team with the same name.
+        p["leagues/" + code + "/seats/" + mm.seat] = null;
+        p["leagues/" + code + "/handoffs/" + mm.seat] = { name: mm.team, strategy: "balanced", ai: true };
+      } else {
+        // Draft running or done: the seat stays taken, the gym keeps its roster, and handoffs/<seat> marks it
+        // A.I.-controlled (other players' draft rooms pick for it; standings show it as an A.I. team).
+        var t = (d.teams && d.teams[mm.seat]) || {};
+        p["leagues/" + code + "/handoffs/" + mm.seat] = { name: String(mm.team || t.name || mm.seat).slice(0, 24), strategy: t.strategy || "balanced", ai: true };
+      }
+      return rdb.ref().update(p);
+    });
+  }
+  function removeFromList(code) {
+    return rdb.ref("userLeagueHistory/" + me.uid + "/" + code).remove();
+  }
+  function openManage(b) {
+    var code = b.getAttribute("data-code"), kind = b.getAttribute("data-kind"), past = b.getAttribute("data-past") === "1";
+    var name = "<strong>" + esc(b.getAttribute("data-name")) + "</strong>";
+    if (kind === "past") {
+      var decide = function (solo) {
+        if (solo) openSheet({ title: "Delete this past A.I. game?", body: name + " will be deleted and removed from your past leagues and your profile history. This can't be undone.", confirm: "Delete league", run: function () { return deleteLeague(code).catch(function () {}).then(function () { return removeFromList(code); }); } });
+        else openSheet({ title: "Remove from my list?", body: name + " will be removed from your past leagues and your profile history. The league itself stays for the other players.", confirm: "Remove from my list", run: function () { return removeFromList(code); } });
+      };
+      if (past) {
+        rdb.ref("userLeagueHistory/" + me.uid + "/" + code + "/solo").once("value").then(function (s) { decide(s.val() === true); }).catch(function () { decide(false); });
+      } else {
+        var row = (myLeagues || []).filter(function (r) { return r.code === code; })[0];
+        var solo = !!(row && row.meta.solo);
+        if (solo && row.meta.commish === me.uid) openSheet({ title: "Delete this past A.I. game?", body: name + " will be deleted and removed from your list. This can't be undone.", confirm: "Delete league", run: function () { return deleteLeague(code); } });
+        else openSheet({ title: "Remove from my list?", body: name + " will be removed from your leagues list. The league itself stays for the other players.", confirm: "Remove from my list", run: function () {
+          return clearMySlots(code).then(function () { return rdb.ref("leagues/" + code + "/members/" + me.uid).once("value"); }).then(function () { return null; });
+        } });
+      }
+      return;
+    }
+    if (kind === "solo") {
+      openSheet({ title: "Delete this A.I. game?", body: name + " will be deleted and your A.I.-game spot freed, so you can start a new one.", confirm: "Delete league", run: function () { return deleteLeague(code); } });
+    } else if (kind === "commish") {
+      openSheet({ title: "Delete this league for everyone?", body: "You're the commissioner of " + name + ". Deleting it removes the league, its draft and its standings <strong>for every player</strong>, and frees everyone's league spot. This can't be undone.", confirm: "Delete league for everyone", run: function () { return deleteLeague(code); } });
+    } else {
+      openSheet({ title: "Hand your gym to A.I.?", body: "You'll leave " + name + " and your league spot is freed. Your gym stays in the league as an A.I.-controlled gym: it keeps its name and roster, and the A.I. drafts for it.", confirm: "Hand my gym to A.I.", run: function () { return handoffGym(code); } });
+    }
+  }
+
   function statusChip(meta, draftStatus) {
     if (meta.status === "archived") return '<span class="lg-chip">Final</span>';
     if (draftStatus === "complete") return '<span class="lg-chip lg-chip-done">Drafted</span>';
@@ -425,11 +542,13 @@
     var rows = myLeagues.map(function (r) {
       var card = cardByKey(r.meta.cardKey);
       var live = r.meta.status === "drafting" && r.draft !== "complete";
-      return '<li' + (live ? ' class="lg-my-live"' : '') + '><a href="' + leagueUrl(r.code) + '">' + (live ? '<span class="lg-my-dot" aria-hidden="true"></span>' : '') + '<strong>' + esc(r.meta.name) + '</strong> ' + statusChip(r.meta, r.draft) + (r.meta.solo ? ' <span class="lg-chip lg-chip-ai">vs A.I.</span>' : "") + (sportOf(r.meta) === "boxing" ? " " + sportChip("boxing") : "") +
-        '<span class="lg-muted">' + esc(card ? card.shortName + " \u00b7 " + card.dateLabel : r.meta.cardKey) + " \u00b7 " + esc(r.member.team) + (r.meta.commish === me.uid ? " \u00b7 Commissioner" : "") + "</span></a></li>";
+      var kind = r.meta.solo ? "solo" : r.meta.commish === me.uid ? "commish" : "member";
+      if (r.meta.status === "archived") kind = "past";
+      return '<li class="lg-my-row' + (live ? ' lg-my-live' : '') + '"><a href="' + leagueUrl(r.code) + '">' + (live ? '<span class="lg-my-dot" aria-hidden="true"></span>' : '') + '<strong>' + esc(r.meta.name) + '</strong> ' + statusChip(r.meta, r.draft) + (r.meta.solo ? ' <span class="lg-chip lg-chip-ai">vs A.I.</span>' : "") + (sportOf(r.meta) === "boxing" ? " " + sportChip("boxing") : "") +
+        '<span class="lg-muted">' + esc(card ? card.shortName + " \u00b7 " + card.dateLabel : r.meta.cardKey) + " \u00b7 " + esc(r.member.team) + (r.meta.commish === me.uid ? " \u00b7 Commissioner" : "") + '</span></a>' + manageBtn(r.code, kind, r.meta.name, false) + "</li>";
     }).join("");
     var hist = (myHistory || []).slice(0, compact ? 3 : 10).map(function (h) {
-      return '<li><a href="' + leagueUrl(h.code) + '"><strong>' + esc(h.name) + '</strong> <span class="lg-chip">Final</span></a></li>';
+      return '<li class="lg-my-row"><a href="' + leagueUrl(h.code) + '"><strong>' + esc(h.name) + '</strong> <span class="lg-chip">Final</span></a>' + manageBtn(h.code, "past", h.name, true) + "</li>";
     }).join("");
     return '<div class="lg-my"><p class="lg-my-kicker">Your leagues</p><div class="lg-my-head"><h2>My <em>leagues</em></h2>' + (compact ? '<a class="lg-profile-link lg-btn lg-btn-gold" href="/fantasy/profile/">My profile \u2192</a>' : "") + '</div>' +
       (rows ? '<ul class="lg-list">' + rows + "</ul>" : '<p class="lg-muted">You\'re not in a league yet.' + (compact ? ' <a href="/fantasy/leagues/">Create or join one \u2192</a>' : "") + "</p>") +
@@ -648,6 +767,11 @@
     var min = L.meta.solo ? Math.min(1, max) : 0;
     return { min: min, max: max };
   }
+  function lobbyHandoffs(members) {
+    var taken = (members || seatList()).map(function (m) { return m.seat; }), out = {};
+    Object.keys(L.handoffs || {}).forEach(function (st) { if (taken.indexOf(st) === -1 && L.handoffs[st]) out[st] = L.handoffs[st]; });
+    return out;
+  }
   function aiCount() {
     var b = aiBounds();
     var raw = L.meta.aiTeams != null ? Number(L.meta.aiTeams) : (L.meta.solo ? (L.meta.teamCount || 2) - humanCount() : 0);
@@ -756,8 +880,11 @@
     var n = members.length;
     var ai = aiCount();
     var bounds = aiBounds();
-    var total = n + ai;
-    var openSeats = L.meta.solo ? 0 : Math.max(0, L.meta.teamCount - n - ai);
+    var handedNow = lobbyHandoffs(members);
+    var handedN = Object.keys(handedNow).length;
+    var aiShown = Math.max(ai, handedN); // handed-off gyms stand in for planned A.I. teams
+    var total = n + aiShown;
+    var openSeats = L.meta.solo ? 0 : Math.max(0, L.meta.teamCount - n - aiShown);
     var soloHuman = !!L.meta.solo && n === 1;
     var pos = soloHuman ? chosenPos(total) : 0;
     if (soloHuman && pos) {
@@ -769,7 +896,8 @@
         else if (aiLeft-- > 0) rows += '<li class="lg-empty lg-ai-row"><span class="lg-pos">' + k + '</span><span class="lg-team"><strong>AI team' + AI_TAG + "</strong><span>Joins when the draft starts</span></span></li>";
       }
     } else {
-      for (var e = 0; e < ai; e++) rows += '<li class="lg-empty lg-ai-row"><span class="lg-pos">' + (n + e + 1) + '</span><span class="lg-team"><strong>AI team' + AI_TAG + "</strong><span>Joins when the draft starts</span></span></li>";
+      Object.keys(handedNow).forEach(function (st, e) { rows += '<li class="lg-empty lg-ai-row"><span class="lg-pos">' + (n + e + 1) + '</span><span class="lg-team"><strong>' + esc(handedNow[st].name) + AI_TAG + "</strong><span>Handed to the A.I. · joins when the draft starts</span></span></li>"; });
+      for (var e = handedN; e < ai; e++) rows += '<li class="lg-empty lg-ai-row"><span class="lg-pos">' + (n + e + 1) + '</span><span class="lg-team"><strong>AI team' + AI_TAG + "</strong><span>Joins when the draft starts</span></span></li>";
       for (var o = 0; o < openSeats; o++) rows += '<li class="lg-empty"><span class="lg-pos">' + (n + ai + o + 1) + '</span><span class="lg-team"><strong>Open seat</strong><span>Waiting for a friend\u2026</span></span></li>';
     }
     var h = '<section class="lg-panel"><h2>Draft <em>order</em></h2>';
@@ -1106,14 +1234,22 @@
     var humans = seatList().map(function (m) { return m.seat; });
     var order = humans.slice(), bots = {};
     var ai = aiCount();
-    if (humans.length + ai < 2) { L.err = L.meta.solo ? "Add at least one A.I. team." : "You need at least 2 teams (friends or A.I.)."; render(); return; }
+    var handed = {};
+    Object.keys(L.handoffs || {}).forEach(function (st) { if (humans.indexOf(st) === -1 && L.handoffs[st]) handed[st] = L.handoffs[st]; });
+    var handedSeats = Object.keys(handed);
+    if (humans.length + Math.max(ai, handedSeats.length) < 2) { L.err = L.meta.solo ? "Add at least one A.I. team." : "You need at least 2 teams (friends or A.I.)."; render(); return; }
     if (humans.length < 1) { L.err = "Join the league first."; render(); return; }
     if (!L.card) { L.err = "Card data is still loading. Try again in a second."; render(); return; }
-    if (ai) {
+    if (ai || handedSeats.length) {
       // The chosen number of A.I. teams take free seats, then the whole table is shuffled.
+      // Gyms handed to the A.I. in the lobby keep their seat and name. They take the place of planned A.I.
+      // teams so the table doesn't grow; any beyond that number are added.
       var free = [];
-      for (var i = 1; i <= L.meta.teamCount && free.length < ai; i++) if (humans.indexOf("t" + i) === -1) free.push("t" + i);
+      var extraAi = Math.max(0, ai - handedSeats.length);
+      for (var i = 1; i <= L.meta.teamCount && free.length < extraAi; i++) if (humans.indexOf("t" + i) === -1 && handedSeats.indexOf("t" + i) === -1) free.push("t" + i);
       bots = makeBots(free, sportOf(L.meta));
+      handedSeats.forEach(function (st) { bots[st] = { name: handed[st].name, strategy: handed[st].strategy || "balanced", ai: true }; });
+      free = free.concat(handedSeats);
       var posN = humans.length === 1 && L.meta.solo ? chosenPos(humans.length + ai) : 0;
       if (posN) {
         // Solo: you take your chosen spot; the A.I. teams are shuffled into the rest.
@@ -1188,7 +1324,7 @@
       roomCode: L.code,
       draftPath: "leagues/" + L.code + "/draft",
       crowned: [],
-      teams: d.meta.snakeOrder.map(function (s) { var m = bySeat[s] || {}; var t = (d.teams || {})[s] || {}; return { id: s, name: m.team || t.name || s, coach: m.name || t.owner || "", ai: !m.name && !!t.ai, strategy: t.strategy || null }; }),
+      teams: d.meta.snakeOrder.map(function (s) { var m = bySeat[s] || {}; var t = (d.teams || {})[s] || {}; return { id: s, name: m.team || t.name || s, coach: m.name || t.owner || "", ai: !m.name && (!!t.ai || !!(L.handoffs && L.handoffs[s])), strategy: t.strategy || (L.handoffs && L.handoffs[s] && L.handoffs[s].strategy) || null }; }),
       bouts: bouts,
       scoring: !SX(sportOf(L.meta)).boost || SCR.normalize(L.scoring).dog === "off" ? {} : { underdogBoost: { summary: dogSummary(SCR.normalize(L.scoring).dog), formula: { type: "banded", minLine: DOG.minLine, firstBandMax: DOG.firstBandMax, firstBandMult: DOG.firstBandMult, stepStart: DOG.stepStart, stepSize: DOG.stepSize, stepStartMult: DOG.stepStartMult, stepIncrement: DOG.stepIncrement } } },
       league: { code: L.code, sport: sportOf(L.meta), me: !!(d.me && d.me.combos), scoring: L.scoring || null, humanCount: d.meta.snakeOrder.filter(function (sd) { return !(d.teams && d.teams[sd] && d.teams[sd].ai); }).length, myTeamId: mine ? mine.seat : null, myName: mine ? mine.name : (me ? me.name : "Spectator") },
@@ -1326,7 +1462,7 @@
           PF.detail[code] = { roster: [], note: "The draft hasn't started yet.", opp: names.join(", ") };
           return;
         }
-        var st = SCR.computeStandings(lg.draft, r[0].val(), r[1].val(), members, lg.scoring || null, sportOf(lg.meta));
+        var st = SCR.computeStandings(withHandoffs(lg.draft, lg.handoffs), r[0].val(), r[1].val(), members, lg.scoring || null, sportOf(lg.meta));
         var mineT = st.filter(function (t) { return t.seat === mine.seat; })[0];
         var log = SCR.list(lg.draft.log), n = lg.draft.meta.snakeOrder.length, pool = lg.draft.pool || {};
         var roster = mineT ? mineT.fighters.map(function (f) {
@@ -1513,6 +1649,7 @@
       location.href = leagueUrl(c);
       return;
     }
+    if (act === "my-manage") return openManage(b);
     if (MODE === "league") leagueAct(act, b);
   }
   function captureScoring(px) {
@@ -1561,6 +1698,7 @@
     base.child("members").on("value", function (s) { L.members = s.val() || {}; if (!L.mounted) render(); else render(); });
     base.child("seats").on("value", function (s) { L.seats = s.val() || {}; if (!L.mounted) render(); });
     base.child("order").on("value", function (s) { L.order = s.val(); if (!L.mounted) render(); });
+    base.child("handoffs").on("value", function (s) { L.handoffs = s.val() || {}; if (!L.mounted) render(); });
     base.child("kicked").on("value", function (s) { L.kicked = s.val() || {}; if (!L.mounted) render(); });
     base.child("final").on("value", function (s) { var had = !!L.final; L.final = s.val(); if (!L.mounted || (!had && L.final)) { if (L.mounted && !had && L.final) location.reload(); else render(); } });
     base.child("draft").on("value", function (s) { L.draft = s.val(); render(); });

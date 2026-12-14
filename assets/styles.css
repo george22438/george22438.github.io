@@ -5260,3 +5260,58 @@ body.dy-has-tabs { padding-bottom: calc(72px + env(safe-area-inset-bottom, 0px))
 .dy-mycard .dy-mysub { color: #d4d4d8; }
 .dy-mycard .lg-muted { color: #cfcfd6; }
 .dy-mycard .dy-fine { color: #e4e4e7; font-weight: 600; }
+
+/* ---------- White league rows (Dec 14, 2026): white background, black text ---------- */
+.lg-my .lg-list a {
+  background: #ffffff;
+  color: #0a0a0b;
+  border-color: #d4d4d8;
+  border-left-color: var(--red);
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.35);
+}
+.lg-my .lg-list a strong { color: #0a0a0b; }
+.lg-my .lg-list a .lg-muted { color: #3f3f46; }
+.lg-my .lg-list a:hover, .lg-my .lg-list a:focus-visible { background: #f4f4f5; border-color: var(--red); }
+.lg-my .lg-list a .lg-chip { background: #e4e4e7; color: #27272a; }
+.lg-my .lg-list a .lg-chip-live { background: var(--red); color: #fff; }
+.lg-my .lg-list a .lg-chip-done { background: #fef3c7; color: #854d0e; }
+.lg-my .lg-list a .lg-chip-ai { background: #ede9fe; color: #5b21b6; }
+.lg-my .lg-list a .lg-sp-boxing { background: #fee2e2; color: #991b1b; border-color: #fca5a5; }
+.lg-my .lg-list-past a { background: #f4f4f5; border-color: #d4d4d8; border-left-color: #7a7a85; box-shadow: none; }
+.lg-my .lg-list-past a strong { color: #18181b; }
+.lg-my .lg-list-past a:hover, .lg-my .lg-list-past a:focus-visible { background: #e9e9ec; border-color: #a1a1aa; border-left-color: #71717a; }
+.lg-my .lg-my-live a { border-color: rgba(225, 6, 0, 0.55); border-left-color: var(--red); }
+.dy-mycard .dy-myrow { background: #ffffff; color: #0a0a0b; border-color: #d4d4d8; border-left-color: var(--red); }
+.dy-mycard .dy-mylist li:last-child .dy-myrow { border-bottom-color: #d4d4d8; border-left-color: var(--red); }
+.dy-mycard .dy-myname { color: #0a0a0b; }
+.dy-mycard .dy-mysub { color: #3f3f46; }
+.dy-mycard .dy-go { color: var(--red); }
+
+/* ---------- League row manage button + confirm sheet ---------- */
+.lg-my .lg-list > li.lg-my-row { display: flex; align-items: stretch; gap: 0.4rem; }
+.lg-my .lg-list > li.lg-my-row > a { flex: 1 1 auto; min-width: 0; }
+.lg-my-manage {
+  flex: 0 0 48px; min-width: 48px; min-height: 48px;
+  border-radius: 10px; border: 1px solid #d4d4d8; background: #ffffff; color: #18181b;
+  font: inherit; font-size: 1.5rem; font-weight: 900; line-height: 1; cursor: pointer;
+  display: inline-flex; align-items: center; justify-content: center; padding: 0;
+}
+.lg-list-past .lg-my-manage { background: #f4f4f5; }
+.lg-my-manage:hover, .lg-my-manage:focus-visible { border-color: var(--red); color: var(--red); }
+.lg-sheet-bg { position: fixed; inset: 0; background: rgba(0, 0, 0, 0.66); z-index: 1200; }
+.lg-sheet {
+  position: fixed; left: 0; right: 0; bottom: 0; z-index: 1201;
+  background: #1a1a1e; color: #f4f4f5; border-top: 4px solid var(--red);
+  border-radius: 16px 16px 0 0; padding: 1rem 1rem calc(1rem + env(safe-area-inset-bottom, 0px));
+  box-shadow: 0 -10px 30px rgba(0, 0, 0, 0.6); max-height: 88vh; overflow-y: auto;
+}
+.lg-sheet h2 { font-size: 1.3rem; margin: 0 0 0.5rem; color: #fff; }
+.lg-sheet p { margin: 0 0 0.75rem; line-height: 1.45; color: #e4e4e7; }
+.lg-sheet .lg-sheet-actions { display: grid; gap: 0.6rem; margin-top: 0.5rem; }
+.lg-sheet .lg-btn { min-height: 48px; width: 100%; font-size: 1rem; font-weight: 800; }
+.lg-sheet .lg-sheet-danger { background: var(--red); border-color: var(--red); color: #fff; }
+.lg-sheet .lg-sheet-cancel { background: transparent; border: 1px solid #52525b; color: #f4f4f5; }
+.lg-sheet .lg-status { margin: 0.4rem 0 0; }
+@media (min-width: 700px) {
+  .lg-sheet { left: 50%; right: auto; bottom: auto; top: 50%; transform: translate(-50%, -50%); width: min(440px, calc(100vw - 2rem)); border-radius: 16px; border: 1px solid #3f3f46; border-top: 4px solid var(--red); }
+}

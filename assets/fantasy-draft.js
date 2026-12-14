@@ -721,6 +721,17 @@
         var db = firebase.database();
         db.ref(".info/serverTimeOffset").on("value", function (sn) { serverOffset = Number(sn.val()) || 0; });
         adapter = new FirebaseAdapter(db, DRAFT_PATH);
+        // League gyms handed to the A.I. after the draft started (leagues/<code>/handoffs/<seat>): treat them as A.I.
+        // teams live, so the remaining players' draft rooms pick for them.
+        if (LEAGUE && LEAGUE.code && /^leagues\//.test(DRAFT_PATH)) {
+          db.ref("leagues/" + LEAGUE.code + "/handoffs").on("value", function (sn) {
+            var ho = sn.val() || {}, changed = false;
+            Object.keys(ho).forEach(function (st) {
+              if (ho[st] && !AI_IDS[st]) { AI_IDS[st] = true; AI_STRATEGY[st] = ho[st].strategy || "balanced"; changed = true; }
+            });
+            if (changed) { try { render(); } catch (e) {} try { maybeDriveBot(); } catch (e) {} }
+          });
+        }
         return "firebase";
       } catch (e) {
         console.warn("Firebase init failed, falling back to local preview", e);
