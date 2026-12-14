@@ -24,7 +24,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="../../assets/styles.css?v=d97a9f3666" />
+  <link rel="stylesheet" href="../../assets/styles.css?v=d3e85df42c" />
   <link rel="icon" type="image/png" sizes="64x64" href="/assets/favicon.png?v=3" />
   <link rel="icon" type="image/png" sizes="32x32" href="/assets/favicon-32.png?v=3" />
   <link rel="apple-touch-icon" href="/assets/apple-touch-icon.png?v=3" />
@@ -119,7 +119,7 @@
     <script type="application/json" id="lg-seed">{"mode":"league","firebase":{"apiKey":"AIzaSyAp35HRmrLS4LP5bdBJicTReVj-sQn_ij4","authDomain":"garcia-report-fantasy.firebaseapp.com","databaseURL":"https://garcia-report-fantasy-default-rtdb.firebaseio.com","projectId":"garcia-report-fantasy","storageBucket":"garcia-report-fantasy.firebasestorage.app","messagingSenderId":"473199676465","appId":"1:473199676465:web:d6ddbe9c1a24c4f8f69910"},"cards":[{"key":"fury-vs-joshua-2026-12-11","sport":"boxing","name":"Fury vs. Joshua","shortName":"Fury vs. Joshua","dateLabel":"Friday, Dec 11, 2026","lockAt":1797019200000,"fighters":24,"url":"/fantasy/cards/fury-vs-joshua-2026-12-11.json","open":null,"openStart":null,"mainEvent":"Tyson Fury vs. Anthony Joshua"},{"key":"ufc-335-2026-12-12","sport":"ufc","name":"UFC 335: Oliveira vs. Lopes","shortName":"UFC 335","dateLabel":"Saturday, Dec 12, 2026","lockAt":1797112800000,"fighters":20,"url":"/fantasy/cards/ufc-335-2026-12-12.json","open":null,"openStart":null,"mainEvent":"Charles Oliveira vs. Diego Lopes"},{"key":"haney-vs-paro-2026-12-19","sport":"boxing","name":"Haney vs. Paro","shortName":"Haney vs. Paro","dateLabel":"Saturday, Dec 19, 2026","lockAt":1797717600000,"fighters":10,"url":"/fantasy/cards/haney-vs-paro-2026-12-19.json","open":null,"openStart":null,"mainEvent":"Devin Haney vs. Liam Paro"},{"key":"ufc-fight-night-2027-01-16","sport":"ufc","name":"UFC Fight Night: Rodriguez vs. Garcia","shortName":"UFC Fight Night","dateLabel":"Saturday, Jan 16, 2027","lockAt":1800136800000,"fighters":26,"url":"/fantasy/cards/ufc-fight-night-2027-01-16.json","open":null,"openStart":null,"mainEvent":"Yair Rodriguez vs. Steve Garcia"}],"draftJs":"/assets/fantasy-draft.js?v=8d00ad50c9","retired":{"OPEN335":"Garcia Report Open"}}</script>
   </main>
 
-  <footer>
+  <footer id="site-footer">
     <div class="wrap footer-inner">
       <div>
         <div class="logo">
@@ -171,6 +171,80 @@
       document.addEventListener('keydown', function (e) {
         if (e.key === 'Escape' && nav.classList.contains('open')) { setOpen(false); btn.focus(); }
       });
+    })();
+  </script>
+  <nav class="tgr-tabbar" aria-label="Quick navigation">
+    <a class="tgr-tab" href="/"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10.5 12 3l9 7.5V21h-6v-6H9v6H3z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg><span>Home</span></a>
+    <a class="tgr-tab" href="/tiktok-snippets/"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M7 9h10M7 13h10M7 17h6" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg><span>News</span></a>
+    <a class="tgr-tab" href="/rankings/"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V11h4v9M10 20V5h4v15M16 20v-6h4v6" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg><span>Rankings</span></a>
+    <a class="tgr-tab on" href="/fantasy/" data-sheet="play" aria-haspopup="dialog" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4h10v4a5 5 0 0 1-10 0zM7 6H4v1a3 3 0 0 0 3 3M17 6h3v1a3 3 0 0 1-3 3M12 13v4M8 20h8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Play</span></a>
+    <a class="tgr-tab" href="#site-footer" data-sheet="more" aria-haspopup="dialog" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg><span>More</span></a>
+  </nav>
+  <div class="tgr-sheet-bg" hidden></div>
+  <div class="tgr-sheet" id="tgr-sheet-play" role="dialog" aria-modal="true" aria-label="Play" hidden>
+    <div class="tgr-sheet-head"><span class="tgr-grab" aria-hidden="true"></span><h2>Play</h2><button type="button" class="tgr-sheet-x" data-close aria-label="Close">✕</button></div>
+    <div class="tgr-tiles tgr-tiles-play">
+      <a class="tgr-tile" href="/pickem/"><strong>Fan Pick'em</strong><span>Pick every fight on the next card</span></a>
+      <a class="tgr-tile on" href="/fantasy/"><strong>Fantasy</strong><span>One card, one night. Draft and score</span></a>
+      <a class="tgr-tile" href="/dynasty/"><strong>Dynasty League</strong><span>Season-long gyms of fighters</span></a>
+      <a class="tgr-tile" href="/pickem/leaderboard/"><strong>Pick'em Leaderboard</strong></a>
+      <a class="tgr-tile" href="/fantasy/leaderboard/"><strong>Fantasy Leaderboard</strong></a>
+    </div>
+  </div>
+  <div class="tgr-sheet" id="tgr-sheet-more" role="dialog" aria-modal="true" aria-label="More" hidden>
+    <div class="tgr-sheet-head"><span class="tgr-grab" aria-hidden="true"></span><h2>More</h2><button type="button" class="tgr-sheet-x" data-close aria-label="Close">✕</button></div>
+    <div class="tgr-tiles">
+      <a class="tgr-tile" href="/ufc/"><strong>UFC / MMA</strong></a>
+      <a class="tgr-tile" href="/boxing/"><strong>Boxing</strong></a>
+      <a class="tgr-tile" href="/next-card/"><strong>Next UFC Card</strong></a>
+      <a class="tgr-tile" href="/next-boxing-card/"><strong>Next Boxing Card</strong></a>
+      <a class="tgr-tile" href="/live/"><strong>Live</strong></a>
+      <a class="tgr-tile" href="/interviews/"><strong>Interviews</strong></a>
+      <a class="tgr-tile" href="/fighters/"><strong>Fighters</strong></a>
+      <a class="tgr-tile" href="/film-room/"><strong>Film Room</strong></a>
+      <a class="tgr-tile" href="/judges-watchlist/"><strong>Judges Watchlist</strong></a>
+      <a class="tgr-tile" href="/about/"><strong>About</strong></a>
+    </div>
+    <p class="tgr-sheet-follow"><span class="follow-links">
+        <a class="follow-link follow-tiktok" href="https://www.tiktok.com/@the.garcia.report" target="_blank" rel="noopener me" aria-label="Follow The Garcia Report on TikTok"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" focusable="false"><path fill="currentColor" d="M16.6 2h-3.1v13.2a2.9 2.9 0 1 1-2.9-2.9c.3 0 .6 0 .9.1V9.2a6 6 0 1 0 5.1 5.9V8.6a7.6 7.6 0 0 0 4.4 1.4V6.9a4.5 4.5 0 0 1-4.4-4.9z"/></svg><span>TikTok</span></a>
+        <a class="follow-link follow-x" href="https://x.com/TheGarciaReport" target="_blank" rel="noopener me" aria-label="Follow The Garcia Report on X"><svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true" focusable="false"><path fill="currentColor" d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-4.714-6.231-5.401 6.231H2.744l7.727-8.835L1.254 2.25H8.08l4.253 5.622zm-1.161 17.52h1.833L7.084 4.126H5.117z"/></svg><span>X</span></a>
+      </span></p>
+  </div>
+  <script>
+    (function () {
+      var root = document.documentElement, header = document.querySelector('header.site-header');
+      function setHead() { if (header) root.style.setProperty('--tgr-head-h', header.offsetHeight + 'px'); }
+      setHead(); window.addEventListener('resize', setHead);
+      var bg = document.querySelector('.tgr-sheet-bg'), last = null;
+      function close() {
+        var any = false;
+        document.querySelectorAll('.tgr-sheet').forEach(function (s) { if (!s.hidden) any = true; s.classList.remove('open'); s.hidden = true; });
+        if (bg) bg.hidden = true;
+        document.body.classList.remove('tgr-sheet-open');
+        document.querySelectorAll('.tgr-tab[data-sheet]').forEach(function (t) { t.setAttribute('aria-expanded', 'false'); });
+        if (any && last) last.focus({ preventScroll: true });
+      }
+      function open(id, t) {
+        close();
+        var s = document.getElementById('tgr-sheet-' + id); if (!s) return;
+        s.hidden = false; if (bg) bg.hidden = false; last = t;
+        requestAnimationFrame(function () { requestAnimationFrame(function () { s.classList.add('open'); }); });
+        document.body.classList.add('tgr-sheet-open');
+        t.setAttribute('aria-expanded', 'true');
+        var f = s.querySelector('.tgr-tile'); if (f) f.focus({ preventScroll: true });
+      }
+      document.querySelectorAll('.tgr-tab[data-sheet]').forEach(function (t) {
+        t.addEventListener('click', function (e) {
+          if (window.matchMedia('(min-width: 900px)').matches) return;
+          e.preventDefault();
+          var id = t.getAttribute('data-sheet'), s = document.getElementById('tgr-sheet-' + id);
+          if (s && !s.hidden) { close(); return; }
+          open(id, t);
+        });
+      });
+      if (bg) bg.addEventListener('click', close);
+      document.querySelectorAll('.tgr-sheet [data-close]').forEach(function (b) { b.addEventListener('click', close); });
+      document.addEventListener('keydown', function (e) { if (e.key === 'Escape') close(); });
     })();
   </script>
   <script src="/assets/pwa.js?v=20261210" defer></script>
