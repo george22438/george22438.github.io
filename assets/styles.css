@@ -5418,3 +5418,15 @@ body.dy-has-tabs { padding-bottom: calc(72px + env(safe-area-inset-bottom, 0px))
 .dy-mu-empty p { margin: 0.3rem 0 0; }
 .dy-2x { display: inline-block; font-size: 0.62rem; font-weight: 900; background: #facc15; color: #1a1a1e; border-radius: 999px; padding: 0 0.35rem; margin-left: 0.25rem; vertical-align: middle; }
 @media (min-width: 900px) { .dy-mu-list { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+/* Matchups v2 (Dec 14, 2026): gym names on a high-contrast bar with league rank + record */
+.dy-mu-side .dy-mu-gym { width: 100%; align-items: center; gap: 0.2rem; margin-top: 0.2rem; }
+.dy-mu-gymbar { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 0.1rem 0.4rem; width: 100%; box-sizing: border-box; background: #fafafa; color: #111114; border-radius: 8px; padding: 0.25rem 0.4rem; line-height: 1.2; box-shadow: 0 1px 0 rgba(0, 0, 0, 0.35); }
+.dy-mu-gymname { font-size: 1rem; font-weight: 900; overflow-wrap: anywhere; min-width: 0; }
+.dy-mu-gymrr { font-size: 0.8rem; font-weight: 800; white-space: nowrap; color: #3f3f46; background: #e4e4e7; border-radius: 999px; padding: 0.05rem 0.4rem; }
+.dy-mu-side.mine .dy-mu-gymbar { background: #facc15; color: #1a1a1e; }
+.dy-mu-side.mine .dy-mu-gymrr { background: rgba(0, 0, 0, 0.14); color: #1a1a1e; }
+.dy-mu-coach { font-size: 0.72rem; color: #d4d4d8; overflow-wrap: anywhere; }
+.dy-mu-coach .dy-chip { font-size: 0.6rem; }
+.dy-mu-lbl-rr { display: inline-block; margin-left: 0.25rem; background: rgba(0, 0, 0, 0.35); color: #fff7d6; border-radius: 999px; padding: 0 0.4rem; letter-spacing: 0; }
+@media (min-width: 900px) { .dy-mu-gymname { font-size: 1.05rem; } }
