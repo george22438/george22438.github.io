@@ -708,6 +708,8 @@
     var r = muStandMap()[tid]; if (!r) return "";
     return "#" + r.rank + " \u00b7 " + r.w + "-" + r.l + (r.d ? "-" + r.d : "");
   }
+  // Human gyms link to the coach's public profile; A.I. gyms have no profile.
+  function muProfileUrl(g) { return g && !g.ai && g.uid && g.name ? "/fantasy/profile/?u=" + encodeURIComponent(String(g.name).replace(/ \(A\.I\.\)$/, "")) : ""; }
   function muSideHtml(f, sport, mineTid) {
     if (!f) return '<div class="dy-mu-side"><span class="dy-mu-name">TBA</span></div>';
     var tid = muOwner(f.id), g = tid ? muGym(tid) : null;
@@ -716,7 +718,7 @@
       '<span class="dy-mu-av" aria-hidden="true">' + esc(muInitials(f.name)) + "</span>" +
       '<span class="dy-mu-name">' + esc(f.name) + (mine ? ' <span class="dy-mu-you">Your fighter</span>' : "") + "</span>" +
       (f.record ? '<span class="dy-mu-rec">' + esc(f.record) + "</span>" : "") +
-      (g ? '<span class="dy-mu-gym"><span class="dy-mu-gymbar"><span class="dy-mu-gymname">' + esc(g.gym) + '</span><span class="dy-mu-gymrr">' + muRR(tid) + '</span></span><span class="dy-mu-coach">' + (g.ai ? '<span class="dy-chip dy-chip-ai">A.I.</span> ' : "") + esc(g.name || "") + "</span></span>"
+      (g ? '<span class="dy-mu-gym">' + (muProfileUrl(g) ? '<a class="dy-mu-gymbar dy-mu-gymlink" href="' + esc(muProfileUrl(g)) + '" aria-label="' + esc(g.gym) + ' \u2014 view ' + esc(g.name || "") + '\'s profile"><span class="dy-mu-gymname">' + esc(g.gym) + '</span><span class="dy-mu-gymrr">' + muRR(tid) + '</span><span class="dy-mu-go" aria-hidden="true">\u203a</span></a>' : '<span class="dy-mu-gymbar"><span class="dy-mu-gymname">' + esc(g.gym) + '</span><span class="dy-mu-gymrr">' + muRR(tid) + '</span></span>') + '<span class="dy-mu-coach">' + (g.ai ? '<span class="dy-chip dy-chip-ai">A.I.</span> ' : "") + esc(g.name || "") + "</span></span>"
          : '<span class="dy-mu-gym dy-mu-fa">Free agent</span>') +
       "</div>";
   }
@@ -735,7 +737,7 @@
         var mine = (ta && ta === mineTid) || (tb && tb === mineTid);
         var head = h2h
           ? '<div class="dy-mu-top"><span class="dy-mu-lbl dy-mu-lbl-h2h">Gym vs. Gym</span><span class="dy-mu-lbl dy-mu-lbl-2x">2x penalty</span></div>'
-          : '<div class="dy-mu-top"><span class="dy-mu-lbl dy-mu-lbl-gym">' + esc(muGym(ta || tb).gym) + " fights" + (muRR(ta || tb) ? ' <span class="dy-mu-lbl-rr">' + muRR(ta || tb) + "</span>" : "") + "</span>" + (ta && tb ? '<span class="dy-mu-lbl">Both from the same gym</span>' : "") + "</div>";
+          : '<div class="dy-mu-top">' + (muProfileUrl(muGym(ta || tb)) ? '<a class="dy-mu-lbl dy-mu-lbl-gym dy-mu-lbllink" href="' + esc(muProfileUrl(muGym(ta || tb))) + '">' : '<span class="dy-mu-lbl dy-mu-lbl-gym">') + esc(muGym(ta || tb).gym) + " fights" + (muRR(ta || tb) ? ' <span class="dy-mu-lbl-rr">' + muRR(ta || tb) + "</span>" : "") + (muProfileUrl(muGym(ta || tb)) ? ' <span aria-hidden="true">\u203a</span></a>' : "</span>") + (ta && tb ? '<span class="dy-mu-lbl">Both from the same gym</span>' : "") + "</div>";
         rows.push('<li class="dy-mu-bout dy-mu-' + kind + (mine ? " has-mine" : "") + '">' + head +
           '<div class="dy-mu-meta">' + esc(b.weightClass || "") + (b.label ? ' <span class="dy-mu-tag">' + esc(b.label) + "</span>" : "") + "</div>" +
           '<div class="dy-mu-pair">' + muSideHtml(b.a, c.kind, mineTid) + '<span class="dy-mu-vs" aria-hidden="true">VS</span>' + muSideHtml(b.b, c.kind, mineTid) + "</div>" +

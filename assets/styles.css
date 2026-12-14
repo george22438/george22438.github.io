@@ -5430,3 +5430,20 @@ body.dy-has-tabs { padding-bottom: calc(72px + env(safe-area-inset-bottom, 0px))
 .dy-mu-coach .dy-chip { font-size: 0.6rem; }
 .dy-mu-lbl-rr { display: inline-block; margin-left: 0.25rem; background: rgba(0, 0, 0, 0.35); color: #fff7d6; border-radius: 999px; padding: 0 0.4rem; letter-spacing: 0; }
 @media (min-width: 900px) { .dy-mu-gymname { font-size: 1.05rem; } }
+
+/* Matchups v3 (Dec 14, 2026): human gym names link to the coach's public profile */
+a.dy-mu-gymlink { text-decoration: none; color: #111114; min-height: 44px; cursor: pointer; transition: background 0.15s, box-shadow 0.15s; }
+a.dy-mu-gymlink .dy-mu-gymname { text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 3px; text-decoration-color: rgba(17, 17, 20, 0.55); }
+.dy-mu-go { font-weight: 900; font-size: 1.15rem; line-height: 1; color: #52525b; margin-left: 0.05rem; }
+.dy-mu-side.mine a.dy-mu-gymlink { color: #1a1a1e; }
+.dy-mu-side.mine .dy-mu-go { color: #3f3f46; }
+a.dy-mu-gymlink:hover { background: #e4e4e7; box-shadow: 0 0 0 2px #facc15; }
+.dy-mu-side.mine a.dy-mu-gymlink:hover { background: #fde047; box-shadow: 0 0 0 2px #fff; }
+a.dy-mu-gymlink:focus-visible, a.dy-mu-lbllink:focus-visible { outline: 3px solid #facc15; outline-offset: 2px; }
+a.dy-mu-lbllink { text-decoration: underline; text-underline-offset: 2px; display: inline-flex; align-items: center; min-height: 44px; padding-top: 0.2rem; padding-bottom: 0.2rem; box-sizing: border-box; }
+a.dy-mu-lbllink:hover { background: rgba(212, 160, 23, 0.4); }
+.pf-pub-h { margin: 0.6rem 0 0.4rem; font-size: 1.05rem; }
+.pf-pub-badges { list-style: none; padding: 0; margin: 0.6rem 0 0; display: flex; flex-wrap: wrap; gap: 0.4rem; }
+.pf-pub-badges li { background: rgba(250, 204, 21, 0.14); border: 1px solid rgba(250, 204, 21, 0.4); border-radius: 999px; padding: 0.2rem 0.6rem; font-size: 0.82rem; }
+.pf-pub-links { display: flex; flex-wrap: wrap; gap: 0.5rem; margin: 0.9rem 0 0; }
+.pf-pub-links .lg-btn { min-height: 44px; }

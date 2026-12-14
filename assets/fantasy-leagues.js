@@ -1555,6 +1555,63 @@
       return cardSectionHtml("pk-" + r.id, r.id, stored, status, '<ul class="pf-pklist">' + items + "</ul>", idx === 0);
     }).join("");
   }
+  // Public player profile (Dec 14, 2026): /fantasy/profile/?u=<username> shows that player's public info
+  // (name, member since, public Pick'em all-time stats). Private history stays on the signed-in "My profile".
+  var PUB = { u: null, state: "idle", player: null, pk: null };
+  try { PUB.u = (new URLSearchParams(location.search).get("u") || "").trim() || null; } catch (e) { PUB.u = null; }
+  function loadPublicProfile() {
+    if (!PUB.u || PUB.state !== "idle") return;
+    if (!/^[A-Za-z0-9_]{3,20}$/.test(PUB.u)) { PUB.state = "missing"; return; }
+    PUB.state = "loading";
+    fsdb.collection("usernames").doc(PUB.u.toLowerCase()).get().then(function (s) {
+      if (!s.exists || !s.data().uid) { PUB.state = "missing"; render(); return null; }
+      var uid = s.data().uid;
+      return Promise.all([
+        fsdb.collection("players").doc(uid).get(),
+        fsdb.collection("leaderboards").doc("alltime").collection("entries").doc(uid).get().catch(function () { return null; })
+      ]).then(function (r) {
+        if (!r[0].exists) { PUB.state = "missing"; render(); return; }
+        PUB.player = r[0].data(); PUB.pk = r[1] && r[1].exists ? r[1].data() : null; PUB.state = "ok"; render();
+      });
+    }).catch(function () { PUB.state = "error"; render(); });
+  }
+  function fmtMonth(v) {
+    var ms = v && v.toMillis ? v.toMillis() : (v ? Date.parse(v) : 0);
+    if (!ms) return "\u2014";
+    try { return new Date(ms).toLocaleDateString(undefined, { month: "long", year: "numeric" }); } catch (e) { return "\u2014"; }
+  }
+  function publicProfileHtml() {
+    loadPublicProfile();
+    var hero = document.querySelector(".pf-hero");
+    if (hero && !hero.getAttribute("data-public")) {
+      hero.setAttribute("data-public", "1");
+      hero.innerHTML = '<span class="badge">Player Profile</span><h1>Player <em>profile</em></h1><p class="lead">Public player profile on The Garcia Report.</p>';
+      document.title = "Player Profile · The Garcia Report";
+    }
+    if (PUB.state === "idle" || PUB.state === "loading") return '<section class="lg-panel"><p class="lg-muted">Loading profile\u2026</p></section>';
+    if (PUB.state === "missing") return '<section class="lg-panel"><h2>Player <em>not found</em></h2><p class="lg-muted">No Garcia Report player named "' + esc(PUB.u) + '".</p><p><a class="lg-btn" href="/fantasy/profile/">My profile \u2192</a></p></section>';
+    if (PUB.state === "error") return '<section class="lg-panel"><p class="lg-muted">Couldn\'t load this profile right now.</p></section>';
+    var pl = PUB.player || {}, k = PUB.pk, name = pl.name || PUB.u;
+    var mineLink = me && me.name && me.name.toLowerCase() === String(name).toLowerCase() ? ' <a class="lg-btn lg-btn-gold lg-profile-link" href="/fantasy/profile/">My full profile \u2192</a>' : "";
+    var h = '<section class="lg-panel pf-overview pf-public"><div class="pf-id"><span class="pf-avatar" aria-hidden="true">' + esc(String(name).charAt(0).toUpperCase()) + '</span><div><h2>' + esc(name) + '</h2><p class="lg-muted">Member since ' + esc(fmtMonth(pl.createdAt)) + "</p></div>" + mineLink + "</div>";
+    if (k) {
+      var bc = k.bestCard;
+      h += '<h3 class="pf-pub-h">Pick\'em all-time' + (k.rank ? ' <span class="lg-muted">\u00b7 #' + esc(k.rank) + (k.of ? " of " + esc(k.of) : "") + "</span>" : "") + '</h3><div class="pf-stats">' +
+        "<div><span>Points</span><strong>" + esc(k.points || 0) + "</strong></div>" +
+        "<div><span>Cards played</span><strong>" + esc(k.cards || 0) + "</strong></div>" +
+        "<div><span>Record</span><strong>" + esc(k.winners || 0) + "-" + esc(k.wrong || 0) + "</strong></div>" +
+        "<div><span>Win %</span><strong>" + esc(k.winPct != null ? k.winPct : "\u2014") + (k.winPct != null ? "%" : "") + "</strong></div>" +
+        "<div><span>Exact methods</span><strong>" + esc(k.methods || 0) + "</strong></div>" +
+        "<div><span>Card wins</span><strong>" + esc(k.cardWins || 0) + "</strong></div></div>" +
+        (bc ? '<p class="lg-muted">Best card: ' + esc(bc.shortName || bc.title || "") + " \u00b7 " + esc(bc.points) + " pts (#" + esc(bc.rank) + " of " + esc(bc.of) + ")</p>" : "");
+      var badges = Array.isArray(k.badges) ? k.badges : [];
+      if (badges.length) h += '<ul class="pf-pub-badges">' + badges.map(function (b) { return '<li title="' + esc(b.desc || "") + '">' + esc(b.icon || "") + " " + esc(b.label || "") + "</li>"; }).join("") + "</ul>";
+    } else {
+      h += '<p class="lg-muted">No scored Pick\'em cards yet.</p>';
+    }
+    h += '<p class="pf-pub-links"><a class="lg-btn" href="/pickem/leaderboard/">Pick\'em leaderboard \u2192</a> <a class="lg-btn" href="/dynasty/">Dynasty \u2192</a></p></section>';
+    return h;
+  }
   function profilePageHtml() {
     if (!authReady) return '<div class="lg-account"><p class="lg-muted">Connecting\u2026</p></div>';
     if (!me) return '<section class="lg-panel"><h2>Sign in to see <em>your profile</em></h2><p class="lg-muted">Use your Garcia Report username and 4-digit PIN (the same one as Pick\'em). New here? Pick a username and PIN and you\'re in.</p>' + accountHtml() + "</section>";
@@ -1618,7 +1675,7 @@
       return;
     }
     var y = window.scrollY;
-    app.innerHTML = MODE === "leagues" ? leaguesPageHtml() : MODE === "profile" ? profilePageHtml() : leagueHtml();
+    app.innerHTML = MODE === "leagues" ? leaguesPageHtml() : MODE === "profile" ? (PUB.u ? publicProfileHtml() : profilePageHtml()) : leagueHtml();
     window.scrollTo(0, y);
     if (MODE === "league") mountDraft();
   }
