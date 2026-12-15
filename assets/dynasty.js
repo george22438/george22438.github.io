@@ -1,6 +1,6 @@
 /* The Garcia Report — Dynasty League (phone-first).
  * Pages: /dynasty/ (sign in, my dynasty leagues, create, join) and /dynasty/league/?code=XXXXXX (one league:
- * Standings / My Gym / Free Agents / Draft / League tabs).
+ * Standings / My Gym / Free Agents / Trades / Chat / Draft / League tabs; Chat is coaches-only, dynastyChat/<CODE>).
  * Accounts = the Pick'em username + 4-digit PIN (Firebase email/password, pk-<name>@pickem.invalid), same as
  * Fantasy Leagues. Data: Realtime Database dynasty/<CODE> (rules: pickem-backend/dynasty/dynasty-rules.js are
  * the real gate). Scoring is written only by pickem-backend/dynasty/score-dynasty.js. */
@@ -326,7 +326,7 @@
       if (!m) return clearMyDynastySlots(code);
       if (m.commish !== me.uid) { var e = new Error("commish"); e.userMsg = "Only the commissioner can delete this league."; throw e; }
       // Other members' slots are freed the next time they open the Dynasty page (a slot whose league is gone is removed).
-      var p = {}; p["dynasty/" + code] = null; p["dynastyIndex/" + code] = null; p["dynastyQueue/" + code] = null; p["dynastyTrades/" + code] = null; p["dynastyTradeBox/" + code] = null; // queues + trade offers go with the league
+      var p = {}; p["dynasty/" + code] = null; p["dynastyIndex/" + code] = null; p["dynastyQueue/" + code] = null; p["dynastyTrades/" + code] = null; p["dynastyTradeBox/" + code] = null; p["dynastyChat/" + code] = null; // queues, trade offers and the chat go with the league
       return rdb.ref().update(p).then(function () { return clearMyDynastySlots(code); });
     });
   }
@@ -663,8 +663,10 @@
   }
 
   // ---------- tabs
-  var TABS = [["standings", "Standings", "\uD83C\uDFC6"], ["gym", "My Gym", "\uD83E\uDD4A"], ["fa", "Free Agents", "\uD83D\uDD0D"], ["trades", "Trades", "\u21C4"], ["draft", "Draft", "\uD83D\uDCCB"], ["league", "League", "\u2699\uFE0F"]];
+  var TABS = [["standings", "Standings", "\uD83C\uDFC6"], ["gym", "My Gym", "\uD83E\uDD4A"], ["fa", "Free Agents", "\uD83D\uDD0D"], ["trades", "Trades", "\u21C4"], ["chat", "Chat", "\uD83D\uDCAC"], ["draft", "Draft", "\uD83D\uDCCB"], ["league", "League", "\u2699\uFE0F"]];
   if (SEED.matchups === true) TABS.splice(1, 0, ["matchups", "Matchups", "⚔️"]);
+  /** tabs this viewer gets: Chat only for the league's coaches (signed-out visitors and non-members never see it) */
+  function tabs() { return TABS.filter(function (t) { return t[0] !== "chat" || !!myMember(); }); }
   function defaultTab() {
     var st = meta().status;
     if (st === "lobby") return "league";
@@ -675,9 +677,10 @@
     var dr = draft(), live = meta().status === "drafting";
     var myTurn = live && dr && dr.meta && list(dr.meta.turns)[dr.meta.pickIndex] === myTid();
     var trN = tradeBadge();
-    return '<nav class="dy-tabs' + (TABS.length > 5 ? " dy-tabs-6" : "") + (TABS.length > 6 ? " dy-tabs-7" : "") + '" aria-label="Dynasty league">' + TABS.map(function (t) {
+    var TB = tabs();
+    return '<nav class="dy-tabs' + (TB.length > 5 ? " dy-tabs-6" : "") + (TB.length > 6 ? " dy-tabs-7" : "") + (TB.length > 7 ? " dy-tabs-8" : "") + '" aria-label="Dynasty league">' + TB.map(function (t) {
       var badge = t[0] === "draft" ? (myTurn ? '<span class="dy-badge">Pick</span>' : live ? '<span class="dy-dot" aria-hidden="true"></span>' : "") :
-        t[0] === "trades" && trN ? '<span class="dy-badge dy-badge-n" aria-label="' + trN + ' waiting">' + trN + "</span>" : "";
+        t[0] === "trades" && trN ? '<span class="dy-badge dy-badge-n" aria-label="' + trN + ' waiting">' + trN + "</span>" : t[0] === "chat" ? chatBadgeHtml() : "";
       return '<button type="button" class="dy-tab' + (ui.tab === t[0] ? " on" : "") + '" data-tab="' + t[0] + '"' + (ui.tab === t[0] ? ' aria-current="page"' : "") + '><span class="dy-tab-ic" aria-hidden="true">' + t[2] + '</span><span class="dy-tab-l">' + t[1] + "</span>" + (badge || "") + "</button>";
     }).join("") + "</nav>";
   }
@@ -1084,7 +1087,7 @@
     return rdb.ref().update(p).then(function () { TRADELOG.push({ act: "accept", id: id, at: Date.now() }); });
   }
   function setPrivState(id, st) { var p = {}; p["st"] = st; p["xa"] = sv(); return rdb.ref(tradePriv(id)).update(p); }
-  function vetoTrade(id, why) { var t = (LD().trades || {})[id]; var p = {}; p["trades/" + id + "/st"] = "vetoed"; p["trades/" + id + "/vr"] = why; p["trades/" + id + "/xa"] = sv(); p["tx/" + id + "_veto"] = { k: "veto", tr: id, t: t.f, by: me.uid, ts: sv() }; return LREF().update(p); }
+  function vetoTrade(id, why) { var t = (LD().trades || {})[id]; var p = {}; p["trades/" + id + "/st"] = "vetoed"; p["trades/" + id + "/vr"] = why; p["trades/" + id + "/xa"] = sv(); p["tx/" + id + "_veto"] = { k: "veto", tr: id, t: t.f, by: me.uid, ts: sv() }; return LREF().update(p).then(function (v) { setTimeout(function () { chatSysTick(true); }, 50); return v; }); }
   /** carry out (or fail) a reviewed trade. Exactly once: the rules accept this update only while trades/{id}/st is still "review". */
   function processTrade(id) {
     var t = (LD().trades || {})[id]; if (!t || t.st !== "review") return Promise.resolve(false);
@@ -1097,16 +1100,19 @@
       p["trades/" + id + "/st"] = "done"; p["trades/" + id + "/xa"] = sv(); p.tradeExec = id;
       p["tx/" + id + "_done"] = { k: "done", tr: id, t: t.f, by: me.uid, ts: sv() };
     }
-    return LREF().update(p).then(function () { TRADELOG.push({ act: pr ? "fail" : "process", id: id, at: Date.now(), why: pr ? pr.code : null }); return true; });
+    return LREF().update(p).then(function () { TRADELOG.push({ act: pr ? "fail" : "process", id: id, at: Date.now(), why: pr ? pr.code : null }); setTimeout(function () { chatSysTick(true); }, 50); return true; });
   }
   /** review window over (or approved early): the commissioner's and the two coaches' pages go first, other coaches back them up */
+  var tradeOkSeen = {};
   function tradeTick() {
     if (tradeBusy || meta().status !== "season" || !myMember() || !poolReady) return;
     var now = serverNow(), m = meta(), list = reviewTrades();
     for (var i = 0; i < list.length; i++) {
       var t = list[i]; if (!D.tradeDue(t, now, m)) continue;
       var first = isCommish() || t.fu === me.uid || t.tu === me.uid;
-      var at = (t.ok ? now - 1 : D.tradeEndsAt(t, m)) + (first ? 300 : 2000 + JITTER);
+      // approved early: count from when this page first saw the approval (now - 1 every tick never came due, Dec 15 fix)
+      if (t.ok && !tradeOkSeen[t.id]) tradeOkSeen[t.id] = now;
+      var at = (t.ok ? tradeOkSeen[t.id] : D.tradeEndsAt(t, m)) + (first ? 300 : 2000 + JITTER);
       if (now < at || now < (tradeBackoff[t.id] || 0)) continue;
       tradeBusy = true;
       (function (id) { processTrade(id).then(function () { delete tradeBackoff["n" + id]; }, function () { var n = tradeBackoff["n" + id] = (tradeBackoff["n" + id] || 0) + 1; tradeBackoff[id] = serverNow() + Math.min(120000, 4000 * Math.pow(2, n - 1)) + JITTER; }).then(function () { tradeBusy = false; }); })(t.id);
@@ -1548,12 +1554,13 @@
     if (!L.data || !L.data.meta) return '<div class="dy-card"><h2 class="dy-h2">League not found</h2><p>Check the code or ask your commissioner for a new link.</p><p><a class="lg-btn" href="/dynasty/">Dynasty home</a></p></div>';
     if (!ui.tab) ui.tab = (location.hash || "").replace("#", "") || (function () { try { return new URLSearchParams(location.search).get("tab") || ""; } catch (e) { return ""; } })() || defaultTab();
     if (ui.tab === "recap" || ui.tab === "power") { ui.stView = ui.tab; ui.tab = "standings"; if (ui.rcWeek == null) { try { var wq = parseInt(new URLSearchParams(location.search).get("week"), 10); if (wq > 0) ui.rcWeek = wq - 1; } catch (e) {} } }
-    if (!TABS.some(function (t) { return t[0] === ui.tab; })) ui.tab = defaultTab();
-    var body = ui.tab === "standings" ? standingsHtml() : ui.tab === "gym" ? myGymHtml() : ui.tab === "fa" ? faHtml() : ui.tab === "trades" ? tradesHtml() : ui.tab === "draft" ? draftHtml() : ui.tab === "matchups" && SEED.matchups === true ? matchupsHtml() : leagueTabHtml();
+    // (#chat before sign-in has finished stays put; it's dropped only once we know the viewer isn't one of the coaches)
+    if (!tabs().some(function (t) { return t[0] === ui.tab; }) && !(ui.tab === "chat" && !authReady)) ui.tab = defaultTab();
+    var body = ui.tab === "standings" ? standingsHtml() : ui.tab === "gym" ? myGymHtml() : ui.tab === "fa" ? faHtml() : ui.tab === "trades" ? tradesHtml() : ui.tab === "chat" ? '<div id="dy-chat-slot" class="dy-chat-slot"></div>' : ui.tab === "draft" ? draftHtml() : ui.tab === "matchups" && SEED.matchups === true ? matchupsHtml() : leagueTabHtml();
     var pre = !me && ui.tab !== "league" && ui.tab !== "gym" ? '<div class="dy-signin-strip">' + accountHtml() + "</div>" : "";
     return headerHtml() + msgHtml() + schedBannerHtml() + pre + '<div class="dy-panel" id="dy-panel">' + body + "</div>" + tabBarHtml() + swapSheetHtml() + accSheetHtml();
   }
-  function focusedInput() { var a = document.activeElement; return a && app.contains(a) && (a.tagName === "INPUT" || a.tagName === "SELECT") && a.type !== "checkbox" ? a : null; }
+  function focusedInput() { var a = document.activeElement; return a && app.contains(a) && (a.tagName === "INPUT" || a.tagName === "SELECT" || a.id === "dy-ch-input") && a.type !== "checkbox" ? a : null; }
   // Re-renders replace innerHTML; keep anything a coach has typed (or picked) and the caret.
   function keepInputs(fn) {
     var vals = {}, act = document.activeElement, fid = act && app.contains(act) ? act.id : null, sel = null;
@@ -1575,8 +1582,11 @@
     var f = focusedInput();
     if (f && (f.id === "fa-q" || f.id === "df-q" || f.id === "dq-q")) { refreshLists(); return; }
     if (f && L.loaded && !force) { render._dirty = true; return; }
-    keepInputs(function () { app.innerHTML = leagueHtml(); });
+    var keepY = ui.tab === "chat" ? window.scrollY : null;
+    keepInputs(function () { app.innerHTML = leagueHtml(); var cs = $("dy-chat-slot"); if (cs) chatMount(cs); });
+    if (keepY != null && Math.abs(window.scrollY - keepY) > 1) chScrollTo(keepY);
     document.body.classList.toggle("dy-has-tabs", !!(L.data && L.data.meta));
+    document.body.classList.toggle("dy-chat-tab", ui.tab === "chat" && !!$("dy-chat"));
     setStickyVars();
   }
   function setStickyVars() {
@@ -1609,7 +1619,7 @@
     p["owners/" + fid] = { t: t, s: s, at: sv() };
     p["gyms/" + t + "/" + s] = fid;
     if (idx + 1 >= ds.total) { p["draft/meta/status"] = "complete"; p["meta/status"] = "season"; }
-    return LREF().update(p);
+    return LREF().update(p).then(function (v) { if (D.chatRoundDone(idx + 1, ds.total, Number((ds.dm || {}).rounds) || D.DRAFT_ROUNDS)) setTimeout(function () { chatSysTick(true); }, 50); return v; });
   }
   function addFighter(fid, dropFid) {
     var t = myTid(), own = owners();
@@ -1675,7 +1685,7 @@
     if (plan.bots) p.bots = plan.bots;
     startBusy = true;
     if (!auto) setStatus("dy-start-status", "Starting\u2026");
-    return LREF().update(p).then(function () { startBusy = false; ui.tab = "draft"; render(); return true; }).catch(function () {
+    return LREF().update(p).then(function () { startBusy = false; ui.tab = "draft"; render(); setTimeout(function () { chatSysTick(true); }, 50); return true; }).catch(function () {
       startBusy = false;
       if (auto) autoStartBackoff = serverNow() + 4000 + JITTER; else setStatus("dy-start-status", "Couldn't start the draft. Try again.", "err");
       return false;
@@ -1769,7 +1779,7 @@
   var HAS_WAKE = !!(navigator.wakeLock && navigator.wakeLock.request);
   var ALOG = window.TGRDyAlertLog = []; // what fired (for tests and support)
   function alertPrefs() {
-    var d = { on: false, sound: true, vibe: true, notify: true, warn: true, wake: true };
+    var d = { on: false, sound: true, vibe: true, notify: true, warn: true, wake: true, chat: true };
     try { var s = JSON.parse(localStorage.getItem(ALERT_KEY) || "null"); if (s && typeof s === "object") Object.keys(d).forEach(function (k) { if (typeof s[k] === "boolean") d[k] = s[k]; }); } catch (e) {}
     return d;
   }
@@ -1787,7 +1797,7 @@
       var o = audioCtx.createOscillator(), g = audioCtx.createGain(); g.gain.value = 0.0001; o.connect(g); g.connect(audioCtx.destination); o.start(); o.stop(audioCtx.currentTime + 0.02);
     } catch (e) {}
   }
-  var TONES = { turn: [[880, 0.16], [0, 0.06], [1175, 0.16], [0, 0.06], [1568, 0.32]], next: [[784, 0.18], [0, 0.08], [988, 0.22]], warn: [[1320, 0.12], [0, 0.1], [1320, 0.12], [0, 0.1], [1320, 0.12]], test: [[880, 0.14], [0, 0.05], [1175, 0.14], [0, 0.05], [1568, 0.24]] };
+  var TONES = { turn: [[880, 0.16], [0, 0.06], [1175, 0.16], [0, 0.06], [1568, 0.32]], next: [[784, 0.18], [0, 0.08], [988, 0.22]], warn: [[1320, 0.12], [0, 0.1], [1320, 0.12], [0, 0.1], [1320, 0.12]], test: [[880, 0.14], [0, 0.05], [1175, 0.14], [0, 0.05], [1568, 0.24]], chat: [[660, 0.07], [0, 0.04], [990, 0.11]] };
   function playTone(kind) {
     if (!audioCtx) return false;
     try {
@@ -1966,6 +1976,7 @@
       (HAS_VIBE ? alertToggle("vibe", "Vibration", "") : "") +
       alertToggle("notify", "Notifications", notifLine(), notifState() === "unsupported" || notifState() === "ios-browser" || notifState() === "denied") +
       alertToggle("warn", "15-second warning", "Before the clock runs out and a fighter is picked for you.") +
+      alertToggle("chat", "Chat messages", "A soft ping (and a notification if this page is in the background) when someone posts in the league chat while you're on another tab.") +
       (HAS_WAKE ? alertToggle("wake", "Keep my screen on", "During the draft and the 15 minutes before it, so your phone doesn't lock.") : "") +
       '</div><button type="button" class="lg-btn lg-btn-ghost dy-al-test" data-act="al-test">Test alert</button>' +
       (compact ? "" : '<p class="dy-fine dy-al-keep">Alerts need this page open. If your phone locks or you close the tab, they can\'t reach you, so keep the screen on during the draft.</p>') + "</div>";
@@ -1996,12 +2007,14 @@
   }
 
   // ---------- events
-  function setTab(tab) { ui.tab = tab; ui.confirm = null; ui.swapFor = null; ui.trAcc = null; ui.trVeto = null; try { var u = new URL(location.href); u.searchParams.delete("tab"); history.replaceState(null, "", u.pathname + u.search + "#" + tab); } catch (e) {} render(); window.scrollTo(0, 0); }
+  function setTab(tab) { var fa = document.activeElement; if (fa && fa.id === "dy-ch-input") fa.blur(); ui.tab = tab; ui.confirm = null; ui.swapFor = null; ui.trAcc = null; ui.trVeto = null; try { var u = new URL(location.href); u.searchParams.delete("tab"); history.replaceState(null, "", u.pathname + u.search + "#" + tab); } catch (e) {} CH.open = null; CH.confirm = null; render(); if (tab === "chat") { chatToBottom(); chatMarkRead(); chatBadge(); } else window.scrollTo(0, 0); }
   app.addEventListener("click", function (e) {
     var tb = e.target.closest("[data-tab]");
     if (tb) { setTab(tb.getAttribute("data-tab")); return; }
     var b = e.target.closest("[data-act]");
     if (!b) return;
+    if (e.target.closest("a[href]") && e.target.closest(".dy-cm-text")) return; // a link inside a chat message just opens
+    if (/^ch-/.test(b.getAttribute("data-act")) && chatClick(b.getAttribute("data-act"), b)) return;
     // A tapped button should behave like it took focus (Enter-key and scripted clicks leave the input focused,
     // which would otherwise hold back re-renders).
     var fi = focusedInput(); if (fi && fi.id !== "fa-q" && fi.id !== "df-q" && fi.id !== "dq-q") fi.blur();
@@ -2101,11 +2114,364 @@
   });
   app.addEventListener("focusout", function () { if (render._dirty) { render._dirty = false; setTimeout(function () { if (!focusedInput()) render(); else render._dirty = true; }, 50); } });
 
+
+  // ---------- League chat / trash talk (Dec 15, 2026). Data: dynastyChat/{CODE} (rules: dynasty-rules.js, coaches only).
+  // The chat's DOM is built once and moved into #dy-chat-slot on every render, so the text being typed, the scroll spot and
+  // the phone keyboard survive league updates. Messages are plain text (escaped; http(s) links are linkified safely).
+  var CH = { uid: null, code: null, refs: [], msgs: {}, ready: false, hasMore: false, loadingOlder: false, readAt: 0, readLoaded: false, savedRead: 0,
+    mutes: {}, sysk: {}, syskLoaded: false, el: null, open: null, confirm: null, reply: null, pillN: 0, lastSent: 0, sending: false,
+    sysBusy: {}, sysSeen: {}, expanded: {}, beepAt: 0, flashId: null, err: "" };
+  var CHATLOG = window.TGRDyChatLog = []; // what this page sent / posted (for tests and support)
+  var CH_RX = {}; D.CHAT_REACTS.forEach(function (r) { CH_RX[r[0]] = r; });
+  var CH_RECENT_DRAFT = 12 * 3600000, CH_RECENT_TRADE = 48 * 3600000, CH_RECENT_RECAP = 10 * 86400000;
+  function chatOn() { return !!(MODE === "league" && me && L.code && myMember() && rdb); }
+  function chP(p) { return "dynastyChat/" + L.code + (p ? "/" + p : ""); }
+  function unwatchChat() {
+    CH.refs.forEach(function (r) { try { r.off(); } catch (e) {} });
+    CH.refs = []; CH.msgs = {}; CH.ready = false; CH.uid = null; CH.code = null; CH.readLoaded = false; CH.syskLoaded = false; CH.sysk = {}; CH.mutes = {}; CH.open = null; CH.reply = null; CH.confirm = null;
+    chatRenderAll(); chatBadge();
+  }
+  function watchChat() {
+    if (!chatOn()) { if (CH.uid) unwatchChat(); return; }
+    if (CH.uid === me.uid && CH.code === L.code) return;
+    if (CH.uid) unwatchChat();
+    CH.uid = me.uid; CH.code = L.code;
+    var q = rdb.ref(chP("m")).limitToLast(D.CHAT_PAGE); CH.refs.push(q);
+    q.on("child_added", function (s) { chatPut(s.key, s.val(), true); }, function () { CH.err = "denied"; });
+    q.on("child_changed", function (s) { chatPut(s.key, s.val(), false); });
+    // child_removed also fires when a message just slides out of the newest-100 window, so check it's really gone
+    q.on("child_removed", function (s) { var id = s.key; rdb.ref(chP("m/" + id)).once("value").then(function (x) { if (!x.exists()) { delete CH.msgs[id]; if (CH.open === id) CH.open = null; if (CH.reply === id) { CH.reply = null; chatRenderComposer(); } chatRenderList(); chatBadge(); } }, function () {}); });
+    q.once("value").then(function (s) { CH.ready = true; CH.hasMore = s.numChildren() >= D.CHAT_PAGE; chatRenderList(); chatBadge(); if (ui.tab === "chat") { chatToBottom(); chatMarkRead(); } }, function () { CH.ready = true; chatRenderList(); });
+    var rr = rdb.ref(chP("read/" + me.uid)); CH.refs.push(rr);
+    rr.on("value", function (s) { CH.readAt = Math.max(Number(s.val()) || 0, CH.savedRead); CH.readLoaded = true; chatBadge(); }, function () {});
+    var mr = rdb.ref(chP("mute")); CH.refs.push(mr);
+    mr.on("value", function (s) { CH.mutes = s.val() || {}; chatRenderComposer(); chatRenderTop(); }, function () {});
+    var kr = rdb.ref(chP("sysk")); CH.refs.push(kr);
+    kr.on("value", function (s) { CH.sysk = s.val() || {}; CH.syskLoaded = true; chatSysTick(false); }, function () {});
+  }
+  function chatPut(id, v, added) {
+    if (!v) return;
+    var isNew = added && CH.ready && !CH.msgs[id];
+    CH.msgs[id] = v;
+    if (!CH.ready) return;
+    var mine = v.u === me.uid && !v.s;
+    if (isNew) {
+      var atBottom = chatNearBottom(), here = ui.tab === "chat" && !document.hidden;
+      chatRenderList();
+      if (mine || (here && atBottom)) { chatToBottom(); if (here) chatMarkRead(); }
+      else if (ui.tab === "chat") { CH.pillN++; chatPill(); }
+      if (!mine && v.u !== me.uid) chatBeep(v);
+    } else chatRenderList();
+    chatBadge();
+  }
+  function chatSorted() { return Object.keys(CH.msgs).sort().map(function (k) { var m = CH.msgs[k]; return { id: k, m: m }; }); }
+  function chatUnreadN() { if (!CH.ready || !CH.readLoaded) return 0; return D.chatUnread(chatSorted().map(function (x) { return x.m; }), CH.readAt, me && me.uid); }
+  function chatMuteOf(uid) { var v = CH.mutes[uid]; return v && Number(v.until) > serverNow() ? Number(v.until) : 0; }
+  function chatMuted() { return me ? chatMuteOf(me.uid) : 0; }
+  function chatWho(m) {
+    var mem = members()[m.u];
+    if (mem && mem.seat) return { tid: mem.seat, gym: mem.gym || m.n || "Gym", live: true, commish: meta().commish === m.u };
+    return { tid: m.t, gym: m.n || "Former coach", live: false, commish: false };
+  }
+  function chatCrest(w, size) { return w.live ? crest(w.tid, size, true) : D.crestSvg(D.defaultLook(w.gym, false), { size: size, mini: true, title: w.gym + " logo" }); }
+  function chTime(ms) { try { return new Date(ms).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" }); } catch (e) { return ""; } }
+  function chDay(ms) {
+    var d = new Date(ms), t = new Date(), y = new Date(t.getTime() - 86400000);
+    var same = function (a, b) { return a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate(); };
+    if (same(d, t)) return "Today"; if (same(d, y)) return "Yesterday";
+    try { return d.toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" }); } catch (e) { return ""; }
+  }
+  function chDayKey(ms) { var d = new Date(ms); return d.getFullYear() + "-" + d.getMonth() + "-" + d.getDate(); }
+  // ---- system posts: built from league data (they carry no free text)
+  function chNames(t, keys) { return keys.map(function (k) { return t[k]; }).filter(Boolean).map(function (f) { return fighter(f).n; }); }
+  function chJoin(a) { return a.length < 2 ? a.join("") : a.slice(0, -1).join(", ") + " and " + a[a.length - 1]; }
+  function chatSysBody(id, m) {
+    var dm = (draft() || {}).meta || {};
+    if (m.s === "draft") {
+      var n = list(dm.order).length || gymList().length;
+      return { ic: "\uD83D\uDD14", text: "The draft is underway: " + plural(n, "Gym") + ", " + (Number(dm.rounds) || D.DRAFT_ROUNDS) + " rounds. Good luck, coaches.", extra: ui.tab === "draft" ? "" : '<button type="button" class="lg-link dy-cm-go" data-tab="draft">Go to the Draft</button>' };
+    }
+    if (m.s === "round") {
+      var r = Number(m.d) || 0, per = dm.total && dm.rounds ? dm.total / dm.rounds : 0, log = list((draft() || {}).log), last = r === Number(dm.rounds);
+      var picks = [], raw = (draft() || {}).log || {};
+      for (var i = (r - 1) * per; per && i < r * per; i++) { var e = raw[i]; if (e && e.f) picks.push(e); }
+      var open = !!CH.expanded[id];
+      var extra = picks.length ? '<button type="button" class="lg-link dy-cm-more" data-act="ch-expand" data-id="' + esc(id) + '" aria-expanded="' + open + '">' + (open ? "Hide picks" : "Show " + plural(picks.length, "pick")) + "</button>" +
+        (open ? '<ol class="dy-cm-picks">' + picks.map(function (e) { var g = gymByTid(e.t); return "<li>" + crest(e.t, 18, true) + '<span class="dy-cm-pg">' + esc(g.gym) + '</span><span class="dy-cm-pf">' + esc(fighter(e.f).n) + (e.auto ? ' <em class="dy-cm-auto">auto</em>' : "") + "</span></li>"; }).join("") + "</ol>" : "") : "";
+      return { ic: last ? "\uD83C\uDFC1" : "\uD83D\uDCCB", text: "Round " + r + " is in." + (last ? " The draft is complete and free agency is open." : ""), extra: extra };
+    }
+    if (m.s === "trade") {
+      var t = (LD().trades || {})[m.d];
+      if (!t) return { ic: "\u21C4", text: "A trade was settled.", extra: "" };
+      var F = gymByTid(t.f).gym, T = gymByTid(t.t).gym, give = chNames(t, D.TRADE_KEYS.g), get = chNames(t, D.TRADE_KEYS.r);
+      if (t.st === "done") return { ic: "\u21C4", text: "Trade done: " + F + " sends " + chJoin(give) + " to " + T + " for " + chJoin(get) + ".", extra: "" };
+      if (t.st === "vetoed") return { ic: "\u26D4\uFE0F", text: "Trade vetoed by the commissioner: " + F + " and " + T + "." + (t.vr ? " Reason: " + t.vr : ""), extra: "" };
+      return { ic: "\u26A0\uFE0F", text: "The trade between " + F + " and " + T + " didn't go through.", extra: "" };
+    }
+    if (m.s === "recap") {
+      var rd = recapData(), w = rd ? rd.weeks.filter(function (x) { return x.key === m.d; })[0] : null;
+      var txt = w ? w.label + " recap is in" + (w.topGym ? ": " + w.topGym.gym + " led the way with " + RC.signed(w.topGym.pts) + " points." : ".") : "A new weekly recap is in.";
+      return { ic: "\uD83D\uDCF0", text: txt, extra: w ? '<button type="button" class="lg-link dy-cm-go" data-act="ch-recap" data-w="' + (w.index - 1) + '">Read the recap</button>' : "" };
+    }
+    return { ic: "\u2139\uFE0F", text: "League update.", extra: "" };
+  }
+  function chatSnippet(m) { return m.s ? chatSysBody("", m).text : m.x || ""; }
+  function chatMsgHtml(x, prev) {
+    var id = x.id, m = x.m;
+    if (m.s) { var b = chatSysBody(id, m); return '<li class="dy-cm-sys" data-id="' + esc(id) + '"><div class="dy-cm-sysb"' + (isCommish() ? ' data-act="ch-open" data-id="' + esc(id) + '" role="button" tabindex="0"' : "") + '><span class="dy-cm-sysic" aria-hidden="true">' + b.ic + '</span><span class="dy-cm-syst">' + esc(b.text) + '</span><time class="dy-cm-time">' + esc(chTime(m.at)) + "</time></div>" + (b.extra ? '<div class="dy-cm-sysx">' + b.extra + "</div>" : "") + (isCommish() && CH.open === id ? chatActsHtml(id, m) : "") + "</li>"; }
+    var w = chatWho(m), mine = m.u === me.uid;
+    var cont = prev && !prev.m.s && prev.m.u === m.u && m.at - prev.m.at < 5 * 60000 && chDayKey(m.at) === chDayKey(prev.m.at) && !m.rq;
+    var rx = m.rx || {}, chips = D.CHAT_REACTS.map(function (r) { var who = rx[r[0]] || {}, n = Object.keys(who).length; if (!n) return ""; var me1 = !!who[me.uid];
+      return '<button type="button" class="dy-rx' + (me1 ? " on" : "") + (r[0] === "ko" ? " dy-rx-ko" : "") + '" data-act="ch-rx" data-id="' + esc(id) + '" data-k="' + r[0] + '" aria-pressed="' + me1 + '" aria-label="' + r[2] + " " + n + '"><span class="dy-rx-i">' + r[1] + '</span><span class="dy-rx-n">' + n + "</span></button>"; }).join("");
+    var q = m.rq ? '<button type="button" class="dy-cm-quote" data-act="ch-jump" data-id="' + esc(m.rp || "") + '"><strong>' + esc(m.rq.n || gymByTid(m.rq.t).gym) + "</strong><span>" + esc(m.rq.x) + "</span></button>" : "";
+    return '<li class="dy-cm' + (mine ? " mine" : "") + (cont ? " cont" : "") + (CH.flashId === id ? " flash" : "") + (CH.open === id ? " open" : "") + '" data-id="' + esc(id) + '">' +
+      (cont ? "" : '<div class="dy-cm-head">' + chatCrest(w, 22) + '<strong class="dy-cm-gym">' + esc(w.gym) + "</strong>" + (w.commish ? '<span class="dy-cm-tag">Commish</span>' : "") + '<time class="dy-cm-time">' + esc(chTime(m.at)) + "</time></div>") +
+      '<div class="dy-cm-bub" data-act="ch-open" data-id="' + esc(id) + '" role="button" tabindex="0" aria-label="Message from ' + esc(w.gym) + ', tap for reactions and reply">' + q + '<div class="dy-cm-text">' + D.chatHtml(m.x, esc) + "</div></div>" +
+      (chips ? '<div class="dy-cm-rx">' + chips + "</div>" : "") + (CH.open === id ? chatActsHtml(id, m) : "") + "</li>";
+  }
+  function chatActsHtml(id, m) {
+    if (m.s && !isCommish()) return "";
+    var mine = m.u === me.uid, canDel = (mine && !m.s) || isCommish(), canMute = isCommish() && !m.s && !mine && members()[m.u] && !chatMuteOf(m.u), muted = !!chatMuted();
+    if (CH.confirm && CH.confirm.id === id) {
+      var mute = CH.confirm.k === "mute", w = chatWho(m);
+      return '<div class="dy-cm-acts dy-cm-confirm"><span>' + (mute ? "Mute " + esc(w.gym) + " for 24 hours? They can still read the chat." : "Delete this message for everyone?") + '</span><button type="button" class="dy-btn dy-btn-red" data-act="' + (mute ? "ch-mute-yes" : "ch-del-yes") + '" data-id="' + esc(id) + '">' + (mute ? "Mute 24h" : "Delete") + '</button><button type="button" class="dy-btn dy-btn-ghost" data-act="ch-cancel">Cancel</button></div>';
+    }
+    if (m.s) return '<div class="dy-cm-acts dy-cm-acts-sys"><button type="button" class="lg-link dy-cm-a dy-neg" data-act="ch-del" data-id="' + esc(id) + '">Delete this update</button></div>';
+    return '<div class="dy-cm-acts">' + (muted ? "" : '<div class="dy-cm-rxbar" role="group" aria-label="React">' + D.CHAT_REACTS.map(function (r) { var on = !!((m.rx || {})[r[0]] || {})[me.uid];
+      return '<button type="button" class="dy-rxb' + (on ? " on" : "") + (r[0] === "ko" ? " dy-rx-ko" : "") + '" data-act="ch-rx" data-id="' + esc(id) + '" data-k="' + r[0] + '" aria-pressed="' + on + '" aria-label="' + r[2] + '">' + r[1] + "</button>"; }).join("") + "</div>") +
+      '<div class="dy-cm-arow">' + (muted ? "" : '<button type="button" class="lg-link dy-cm-a" data-act="ch-reply" data-id="' + esc(id) + '">Reply</button>') +
+      (canDel ? '<button type="button" class="lg-link dy-cm-a dy-neg" data-act="ch-del" data-id="' + esc(id) + '">Delete</button>' : "") +
+      (canMute ? '<button type="button" class="lg-link dy-cm-a dy-neg" data-act="ch-mute" data-id="' + esc(id) + '">Mute 24h</button>' : "") + "</div></div>";
+  }
+  function chatListHtml() {
+    if (!CH.ready) return '<li class="dy-ch-empty">Loading the chat\u2026</li>';
+    var xs = chatSorted(), out = [], lastDay = "";
+    if (!xs.length) return '<li class="dy-ch-empty"><strong>No messages yet.</strong> Start the trash talk. Only coaches in ' + esc(meta().name || "this league") + " can read it.</li>";
+    if (!CH.hasMore) out.push('<li class="dy-ch-start">This is the start of ' + esc(meta().name || "the league") + "'s chat. Only the league's coaches can read it.</li>");
+    xs.forEach(function (x, i) {
+      var dk = chDayKey(x.m.at), sep = dk !== lastDay; lastDay = dk;
+      if (sep) out.push('<li class="dy-ch-day"><span>' + esc(chDay(x.m.at)) + "</span></li>");
+      out.push(chatMsgHtml(x, sep ? null : xs[i - 1]));
+    });
+    return out.join("");
+  }
+  function chatBuild() {
+    var el = document.createElement("div");
+    el.className = "dy-chat"; el.id = "dy-chat";
+    el.innerHTML = '<div id="dy-ch-top"></div><div class="dy-ch-olderw" id="dy-ch-olderw"></div><ol class="dy-ch-list" id="dy-ch-list" aria-live="polite" aria-relevant="additions"></ol>' +
+      '<div class="dy-ch-comp" id="dy-ch-comp"><button type="button" class="dy-ch-pill" id="dy-ch-pill" data-act="ch-pill" hidden></button><div id="dy-ch-state"></div>' +
+      '<div class="dy-ch-row"><textarea id="dy-ch-input" rows="1" maxlength="' + D.CHAT_MAX + '" placeholder="Talk your trash\u2026" enterkeyhint="send" autocomplete="off" aria-label="Message the league"></textarea>' +
+      '<button type="button" class="dy-ch-send" data-act="ch-send" aria-label="Send"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="currentColor" d="M3.4 20.4 21 12 3.4 3.6l-.01 6.53L15 12 3.39 13.87z"/></svg></button></div>' +
+      '<div class="dy-ch-meta"><span id="dy-ch-status" class="dy-ch-status" role="status"></span><span id="dy-ch-count" class="dy-ch-count"></span></div></div>';
+    CH.el = el;
+    return el;
+  }
+  function chatRenderAll() { if (!CH.el) return; chatRenderTop(); chatRenderList(); chatRenderComposer(); }
+  function chatRenderTop() {
+    if (!CH.el) return;
+    var top = CH.el.querySelector("#dy-ch-top"), h = "";
+    if (isCommish()) {
+      var mm = Object.keys(CH.mutes).filter(function (u) { return chatMuteOf(u) && members()[u]; });
+      if (mm.length) h = '<div class="dy-ch-mutes"><strong>Muted:</strong> ' + mm.map(function (u) { var g = members()[u]; return '<span class="dy-ch-mu">' + crest(g.seat, 18, true) + esc(g.gym) + ' <span class="dy-fine">until ' + esc(chTime(chatMuteOf(u))) + '</span> <button type="button" class="lg-link" data-act="ch-unmute" data-uid="' + esc(u) + '">Unmute</button></span>'; }).join("") + "</div>";
+    }
+    top.innerHTML = h;
+    var ow = CH.el.querySelector("#dy-ch-olderw");
+    ow.innerHTML = CH.ready && CH.hasMore ? '<button type="button" class="lg-btn lg-btn-ghost dy-ch-older" data-act="ch-older"' + (CH.loadingOlder ? " disabled" : "") + ">" + (CH.loadingOlder ? "Loading\u2026" : "Load older messages") + "</button>" : "";
+  }
+  function chatRenderList() {
+    if (!CH.el) return;
+    var ul = CH.el.querySelector("#dy-ch-list");
+    ul.innerHTML = chatListHtml();
+    chatRenderTop();
+  }
+  function chatRenderComposer() {
+    if (!CH.el) return;
+    var st = CH.el.querySelector("#dy-ch-state"), ta = CH.el.querySelector("#dy-ch-input"), send = CH.el.querySelector(".dy-ch-send"), mu = chatMuted(), h = "";
+    if (mu) h = '<p class="dy-ch-muted">The commissioner muted you until ' + esc(chTime(mu)) + (new Date(mu).getDate() !== new Date().getDate() ? " tomorrow" : "") + ". You can still read along.</p>";
+    else if (CH.reply && CH.msgs[CH.reply]) { var r = CH.msgs[CH.reply], w = r.s ? { gym: "League update" } : chatWho(r);
+      h = '<div class="dy-ch-reply"><div><span class="dy-fine">Replying to</span> <strong>' + esc(w.gym) + "</strong><span class=\"dy-ch-rq\">" + esc(D.chatQuote(chatSnippet(r))) + '</span></div><button type="button" class="dy-ch-x" data-act="ch-reply-x" aria-label="Cancel reply">\u00D7</button></div>'; }
+    st.innerHTML = h;
+    ta.disabled = !!mu; send.disabled = !!mu;
+    ta.placeholder = mu ? "You're muted for now" : CH.reply ? "Write your reply\u2026" : "Talk your trash\u2026";
+  }
+  function chatPill() { if (!CH.el) return; var p = CH.el.querySelector("#dy-ch-pill"); if (!p) return; if (CH.pillN > 0) { p.hidden = false; p.textContent = "\u2193 " + CH.pillN + " new message" + (CH.pillN === 1 ? "" : "s"); } else p.hidden = true; }
+  function chatStatus(text, kind) { if (!CH.el) return; var s = CH.el.querySelector("#dy-ch-status"); s.textContent = text || ""; s.className = "dy-ch-status" + (kind ? " dy-ch-status-" + kind : ""); clearTimeout(chatStatus._t); if (text) chatStatus._t = setTimeout(function () { s.textContent = ""; }, 5000); }
+  function chatCount() { if (!CH.el) return; var ta = CH.el.querySelector("#dy-ch-input"), c = CH.el.querySelector("#dy-ch-count"), n = ta.value.length; c.textContent = n >= D.CHAT_MAX - 100 ? n + "/" + D.CHAT_MAX : ""; c.className = "dy-ch-count" + (n >= D.CHAT_MAX ? " full" : ""); }
+  function chatAutosize() { if (!CH.el) return; var ta = CH.el.querySelector("#dy-ch-input"); ta.style.height = "auto"; ta.style.height = Math.min(ta.scrollHeight, 132) + "px"; }
+  function chatMount(slot) {
+    if (!chatOn()) { slot.innerHTML = '<div class="dy-card"><h2 class="dy-h2">League chat</h2><p class="dy-fine">Only this league\'s coaches can read and post in the chat.</p></div>'; return; }
+    var el = CH.el || chatBuild();
+    slot.appendChild(el);
+    chatRenderAll(); chatPill(); chatCount(); chatAutosize();
+  }
+  /** jump without the site's smooth scrolling (html { scroll-behavior: smooth }) */
+  function chScrollTo(y) { try { window.scrollTo({ top: y, behavior: "instant" }); } catch (e) { window.scrollTo(0, y); } }
+  function chatNearBottom() { var d = document.documentElement; return window.innerHeight + window.scrollY >= d.scrollHeight - 160; }
+  function chatToBottom() { if (ui.tab !== "chat") return; var go = function () { try { window.scrollTo({ top: document.documentElement.scrollHeight, behavior: "instant" }); } catch (e) { window.scrollTo(0, document.documentElement.scrollHeight); } }; go(); requestAnimationFrame(go); CH.pillN = 0; chatPill(); }
+  var chatReadT = null;
+  function chatMarkRead() {
+    if (!chatOn() || !CH.ready || ui.tab !== "chat" || document.hidden) return;
+    var xs = chatSorted(), newest = 0; xs.forEach(function (x) { var a = Number(x.m.at) || 0; if (a > newest) newest = a; });
+    if (!newest || newest <= CH.readAt) { chatBadge(); return; }
+    CH.readAt = newest; chatBadge();
+    clearTimeout(chatReadT);
+    chatReadT = setTimeout(function () { if (CH.readAt <= CH.savedRead) return; var v = Math.min(CH.readAt, serverNow() + 4000); CH.savedRead = v; rdb.ref(chP("read/" + me.uid)).set(v).catch(function () { CH.savedRead = 0; }); }, 700);
+  }
+  function chatBadge() {
+    var b = document.querySelector('.dy-tab[data-tab="chat"]'); if (!b) return;
+    var n = ui.tab === "chat" && !document.hidden ? 0 : chatUnreadN(), old = b.querySelector(".dy-badge");
+    if (!n) { if (old) old.remove(); return; }
+    var txt = n > 99 ? "99+" : String(n);
+    if (!old) { old = document.createElement("span"); old.className = "dy-badge dy-badge-n"; b.appendChild(old); }
+    old.textContent = txt; old.setAttribute("aria-label", n + " unread");
+  }
+  function chatBadgeHtml() { var n = ui.tab === "chat" ? 0 : chatUnreadN(); return n ? '<span class="dy-badge dy-badge-n" aria-label="' + n + ' unread">' + (n > 99 ? "99+" : n) + "</span>" : ""; }
+  // a soft sound (and a notification if the page is hidden) for new messages, through the "Enable draft alerts" settings
+  function chatBeep(m) {
+    var p = alertPrefs(); if (!p.on || !p.chat) return;
+    var away = document.hidden || ui.tab !== "chat"; if (!away) return;
+    var now = Date.now(); if (now - CH.beepAt < 8000) return; CH.beepAt = now;
+    if (p.sound) playTone("chat");
+    if (p.notify && document.hidden && notifState() === "granted") {
+      var w = m.s ? { gym: meta().name || "League" } : chatWho(m);
+      var opt = { body: D.chatQuote(chatSnippet(m)), tag: "tgr-dy-chat-" + L.code, renotify: true, icon: "/assets/icon-192.png", badge: "/assets/favicon.png", data: { url: absLeagueUrl(L.code) + "#chat" } };
+      var title = (m.s ? "" : w.gym + " in ") + (meta().name || "Dynasty") + " chat";
+      var viaPage = function () { try { var n = new Notification(title, opt); n.onclick = function () { window.focus(); setTab("chat"); n.close(); }; } catch (e) {} };
+      if ("serviceWorker" in navigator) navigator.serviceWorker.getRegistration().then(function (reg) { if (reg && reg.showNotification) return reg.showNotification(title, opt); viaPage(); }).catch(viaPage); else viaPage();
+    }
+    ALOG.push({ kind: "chat", at: now, hidden: document.hidden, sound: !!p.sound });
+  }
+  function chatSend() {
+    if (!chatOn() || !CH.el) return;
+    var ta = CH.el.querySelector("#dy-ch-input"), x = D.chatClean(ta.value);
+    if (!x) { ta.value = ""; chatAutosize(); return; }
+    if (chatMuted()) { chatStatus("You're muted right now.", "err"); return; }
+    if (CH.sending) return;
+    var waitMs = CH.lastSent + D.CHAT_GAP_MS + 250 - serverNow();
+    if (waitMs > 0) { chatStatus("One message every 2 seconds. Sending\u2026"); clearTimeout(chatSend._t); chatSend._t = setTimeout(chatSend, waitMs); return; }
+    var mm = myMember(), id = rdb.ref(chP("m")).push().key, msg = { u: me.uid, t: mm.seat, n: String(mm.gym || "Gym").slice(0, 40), x: x, at: sv() }, p = {};
+    var rp = CH.reply && CH.msgs[CH.reply] ? CH.reply : null;
+    if (rp) { var r = CH.msgs[rp], rw = r.s ? { gym: "League update", tid: r.t } : chatWho(r); msg.rp = rp; msg.rq = { t: r.t, n: String(rw.gym).slice(0, 40), x: D.chatQuote(chatSnippet(r)) || "\u2026" }; }
+    p[chP("m/" + id)] = msg; p[chP("last/" + me.uid)] = sv();
+    CH.sending = true; CH.lastSent = serverNow();
+    var keep = ta.value; ta.value = ""; chatAutosize(); chatCount(); CH.reply = null; chatRenderComposer();
+    rdb.ref().update(p).then(function () { CHATLOG.push({ act: "send", id: id, at: Date.now() }); chatStatus(""); }, function () {
+      if (!ta.value) { ta.value = keep; chatAutosize(); chatCount(); }
+      chatStatus(chatMuted() ? "You're muted right now." : "Didn't send. Wait a second and try again.", "err");
+      CHATLOG.push({ act: "send-fail", id: id, at: Date.now() });
+    }).then(function () { CH.sending = false; });
+    chatToBottom();
+  }
+  function chatToggleRx(id, k) {
+    var m = CH.msgs[id]; if (!m || !CH_RX[k] || chatMuted()) return;
+    var on = !!((m.rx || {})[k] || {})[me.uid];
+    rdb.ref(chP("m/" + id + "/rx/" + k + "/" + me.uid)).set(on ? null : true).then(function () { CHATLOG.push({ act: on ? "unreact" : "react", id: id, k: k }); }, function () { chatStatus("Couldn't react right now.", "err"); });
+  }
+  function chatOlder() {
+    var xs = chatSorted(); if (!xs.length || CH.loadingOlder) return;
+    CH.loadingOlder = true; chatRenderTop();
+    var h0 = document.documentElement.scrollHeight, y0 = window.scrollY;
+    rdb.ref(chP("m")).orderByKey().endBefore(xs[0].id).limitToLast(D.CHAT_PAGE).once("value").then(function (s) {
+      var n = 0; s.forEach(function (c) { if (!CH.msgs[c.key]) { CH.msgs[c.key] = c.val(); n++; } });
+      CH.hasMore = s.numChildren() >= D.CHAT_PAGE; CH.loadingOlder = false;
+      chatRenderList();
+      chScrollTo(y0 + (document.documentElement.scrollHeight - h0));
+    }, function () { CH.loadingOlder = false; chatRenderTop(); chatStatus("Couldn't load older messages.", "err"); });
+  }
+  function chatJump(id) {
+    var li = CH.el && CH.el.querySelector('li[data-id="' + (window.CSS && CSS.escape ? CSS.escape(id) : id) + '"]');
+    if (!li) { chatStatus("That message is older than what's loaded. Tap \u201cLoad older messages\u201d at the top."); return; }
+    CH.flashId = id; li.classList.add("flash"); li.scrollIntoView({ block: "center", behavior: "smooth" });
+    setTimeout(function () { CH.flashId = null; li.classList.remove("flash"); }, 1600);
+  }
+  /** chat taps: returns true when handled (runs before the generic blur so the keyboard stays up on Send) */
+  function chatClick(act, b) {
+    var id = b.getAttribute("data-id");
+    if (act === "ch-send") { chatSend(); return true; }
+    if (act === "ch-open") { if (window.getSelection && String(window.getSelection()).length) return true; CH.open = CH.open === id ? null : id; CH.confirm = null; chatRenderList(); return true; }
+    if (act === "ch-rx") { chatToggleRx(id, b.getAttribute("data-k")); CH.open = null; chatRenderList(); return true; }
+    if (act === "ch-reply") { CH.reply = id; CH.open = null; chatRenderList(); chatRenderComposer(); var ta = CH.el.querySelector("#dy-ch-input"); try { ta.focus(); } catch (e) {} return true; }
+    if (act === "ch-reply-x") { CH.reply = null; chatRenderComposer(); return true; }
+    if (act === "ch-del") { CH.confirm = { id: id, k: "del" }; CH.open = id; chatRenderList(); return true; }
+    if (act === "ch-mute") { CH.confirm = { id: id, k: "mute" }; CH.open = id; chatRenderList(); return true; }
+    if (act === "ch-cancel") { CH.confirm = null; CH.open = null; chatRenderList(); return true; }
+    if (act === "ch-del-yes") { CH.confirm = null; CH.open = null; rdb.ref(chP("m/" + id)).remove().then(function () { CHATLOG.push({ act: "delete", id: id }); chatStatus("Message deleted."); }, function () { chatStatus("Couldn't delete that message.", "err"); }); chatRenderList(); return true; }
+    if (act === "ch-mute-yes") {
+      var m = CH.msgs[id]; CH.confirm = null; CH.open = null; chatRenderList();
+      if (!m || !isCommish()) return true;
+      var g = chatWho(m).gym;
+      rdb.ref(chP("mute/" + m.u)).set({ until: serverNow() + D.CHAT_MUTE_MS, by: me.uid }).then(function () { CHATLOG.push({ act: "mute", uid: m.u }); chatStatus(g + " is muted for 24 hours."); }, function () { chatStatus("Couldn't mute right now.", "err"); });
+      return true;
+    }
+    if (act === "ch-unmute") { var u = b.getAttribute("data-uid"); rdb.ref(chP("mute/" + u)).remove().then(function () { CHATLOG.push({ act: "unmute", uid: u }); chatStatus("Unmuted."); }, function () { chatStatus("Couldn't unmute right now.", "err"); }); return true; }
+    if (act === "ch-older") { chatOlder(); return true; }
+    if (act === "ch-pill") { chatToBottom(); chatMarkRead(); return true; }
+    if (act === "ch-jump") { if (id) chatJump(id); return true; }
+    if (act === "ch-expand") { CH.expanded[id] = !CH.expanded[id]; chatRenderList(); return true; }
+    if (act === "ch-recap") { ui.stView = "recap"; ui.rcWeek = Number(b.getAttribute("data-w")) || 0; setTab("standings"); return true; }
+    return false;
+  }
+  // ---- system posts. The page that does the thing (starts the draft, makes the last pick of a round, processes or vetoes a
+  // trade) posts right away; any other coach's open page backs it up a few seconds later. sysk/{event} makes it exactly once.
+  function chatDueEvents() {
+    var out = [], now = serverNow(), dr = draft(), dm = dr && dr.meta;
+    if (dm && dm.order && meta().status !== "lobby") {
+      if (Number(dm.startedAt) && now - Number(dm.startedAt) < CH_RECENT_DRAFT) out.push({ e: "draft", s: "draft", d: 0 });
+      var per = dm.total && dm.rounds ? dm.total / dm.rounds : 0, done = per ? Math.floor((Number(dm.pickIndex) || 0) / per) : 0, raw = dr.log || {};
+      for (var r = 1; r <= done && r <= dm.rounds; r++) { var e = raw[r * per - 1]; if (e && Number(e.ts) && now - Number(e.ts) < CH_RECENT_DRAFT) out.push({ e: "r" + r, s: "round", d: r }); }
+    }
+    var tr = LD().trades || {};
+    Object.keys(tr).forEach(function (id) { var t = tr[id]; if (t && /^(done|vetoed|failed)$/.test(t.st) && Number(t.xa) && now - Number(t.xa) < CH_RECENT_TRADE && /^[A-Za-z0-9_-]{1,38}$/.test(id)) out.push({ e: "tr" + id, s: "trade", d: id }); });
+    if (meta().status === "season" && LD().scoredCards) {
+      var rd = recapData(), w = rd && rd.latest;
+      if (w && /^20\d\d-[01]\d-[0-3]\d$/.test(w.key)) {
+        var cards = (LD().scoredCards || {})[SEASON.season] || {}, newest = 0;
+        Object.keys(cards).forEach(function (k) { var c = cards[k] || {}, a = Number(c.at) || Date.parse(String(c.date || "") + "T12:00:00Z") || 0; if (a > newest) newest = a; });
+        if (newest && now - newest < CH_RECENT_RECAP) out.push({ e: "wk" + w.key, s: "recap", d: w.key });
+      }
+    }
+    return out;
+  }
+  function chatSysTick(mine) {
+    if (!chatOn() || !CH.syskLoaded || !poolReady) return;
+    var evs; try { evs = chatDueEvents(); } catch (e) { return; }
+    var now = Date.now();
+    evs.forEach(function (x) {
+      if (CH.sysk[x.e] || CH.sysBusy[x.e]) return;
+      if (!CH.sysSeen[x.e]) CH.sysSeen[x.e] = now;
+      if (!mine && now - CH.sysSeen[x.e] < 2500 + JITTER) return;
+      var mm = myMember(), id = rdb.ref(chP("m")).push().key, p = {};
+      p[chP("m/" + id)] = { u: me.uid, t: mm.seat, n: String(mm.gym || "Gym").slice(0, 40), at: sv(), s: x.s, d: x.d, e: x.e };
+      p[chP("sysk/" + x.e)] = id;
+      CH.sysBusy[x.e] = true;
+      rdb.ref().update(p).then(function () { CHATLOG.push({ act: "sys", e: x.e, at: Date.now() }); }, function () { setTimeout(function () { delete CH.sysBusy[x.e]; }, 8000 + JITTER); });
+    });
+  }
+  setInterval(function () { if (MODE === "league" && L.data) chatSysTick(false); }, 4000);
+  // the phone keyboard: while typing, hide the tab bar and keep the composer just above the keyboard (iPhone visualViewport)
+  function chatKb() {
+    var vv = window.visualViewport, typing = document.body.classList.contains("dy-ch-typing");
+    var kb = typing && vv ? Math.max(0, Math.round(window.innerHeight - vv.height - vv.offsetTop)) : 0;
+    document.documentElement.style.setProperty("--dy-kb", kb + "px");
+  }
+  if (window.visualViewport) { window.visualViewport.addEventListener("resize", chatKb); window.visualViewport.addEventListener("scroll", chatKb); }
+  app.addEventListener("focusin", function (e) { if (e.target && e.target.id === "dy-ch-input") { var bottom = chatNearBottom(); document.body.classList.add("dy-ch-typing"); chatKb(); if (bottom) setTimeout(chatToBottom, 320); } });
+  app.addEventListener("focusout", function (e) { if (e.target && e.target.id === "dy-ch-input") { document.body.classList.remove("dy-ch-typing"); chatKb(); } });
+  // keep the keyboard up when Send is tapped
+  app.addEventListener("mousedown", function (e) { if (e.target.closest && e.target.closest('[data-act="ch-send"]')) e.preventDefault(); });
+  app.addEventListener("keydown", function (e) {
+    if (e.target && e.target.id === "dy-ch-input" && e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); chatSend(); }
+  });
+  app.addEventListener("input", function (e) { if (e.target && e.target.id === "dy-ch-input") { chatAutosize(); chatCount(); } });
+  window.addEventListener("scroll", function () { if (ui.tab !== "chat" || !CH.el) return; if (chatNearBottom()) { if (CH.pillN) { CH.pillN = 0; chatPill(); } chatMarkRead(); } }, { passive: true });
+  document.addEventListener("visibilitychange", function () { if (!document.hidden && ui.tab === "chat" && chatNearBottom()) chatMarkRead(); chatBadge(); });
+
   // ---------- boot
   function afterAuth() {
     if (MODE === "hub") { render(); loadMyLeagues().then(function () { render(); }); return; }
     watchQueue();
     watchTrades();
+    watchChat();
     render(true);
   }
   if (MODE === "league") {
@@ -2124,6 +2490,7 @@
         if (was === "lobby" && L.data && L.data.meta && L.data.meta.status === "drafting") ui.tab = "draft";
         render();
         try { alertCheck(); } catch (e) {}
+        try { watchChat(); chatSysTick(false); } catch (e) {}
       }, function () { L.loaded = true; L.data = null; render(); });
       rdb.ref("dynastyLocks").on("value", function (s) { LOCKS = s.val() || {}; render(); });
     }

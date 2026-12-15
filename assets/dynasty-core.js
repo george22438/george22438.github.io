@@ -360,9 +360,46 @@
   }
   function iconSvg(id, size, color) { var ic = LOOK_ICONS[id]; if (!ic) return ""; return '<svg viewBox="0 0 24 24" width="' + (size || 22) + '" height="' + (size || 22) + '" aria-hidden="true" focusable="false"><path fill="' + (color || "currentColor") + '" fill-rule="evenodd" d="' + ic[1] + '"/></svg>'; }
   function shapeSvg(sh, size, fill, ring) { return '<svg viewBox="0 0 100 100" width="' + (size || 26) + '" height="' + (size || 26) + '" aria-hidden="true" focusable="false"><path d="' + SHAPE_PATHS[sh] + '" fill="' + (fill || "currentColor") + '" stroke="' + (ring || "none") + '" stroke-width="6" stroke-linejoin="round"/></svg>'; }
+
+  // ---------- League chat (Dec 15, 2026)
+  var CHAT_MAX = 500, CHAT_QUOTE_MAX = 140, CHAT_GAP_MS = 2000, CHAT_PAGE = 100, CHAT_MUTE_MS = 86400000 - 60000;
+  // quick reactions: key (the rules allow exactly these), what shows, and a label for screen readers
+  var CHAT_REACTS = [["fist", "\uD83D\uDC4A", "Fist bump"], ["fire", "\uD83D\uDD25", "Fire"], ["lol", "\uD83D\uDE02", "Laughing"], ["ko", "KO", "KO"], ["crown", "\uD83D\uDC51", "Crown"]];
+  /** what gets saved: trimmed, no control characters, at most 2 blank lines in a row, max 500 characters */
+  function chatClean(s) {
+    s = String(s == null ? "" : s).replace(/\r\n?/g, "\n").replace(/[\u0000-\u0008\u000B-\u001F\u007F\u200B-\u200F\u202A-\u202E\u2066-\u2069]/g, "");
+    s = s.replace(/[ \t]+\n/g, "\n").replace(/\n{3,}/g, "\n\n").trim();
+    return s.length > CHAT_MAX ? s.slice(0, CHAT_MAX) : s;
+  }
+  function chatQuote(s) { s = String(s || "").replace(/\s+/g, " ").trim(); return s.length > CHAT_QUOTE_MAX ? s.slice(0, CHAT_QUOTE_MAX - 1) + "\u2026" : s; }
+  /** plain text -> safe HTML: everything escaped, http(s) links (and www.) become links that open in a new tab */
+  function chatHtml(s, esc) {
+    s = String(s == null ? "" : s);
+    var out = "", re = /\b((?:https?:\/\/|www\.)[^\s<>"']+)/gi, last = 0, m;
+    while ((m = re.exec(s))) {
+      var url = m[1], trail = "";
+      while (/[.,!?;:)\]]$/.test(url)) { trail = url.slice(-1) + trail; url = url.slice(0, -1); }
+      out += esc(s.slice(last, m.index));
+      var href = /^www\./i.test(url) ? "https://" + url : url;
+      if (/^https?:\/\/[^\s]+$/i.test(href) && url.length > 4) out += '<a href="' + esc(href) + '" target="_blank" rel="noopener noreferrer nofollow ugc">' + esc(url.length > 60 ? url.slice(0, 57) + "\u2026" : url) + "</a>" + esc(trail);
+      else out += esc(m[1]);
+      last = m.index + m[1].length;
+    }
+    return (out + esc(s.slice(last))).replace(/\n/g, "<br>");
+  }
+  /** unread count: messages newer than readAt not written by me (system posts count too unless my page wrote them) */
+  function chatUnread(msgs, readAt, myUid) {
+    var n = 0; readAt = Number(readAt) || 0;
+    (msgs || []).forEach(function (m) { if (m && Number(m.at) > readAt && m.u !== myUid) n++; });
+    return n;
+  }
+  /** the round number a pick index completes (0 if it doesn't end a round) */
+  function chatRoundDone(pickIndex, total, rounds) { var per = total && rounds ? total / rounds : 0; return per && pickIndex > 0 && pickIndex % per === 0 ? pickIndex / per : 0; }
+
   return { LOOK_PALETTE: LOOK_PALETTE, LOOK_SHAPES: LOOK_SHAPES, LOOK_ICONS: LOOK_ICONS, LOOK_ICON_IDS: LOOK_ICON_IDS, MONO_BLOCK: MONO_BLOCK, contrast: contrast, textOn: textOn, inkOn: inkOn, monoOk: monoOk, autoMonogram: autoMonogram, defaultLook: defaultLook, normLook: normLook, crestSvg: crestSvg, iconSvg: iconSvg, shapeSvg: shapeSvg,
     QUEUE_MAX: QUEUE_MAX, queueList: queueList, queueSkip: queueSkip, queuePick: queuePick, autoPickFor: autoPickFor, turnAlertKind: turnAlertKind, draftIcs: draftIcs, googleCalUrl: googleCalUrl, draftLengthMs: draftLengthMs, coachOrder: coachOrder, draftStartPlan: draftStartPlan, draftDue: draftDue, h2hBouts: h2hBouts, applyH2H: applyH2H, MAX_ROSTER: MAX_ROSTER, DRAFT_ROUNDS: DRAFT_ROUNDS, CLOCK_CHOICES: CLOCK_CHOICES, MAX_COACHES: MAX_COACHES, POINTS: POINTS, RULES: RULES,
     pointsFor: pointsFor, pad2: pad2, seatId: seatId, slotId: slotId, snakeTurns: snakeTurns, firstOpenSlot: firstOpenSlot, rosterCount: rosterCount, isLocked: isLocked, bestAvailable: bestAvailable,
     TRADE_MAX: TRADE_MAX, TRADE_KEYS: TRADE_KEYS, TRADE_REVIEW_MIN: TRADE_REVIEW_MIN, TRADE_EXPIRE_MIN: TRADE_EXPIRE_MIN, tradeReviewMs: tradeReviewMs, tradeExpireMs: tradeExpireMs, tradeList: tradeList, tradeSides: tradeSides, tradeFields: tradeFields, tradeCounts: tradeCounts, tradeDropsNeeded: tradeDropsNeeded, tradeProblem: tradeProblem, tradeRosterPatch: tradeRosterPatch, tradeState: tradeState, tradeDue: tradeDue, tradeExpiresAt: tradeExpiresAt, tradeEndsAt: tradeEndsAt,
+    CHAT_MAX: CHAT_MAX, CHAT_QUOTE_MAX: CHAT_QUOTE_MAX, CHAT_GAP_MS: CHAT_GAP_MS, CHAT_PAGE: CHAT_PAGE, CHAT_MUTE_MS: CHAT_MUTE_MS, CHAT_REACTS: CHAT_REACTS, chatClean: chatClean, chatQuote: chatQuote, chatHtml: chatHtml, chatUnread: chatUnread, chatRoundDone: chatRoundDone,
     AI_GYMS: AI_GYMS, AI_STYLES: AI_STYLES, AI_STYLE_BLURB: AI_STYLE_BLURB, makeAiGyms: makeAiGyms, aiPick: aiPick };
 });
