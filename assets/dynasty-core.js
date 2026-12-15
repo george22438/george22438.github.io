@@ -396,7 +396,131 @@
   /** the round number a pick index completes (0 if it doesn't end a round) */
   function chatRoundDone(pickIndex, total, rounds) { var per = total && rounds ? total / rounds : 0; return per && pickIndex > 0 && pickIndex % per === 0 ? pickIndex / per : 0; }
 
-  return { LOOK_PALETTE: LOOK_PALETTE, LOOK_SHAPES: LOOK_SHAPES, LOOK_ICONS: LOOK_ICONS, LOOK_ICON_IDS: LOOK_ICON_IDS, MONO_BLOCK: MONO_BLOCK, contrast: contrast, textOn: textOn, inkOn: inkOn, monoOk: monoOk, autoMonogram: autoMonogram, defaultLook: defaultLook, normLook: normLook, crestSvg: crestSvg, iconSvg: iconSvg, shapeSvg: shapeSvg,
+
+  // ---------- Championship prize + belt (Dec 15, 2026). Free-entry prize only: no betting or odds words.
+  // dynasty/{CODE}/prize = {on, n, c?, t?, d?, at, u}: commissioner-written (rules mirror these limits).
+  var PRIZE_N = [3, 32], PRIZE_T = [2, 32], PRIZE_D = 80, PRIZE_CASH_MAX = 100000;
+  var PRIZE_CHARS = /^[A-Za-z0-9 .,'!&+:()#-]*$/;
+  // same words the rules reject (lowercased): keep it a prize, never a wager
+  var PRIZE_BAN = /(odds|wager|parlay|moneyline|sportsbook|betonline|gambl|betting|buy-in|buyin|(^|[^a-z])bets?([^a-z]|$))/;
+  function prizeClean(v) { return String(v == null ? "" : v).replace(/\s+/g, " ").trim(); }
+  /** "" if the prize fields are fine, else a short message for the commissioner */
+  function prizeError(p) {
+    p = p || {};
+    var n = prizeClean(p.n), t = prizeClean(p.t), d = prizeClean(p.d), c = p.c;
+    if (n.length < PRIZE_N[0] || n.length > PRIZE_N[1]) return "Prize name: " + PRIZE_N[0] + " to " + PRIZE_N[1] + " characters.";
+    if (t && (t.length < PRIZE_T[0] || t.length > PRIZE_T[1])) return "Title or belt: " + PRIZE_T[0] + " to " + PRIZE_T[1] + " characters, or leave it empty.";
+    if (d.length > PRIZE_D) return "Description: " + PRIZE_D + " characters max.";
+    if (![n, t, d].every(function (x) { return PRIZE_CHARS.test(x); })) return "Use letters, numbers, spaces and . , ' ! & + : ( ) # - only.";
+    if ([n, t, d].some(function (x) { return PRIZE_BAN.test(x.toLowerCase()); })) return "This is a free-entry prize. Leave out betting and odds words.";
+    if (c != null && c !== "" && !(typeof c === "number" && c % 1 === 0 && c >= 0 && c <= PRIZE_CASH_MAX)) return "Cash: a whole dollar amount from 0 to $" + PRIZE_CASH_MAX.toLocaleString("en-US") + ", or leave it empty.";
+    return "";
+  }
+  /** the record to write (without at/u) from form values; c may be a string like "$1,000" */
+  function prizeRecord(f) {
+    f = f || {};
+    var cs = String(f.c == null ? "" : f.c).replace(/[$,\s]/g, ""), c = cs === "" ? null : (/^\d+$/.test(cs) ? Number(cs) : NaN);
+    var r = { on: !!f.on, n: prizeClean(f.n) };
+    if (c != null) r.c = c;
+    var t = prizeClean(f.t), d = prizeClean(f.d);
+    if (t) r.t = t;
+    if (d) r.d = d;
+    return r;
+  }
+  function fmtCash(c) { return "$" + Number(c).toLocaleString("en-US"); }
+  /** {name, award, tag, desc}: award = "$1,000 + Gold Championship", tag = the description's first sentence ("Winner takes all") */
+  function prizeParts(p) {
+    p = p || {};
+    var award = [p.c ? fmtCash(p.c) : "", p.t || ""].filter(Boolean).join(" + ");
+    var desc = prizeClean(p.d), tag = desc ? desc.split(/[.!](?:\s|$)/)[0].trim() : "";
+    return { name: prizeClean(p.n), award: award, tag: tag, desc: desc };
+  }
+  function prizeLine(p) { var x = prizeParts(p); return [x.name.toUpperCase(), x.award, x.tag].filter(Boolean).join(" \u00b7 "); }
+  /**
+   * Season over (no server): content/dynasty.json seasonEnd (the date of UFC's last card of the season) is set AND a card
+   * dated on or after it has been scored for the season (scoredCards/{season}). An admin crown record overrides this.
+   */
+  function seasonOver(cfg, scored) {
+    if (!cfg || !cfg.seasonEnd) return false;
+    var end = String(cfg.seasonEnd);
+    return Object.keys(scored || {}).some(function (k) { var c = scored[k]; return !!(c && String(c.date || "") >= end); });
+  }
+  /** who holds the belt from sorted standings rows ({tid, pts, w, fin, rank, joinedAt?}); nCards = scored cards this season */
+  function beltHolder(rows, nCards) {
+    if (!nCards || !rows || !rows.length) return { kind: "vacant" };
+    var top = rows.filter(function (r) { return r.rank === 1; });
+    if (top.length === 1) return { kind: "leader", tid: top[0].tid, row: top[0], next: rows[1] || null };
+    return { kind: "tie", tids: top.map(function (r) { return r.tid; }), rows: top };
+  }
+  var BELT_N = 0;
+  function svgTxt(x, y, size, txt, o) {
+    o = o || {};
+    var fit = o.fit ? ' textLength="' + o.fit + '" lengthAdjust="spacingAndGlyphs"' : "";
+    var base = ' x="' + x + '" text-anchor="middle" font-family="\'Bebas Neue\',Impact,\'Arial Narrow\',sans-serif" font-weight="700" font-size="' + size + '" letter-spacing="' + (o.ls || 0) + '"' + fit;
+    return '<text' + base + ' y="' + (y + 1.6) + '" fill="#fff6cf" fill-opacity="0.75">' + xmlEsc(txt) + "</text>" +
+      '<text' + base + ' y="' + y + '" fill="' + (o.fill || "#3a2703") + '">' + xmlEsc(txt) + "</text>";
+  }
+  function starPath(cx, cy, r) {
+    var d = "";
+    for (var i = 0; i < 10; i++) { var a = Math.PI / 5 * i - Math.PI / 2, rr = i % 2 ? r * 0.45 : r; d += (i ? "L" : "M") + (cx + rr * Math.cos(a)).toFixed(1) + " " + (cy + rr * Math.sin(a)).toFixed(1); }
+    return d + "Z";
+  }
+  /**
+   * A gold championship belt (pure SVG; no images). o: {league, year, top (prize name), title (belt name), crest (svg string of the
+   * holding Gym's crest, shown on the two inner side plates), shine (default true), cls, label}
+   */
+  function beltSvg(o) {
+    o = o || {};
+    var id = "dyb" + (++BELT_N), league = String(o.league || "").toUpperCase(), year = String(o.year || ""), top = String(o.top || "Champion").toUpperCase();
+    var bottom = ((league !== year.toUpperCase() && year ? year + "  " : "") + String(o.title || "Championship")).toUpperCase();
+    var mid = league || year, midSize = mid.length <= 5 ? 62 : mid.length <= 9 ? 46 : 36, midFit = mid.length > 9 ? 168 : mid.length > 6 ? Math.min(168, mid.length * 22) : 0;
+    var g = '<defs>' +
+      '<linearGradient id="' + id + 'g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff4b8"/><stop offset=".22" stop-color="#f6d66e"/><stop offset=".5" stop-color="#d4a017"/><stop offset=".78" stop-color="#8f6610"/><stop offset="1" stop-color="#e9bd4c"/></linearGradient>' +
+      '<linearGradient id="' + id + 'h" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#b8860b"/><stop offset=".5" stop-color="#ffe9a0"/><stop offset="1" stop-color="#8a6212"/></linearGradient>' +
+      '<linearGradient id="' + id + 's" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2a2a30"/><stop offset=".5" stop-color="#09090b"/><stop offset="1" stop-color="#26262b"/></linearGradient>' +
+      '<radialGradient id="' + id + 'r" cx=".35" cy=".35" r=".7"><stop offset="0" stop-color="#ffb3b0"/><stop offset=".45" stop-color="#e10600"/><stop offset="1" stop-color="#5a0200"/></radialGradient>' +
+      '<linearGradient id="' + id + 'w" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#fff" stop-opacity="0"/><stop offset=".5" stop-color="#fff" stop-opacity=".6"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient>' +
+      '<clipPath id="' + id + 'c"><path d="M320 16L408 38L436 120L408 202L320 224L232 202L204 120L232 38Z"/><rect x="24" y="76" width="72" height="88" rx="12"/><rect x="114" y="70" width="76" height="100" rx="12"/><rect x="450" y="70" width="76" height="100" rx="12"/><rect x="544" y="76" width="72" height="88" rx="12"/></clipPath>' +
+      "</defs>";
+    // strap with stitching
+    g += '<rect x="2" y="66" width="636" height="108" rx="22" fill="url(#' + id + 's)" stroke="#6b4c0a" stroke-width="2"/>' +
+      '<rect x="10" y="74" width="620" height="92" rx="16" fill="none" stroke="#d4a017" stroke-opacity=".75" stroke-width="1.6" stroke-dasharray="7 5"/>';
+    // side plates
+    var plate = function (x, w, y, h, inner) {
+      var cx = x + w / 2, cy = y + h / 2;
+      var s = '<rect x="' + x + '" y="' + y + '" width="' + w + '" height="' + h + '" rx="12" fill="url(#' + id + 'g)" stroke="#5c4108" stroke-width="2.5"/>' +
+        '<rect x="' + (x + 6) + '" y="' + (y + 6) + '" width="' + (w - 12) + '" height="' + (h - 12) + '" rx="8" fill="none" stroke="url(#' + id + 'h)" stroke-width="2"/>';
+      if (inner && o.crest) s += String(o.crest).replace(/^<svg /, '<svg x="' + (cx - 25) + '" y="' + (cy - 25) + '" ').replace(/ width="\d+" height="\d+"/, ' width="50" height="50"');
+      else s += '<path d="' + starPath(cx, cy, inner ? 20 : 16) + '" fill="#4a3305" fill-opacity=".85" stroke="#fff2c0" stroke-opacity=".55" stroke-width="1"/>';
+      s += '<circle cx="' + cx + '" cy="' + (y + 12) + '" r="3" fill="url(#' + id + 'r)"/><circle cx="' + cx + '" cy="' + (y + h - 12) + '" r="3" fill="url(#' + id + 'r)"/>';
+      return s;
+    };
+    g += plate(24, 72, 76, 88, false) + plate(114, 76, 70, 100, true) + plate(450, 76, 70, 100, true) + plate(544, 72, 76, 88, false);
+    // center plate
+    g += '<path d="M320 16L408 38L436 120L408 202L320 224L232 202L204 120L232 38Z" fill="url(#' + id + 'g)" stroke="#5c4108" stroke-width="3" stroke-linejoin="round"/>' +
+      '<path d="M320 30L398 49L422 120L398 191L320 210L242 191L218 120L242 49Z" fill="none" stroke="url(#' + id + 'h)" stroke-width="3" stroke-linejoin="round"/>' +
+      '<path d="M320 40L390 57L411 120L390 183L320 200L250 183L229 120L250 57Z" fill="#000" fill-opacity=".06" stroke="#5c4108" stroke-opacity=".45" stroke-width="1"/>';
+    [[320, 30], [320, 210], [218, 120], [422, 120]].forEach(function (p) { g += '<circle cx="' + p[0] + '" cy="' + p[1] + '" r="7" fill="url(#' + id + 'r)" stroke="#5c4108" stroke-width="1.5"/><circle cx="' + (p[0] - 2) + '" cy="' + (p[1] - 2.2) + '" r="2" fill="#fff" fill-opacity=".8"/>'; });
+    g += svgTxt(320, 82, top.length > 16 ? 15 : 17, top, { ls: 1.5, fit: top.length > 18 ? 150 : 0 }) +
+      '<path d="M262 93H378" stroke="#5c4108" stroke-opacity=".55" stroke-width="1.2"/>' +
+      svgTxt(320, 120 + midSize * 0.34, midSize, mid, { ls: mid.length <= 5 ? 3 : 1, fit: midFit }) +
+      '<path d="M262 152H378" stroke="#5c4108" stroke-opacity=".55" stroke-width="1.2"/>' +
+      svgTxt(320, 174, bottom.length > 20 ? 12 : 14, bottom, { ls: 1.2, fit: bottom.length > 20 ? 140 : 0 });
+    if (o.shine !== false) g += '<g clip-path="url(#' + id + 'c)"><g class="dy-belt-shine"><rect x="-150" y="-20" width="90" height="280" fill="url(#' + id + 'w)" transform="skewX(-18)"/></g></g>';
+    return '<svg class="dy-belt' + (o.cls ? " " + o.cls : "") + '" viewBox="0 0 640 240" role="img" aria-label="' + xmlEsc(o.label || (top + " belt")) + '" focusable="false" preserveAspectRatio="xMidYMid meet">' + g + "</svg>";
+  }
+  /** a small belt icon (standings / power rankings / header) */
+  function beltIcon(size, label) {
+    var w = size || 26, h = Math.round(w * 0.62);
+    return '<svg class="dy-belt-ico" viewBox="0 0 40 25" width="' + w + '" height="' + h + '" role="img" aria-label="' + xmlEsc(label || "Holds the belt") + '" focusable="false">' +
+      '<rect x="1" y="7.5" width="38" height="10" rx="4" fill="#111114" stroke="#d4a017" stroke-width="1.4"/>' +
+      '<rect x="5" y="9" width="5" height="7" rx="1.5" fill="#d4a017"/><rect x="30" y="9" width="5" height="7" rx="1.5" fill="#d4a017"/>' +
+      '<path d="M20 1.5L27 4.5L29.5 12.5L27 20.5L20 23.5L13 20.5L10.5 12.5L13 4.5Z" fill="#f2c94c" stroke="#8a6212" stroke-width="1.2" stroke-linejoin="round"/>' +
+      '<circle cx="20" cy="12.5" r="3.2" fill="#e10600" stroke="#8a6212" stroke-width=".8"/></svg>';
+  }
+
+  return { PRIZE_N: PRIZE_N, PRIZE_T: PRIZE_T, PRIZE_D: PRIZE_D, PRIZE_CASH_MAX: PRIZE_CASH_MAX, prizeClean: prizeClean, prizeError: prizeError, prizeRecord: prizeRecord, prizeParts: prizeParts, prizeLine: prizeLine, fmtCash: fmtCash, seasonOver: seasonOver, beltHolder: beltHolder, beltSvg: beltSvg, beltIcon: beltIcon,
+    LOOK_PALETTE: LOOK_PALETTE, LOOK_SHAPES: LOOK_SHAPES, LOOK_ICONS: LOOK_ICONS, LOOK_ICON_IDS: LOOK_ICON_IDS, MONO_BLOCK: MONO_BLOCK, contrast: contrast, textOn: textOn, inkOn: inkOn, monoOk: monoOk, autoMonogram: autoMonogram, defaultLook: defaultLook, normLook: normLook, crestSvg: crestSvg, iconSvg: iconSvg, shapeSvg: shapeSvg,
     QUEUE_MAX: QUEUE_MAX, queueList: queueList, queueSkip: queueSkip, queuePick: queuePick, autoPickFor: autoPickFor, turnAlertKind: turnAlertKind, draftIcs: draftIcs, googleCalUrl: googleCalUrl, draftLengthMs: draftLengthMs, coachOrder: coachOrder, draftStartPlan: draftStartPlan, draftDue: draftDue, h2hBouts: h2hBouts, applyH2H: applyH2H, MAX_ROSTER: MAX_ROSTER, DRAFT_ROUNDS: DRAFT_ROUNDS, CLOCK_CHOICES: CLOCK_CHOICES, MAX_COACHES: MAX_COACHES, POINTS: POINTS, RULES: RULES,
     pointsFor: pointsFor, pad2: pad2, seatId: seatId, slotId: slotId, snakeTurns: snakeTurns, firstOpenSlot: firstOpenSlot, rosterCount: rosterCount, isLocked: isLocked, bestAvailable: bestAvailable,
     TRADE_MAX: TRADE_MAX, TRADE_KEYS: TRADE_KEYS, TRADE_REVIEW_MIN: TRADE_REVIEW_MIN, TRADE_EXPIRE_MIN: TRADE_EXPIRE_MIN, tradeReviewMs: tradeReviewMs, tradeExpireMs: tradeExpireMs, tradeList: tradeList, tradeSides: tradeSides, tradeFields: tradeFields, tradeCounts: tradeCounts, tradeDropsNeeded: tradeDropsNeeded, tradeProblem: tradeProblem, tradeRosterPatch: tradeRosterPatch, tradeState: tradeState, tradeDue: tradeDue, tradeExpiresAt: tradeExpiresAt, tradeEndsAt: tradeEndsAt,

@@ -496,7 +496,106 @@
     rows.forEach(function (r, i) { var p = rows[i - 1]; r.rank = p && p.pts === r.pts && p.w === r.w && p.fin === r.fin ? p.rank : i + 1; });
     return rows;
   }
-  function champion() { var c = (LD().champions || {})[SEASON.season]; return c || null; }
+  // ---------- Championship prize + belt (Dec 15, 2026)
+  function prizeData() { var p = LD().prize; return p && p.on && p.n ? p : null; }
+  function scoredCount() { return Object.keys((LD().scoredCards || {})[SEASON.season] || {}).length; }
+  function seasonIsOver() { return D.seasonOver(SEASON, (LD().scoredCards || {})[SEASON.season]); }
+  /** the season's champion: the admin crown record if there is one, else (once the season is over: seasonEnd set and a card on
+   *  or after it scored) the standings leader, full ties going to the Gym that joined first (A.I. Gyms last), same as crown */
+  function champion() {
+    var c = (LD().champions || {})[SEASON.season]; if (c) return c;
+    if (meta().status !== "season" || !seasonIsOver()) return null;
+    var rows = standings(); if (!rows.length) return null;
+    var jo = function (tid) { var g = gymByTid(tid); return g.ai ? Number.MAX_SAFE_INTEGER : Number(g.joinedAt) || 0; };
+    var top = rows.filter(function (r) { return r.rank === 1; }).sort(function (a, b) { return jo(a.tid) - jo(b.tid); });
+    var w = top[0];
+    return { tid: w.tid, gym: w.gym, coach: w.coach, pts: w.pts, w: w.w, l: w.l, season: SEASON.season, auto: true };
+  }
+  function beltState() {
+    var champ = champion(); if (champ && champ.tid) return { kind: "champ", tid: champ.tid, champ: champ };
+    if (meta().status !== "season") return { kind: "vacant" };
+    return D.beltHolder(standings(), scoredCount());
+  }
+  function beltTid() { if (!prizeData()) return null; var b = beltState(); return b.kind === "champ" || b.kind === "leader" ? b.tid : null; }
+  function beltMark(tid, size) { var b = beltTid(); return b && tid === b ? '<span class="dy-belt-mark">' + D.beltIcon(size || 24, champion() ? "Champion" : "Holds the belt") + "</span>" : ""; }
+  function prizeBannerHtml() {
+    var p = prizeData(); if (!p) return "";
+    var x = D.prizeParts(p), b = beltState(), m = meta(), yr = m.season || SEASON.season, hold = "", vars = "", ctid = null;
+    var endLbl = SEASON.seasonEndLabel || "UFC's last card of the year";
+    if (b.kind === "champ") {
+      var c = b.champ, g = gymByTid(c.tid), nm = (c.prize && c.prize.n) || x.name; vars = lookVars(c.tid); ctid = c.tid;
+      hold = '<div class="dy-prize-hold dy-prize-crown">' + crest(c.tid, 60, false, "dy-prize-crest") + '<div><span class="dy-prize-k2">' + esc(yr + " " + nm) + '</span><strong class="dy-prize-gym">' + esc(c.gym || g.gym) + '</strong><span class="dy-prize-sub">Coach ' + esc(c.coach || g.name) + " \u00b7 " + esc(signed(c.pts)) + " pts \u00b7 Champion</span></div></div>";
+    } else if (b.kind === "leader") {
+      var r = b.row, nx = b.next, gap = nx ? r.pts - nx.pts : 0; vars = lookVars(r.tid); ctid = r.tid;
+      hold = '<div class="dy-prize-hold">' + crest(r.tid, 52, false, "dy-prize-crest") + '<div><span class="dy-prize-k2">Holding the belt</span><strong class="dy-prize-gym">' + esc(r.gym) + '</strong><span class="dy-prize-sub">' + esc(signed(r.pts)) + " pts" + (nx ? " \u00b7 " + (gap > 0 ? plural(gap, "pt") + " ahead of " : "ahead on tiebreaks of ") + esc(nx.gym) : "") + "</span></div></div>";
+    } else if (b.kind === "tie") {
+      hold = '<div class="dy-prize-hold"><span class="dy-prize-tie">' + b.tids.slice(0, 3).map(function (t) { return crest(t, 34, true); }).join("") + '</span><div><span class="dy-prize-k2">Tied for the belt</span><strong class="dy-prize-gym dy-prize-gym-s">' + esc(b.rows.map(function (rr) { return rr.gym; }).join(" & ")) + '</strong><span class="dy-prize-sub">' + esc(signed(b.rows[0].pts)) + " pts each</span></div></div>";
+    } else {
+      hold = '<div class="dy-prize-hold dy-prize-vac"><span class="dy-prize-vac-ico" aria-hidden="true">' + D.beltIcon(44, "") + '</span><div><strong class="dy-prize-gym">Belt is vacant</strong><span class="dy-prize-sub">' + (m.status === "season" ? "The first scored card puts it on a Gym." : "Points count from " + esc(fmtSeasonStart()) + ". The first scored card puts it on a Gym.") + "</span></div></div>";
+    }
+    var label = x.name + " belt" + (ctid ? ", " + (b.kind === "champ" ? "won by " : "held by ") + gymByTid(ctid).gym : ", vacant");
+    return '<section class="dy-prize dy-prize-' + b.kind + '"' + vars + ' id="dy-prize" aria-label="Championship prize">' +
+      '<div class="dy-prize-top"><span class="dy-prize-name">' + esc(x.name) + "</span>" + (x.award ? '<span class="dy-prize-award">' + esc(x.award) + "</span>" : "") + (x.tag ? '<span class="dy-prize-tag">' + esc(x.tag) + "</span>" : "") + "</div>" +
+      '<div class="dy-prize-beltwrap">' + D.beltSvg({ league: m.name, year: yr, top: x.name, title: p.t || "Championship", crest: ctid ? crest(ctid, 50) : "", label: label }) + "</div>" + hold +
+      '<p class="dy-prize-desc">' + (x.desc ? esc(x.desc) + " " : "") + (b.kind === "champ" ? "Final standings after " + esc(endLbl) + "." : "Most points after " + esc(endLbl) + " takes it.") + "</p></section>";
+  }
+  function prizeStripHtml() {
+    var p = prizeData(); if (!p) return "";
+    var x = D.prizeParts(p), b = beltState(), who;
+    if (b.kind === "champ") who = crest(b.tid, 20, true) + "<span>" + esc((meta().season || SEASON.season) + " champ: " + gymByTid(b.tid).gym) + "</span>";
+    else if (b.kind === "leader") who = crest(b.tid, 20, true) + "<span>Holding the belt: " + esc(gymByTid(b.tid).gym) + "</span>";
+    else if (b.kind === "tie") who = "<span>Tied for the belt</span>";
+    else who = "<span>Belt is vacant</span>";
+    return '<button type="button" class="dy-prize-strip" data-act="prize-go" id="dy-prize-strip"><span class="dy-ps-ico" aria-hidden="true">' + D.beltIcon(44, "") + '</span><span class="dy-ps-txt"><strong>' + esc(x.name.toUpperCase()) + "</strong><span>" + esc([x.award, x.tag].filter(Boolean).join(" \u00b7 ")) + '</span><span class="dy-ps-who">' + who + "</span></span></button>";
+  }
+  function prizeLocked() { return !!(LD().champions || {})[SEASON.season]; }
+  function pzDraft() {
+    if (!ui.pz) { var p = LD().prize || {}; ui.pz = { on: p.n ? !!p.on : true, n: p.n || "", c: p.c != null ? String(p.c) : "", t: p.t || "", d: p.d || "" }; }
+    return ui.pz;
+  }
+  function pzField(id, label, val, max, ph, extra) {
+    return '<label class="dy-field"><span>' + label + '</span><input id="' + id + '" type="text" maxlength="' + max + '" value="' + esc(val) + '" placeholder="' + esc(ph) + '" autocomplete="off"' + (extra || "") + " /></label>";
+  }
+  function pzPreviewHtml() {
+    var k = pzDraft(), rec = D.prizeRecord(k), err = D.prizeError(rec);
+    if (err) return '<p class="dy-pz-err">' + esc(err) + "</p>";
+    if (!rec.on) return '<p class="dy-fine">Hidden: no prize banner or belt is shown.</p>';
+    return '<p class="dy-pz-line">' + D.beltIcon(34, "") + "<span>" + esc(D.prizeLine(rec)) + "</span></p>";
+  }
+  function prizeSettingsHtml() {
+    var p = LD().prize || null, on = !!(p && p.on && p.n), yr = meta().season || SEASON.season;
+    if (!isCommish() || prizeLocked()) {
+      if (!on) return "";
+      var x = D.prizeParts(p);
+      return '<div class="dy-card dy-pz-card"><h3>Championship prize</h3><p class="dy-pz-line">' + D.beltIcon(34, "") + "<span>" + esc(D.prizeLine(p)) + "</span></p>" + (x.desc ? '<p class="dy-fine">' + esc(x.desc) + "</p>" : "") +
+        '<p class="dy-fine">' + (prizeLocked() ? "The " + esc(yr) + " champion has been crowned, so the prize is locked." : "Set by the commissioner. The Gym with the most points at the end of the season wins it.") + "</p></div>";
+    }
+    var k = pzDraft();
+    return '<div class="dy-card dy-pz-card" id="dy-pz"><h3>Championship prize</h3><p class="dy-fine">A free-entry prize for the Gym with the most points at the end of the season. Only you can change it.</p>' +
+      '<label class="dy-al-tog dy-pz-tog"><input type="checkbox" id="dy-pz-on"' + (k.on ? " checked" : "") + ' /><span><strong>Show the prize and belt</strong><span class="dy-fine">Banner on Standings and in the lobby, belt next to the leading Gym.</span></span></label>' +
+      pzField("dy-pz-n", "Prize name", k.n, D.PRIZE_N[1], "King of the Ring") +
+      '<div class="dy-grid2">' + pzField("dy-pz-c", "Cash in dollars (optional)", k.c, 9, "1000", ' inputmode="numeric"') + pzField("dy-pz-t", "Title or belt (optional)", k.t, D.PRIZE_T[1], "Gold Championship") + "</div>" +
+      pzField("dy-pz-d", "Short description (optional)", k.d, D.PRIZE_D, "Winner takes all. Free entry.") +
+      '<div class="dy-pz-prev" id="dy-pz-prev" aria-live="polite">' + pzPreviewHtml() + "</div>" +
+      '<div class="dy-row2"><button type="button" class="lg-btn" data-act="pz-save">Save prize</button>' + (p ? '<button type="button" class="lg-btn lg-btn-ghost" data-act="pz-undo">Undo changes</button>' : "") + "</div>" +
+      '<p class="lg-status" id="dy-pz-status" role="status"></p></div>';
+  }
+  function savePrize() {
+    if (!isCommish()) return;
+    var rec = D.prizeRecord(pzDraft()), err = D.prizeError(rec);
+    if (err) return setStatus("dy-pz-status", err, "err");
+    rec.at = sv(); rec.u = me.uid;
+    setStatus("dy-pz-status", "Saving\u2026", "");
+    LREF().child("prize").set(rec).then(function () { ui.pz = null; setStatus("dy-pz-status", "Prize saved.", "ok"); render(true); }).catch(function () { setStatus("dy-pz-status", "Couldn't save the prize. Try again.", "err"); });
+  }
+  function pzInput(e) {
+    var map = { "dy-pz-n": "n", "dy-pz-c": "c", "dy-pz-t": "t", "dy-pz-d": "d" }, key = e.target && map[e.target.id];
+    if (!key && !(e.target && e.target.id === "dy-pz-on")) return false;
+    var k = pzDraft(); if (key) k[key] = e.target.value; else k.on = !!e.target.checked;
+    setStatus("dy-pz-status", "", "");
+    var pv = $("dy-pz-prev"); if (pv) pv.innerHTML = pzPreviewHtml();
+    return true;
+  }
 
   // ---------- Weekly recap + power rankings (Dec 14, 2026). Pure logic: dynasty-recap.js (TGRDynastyRecap).
   var RC = window.TGRDynastyRecap || null;
@@ -604,7 +703,7 @@
       '<p class="dy-fine">' + (idx >= 0 ? "Blend of total points (" + Math.round(wts.total * 100) + "%), form over the last " + wts.formWeeks + " weeks (" + Math.round(wts.form * 100) + "%) and roster strength (" + Math.round(wts.roster * 100) + "%: fighter value plus fighters booked on upcoming cards). Arrows compare with the week before." : "Before the first card, Gyms are ranked on roster strength: fighter value plus fighters booked on upcoming cards.") + "</p>" +
       '<ol class="dy-pr-list">' + rows.map(function (r) {
         return '<li class="dy-pr-row' + (r.tid === mine ? " mine" : "") + (r.ai ? " ai" : "") + (r.rank === 1 ? " first" : "") + '"' + lookVars(r.tid) + '><div class="dy-pr-top"><span class="dy-pr-rank">' + r.rank + "</span>" + (idx >= 0 ? moveHtml(r.move) : "") + crest(r.tid, 40, false, "dy-pr-crest") +
-          '<span class="dy-rc-rname"><strong>' + esc(r.gym) + "</strong><span>" + (idx >= 0 ? 'Total <b class="' + ptsCls(r.total) + '">' + signed(r.total) + '</b> \u00b7 Form <b class="' + ptsCls(r.form) + '">' + signed(r.form) + "</b> \u00b7 " : "") + plural(r.roster.n, "fighter") + "</span></span>" +
+          '<span class="dy-rc-rname"><strong>' + esc(r.gym) + beltMark(r.tid, 24) + "</strong><span>" + (idx >= 0 ? 'Total <b class="' + ptsCls(r.total) + '">' + signed(r.total) + '</b> \u00b7 Form <b class="' + ptsCls(r.form) + '">' + signed(r.form) + "</b> \u00b7 " : "") + plural(r.roster.n, "fighter") + "</span></span>" +
           '<span class="dy-pr-score" title="Power score">' + Math.round(r.score) + "</span></div>" +
           '<p class="dy-pr-blurb">' + esc(r.blurb) + "</p></li>";
       }).join("") + "</ol></div>";
@@ -687,7 +786,7 @@
   function headerHtml() {
     var m = meta();
     return '<header class="dy-head"><div class="dy-head-row"><h1 class="dy-title">' + esc(m.name) + '</h1><span class="dy-chip dy-chip-st dy-st-' + esc(m.status) + '">' + esc(statusLabel(m.status)) + "</span></div>" +
-      '<p class="dy-head-sub">' + plural(gymList().length, "Gym") + " \u00b7 " + roundsOf(m) + "-round draft \u00b7 Season " + esc(m.season || SEASON.season) + (myMember() ? ' \u00b7 You: <span class="dy-head-gym">' + crest(myMember().seat, 18, true) + "<strong>" + esc(myMember().gym) + "</strong></span>" : "") + "</p></header>";
+      '<p class="dy-head-sub">' + plural(gymList().length, "Gym") + " \u00b7 " + roundsOf(m) + "-round draft \u00b7 Season " + esc(m.season || SEASON.season) + (myMember() ? ' \u00b7 You: <span class="dy-head-gym">' + crest(myMember().seat, 18, true) + "<strong>" + esc(myMember().gym) + "</strong>" + beltMark(myMember().seat, 22) + "</span>" : "") + "</p></header>";
   }
   function schedBannerHtml() {
     var m = meta(); if (m.status !== "lobby") return "";
@@ -747,7 +846,8 @@
     var rows = standings(), champ = champion();
     var scored = (LD().scoredCards || {})[SEASON.season] || {};
     var nCards = Object.keys(scored).length;
-    var h = seasonBannerHtml(champ) + recapTeaserHtml();
+    var pz = prizeBannerHtml();
+    var h = pz + (pz && champ ? "" : seasonBannerHtml(champ)) + recapTeaserHtml();
     h += '<div class="dy-card dy-stand"><h2 class="dy-h2">Standings <span class="dy-sub">' + (nCards ? plural(nCards, "card") + " scored" : "No " + SEASON.season + " cards scored yet") + "</span></h2><ol class=\"dy-standlist\">" + rows.map(function (r) {
       var open = ui.openGym === r.tid;
       var mine = r.tid === myTid();
@@ -758,7 +858,7 @@
         body = '<ul class="dy-flist dy-flist-in">' + (ro || '<li class="dy-empty">No fighters yet.</li>') + "</ul>" +
           (canTrade() && r.tid !== myTid() && !isBot(r.tid) ? '<button type="button" class="lg-btn lg-btn-ghost dy-tr-from-st" data-act="tr-with" data-tid="' + r.tid + '">Propose a trade with ' + esc(r.gym) + "</button>" : "");
       }
-      return '<li class="dy-srow' + (mine ? " mine" : "") + (open ? " open" : "") + (isBot(r.tid) ? " ai" : "") + '"' + lookVars(r.tid) + '><button type="button" class="dy-sbtn" data-act="open-gym" data-tid="' + r.tid + '" aria-expanded="' + open + '"><span class="dy-rank">' + r.rank + '</span>' + crest(r.tid, 36, false, "dy-screst") + '<span class="dy-sgym"><strong>' + esc(r.gym) + "</strong><span>" + esc(r.coach) + " \u00b7 " + r.n + "/" + D.MAX_ROSTER + " \u00b7 " + r.w + "-" + r.l + (r.d ? "-" + r.d : "") + '</span></span><span class="dy-spts">' + signed(r.pts) + "<small>pts</small></span></button>" + body + "</li>";
+      return '<li class="dy-srow' + (mine ? " mine" : "") + (open ? " open" : "") + (isBot(r.tid) ? " ai" : "") + '"' + lookVars(r.tid) + '><button type="button" class="dy-sbtn" data-act="open-gym" data-tid="' + r.tid + '" aria-expanded="' + open + '"><span class="dy-rank">' + r.rank + '</span>' + crest(r.tid, 36, false, "dy-screst") + '<span class="dy-sgym"><strong>' + esc(r.gym) + beltMark(r.tid, 24) + "</strong><span>" + esc(r.coach) + " \u00b7 " + r.n + "/" + D.MAX_ROSTER + " \u00b7 " + r.w + "-" + r.l + (r.d ? "-" + r.d : "") + '</span></span><span class="dy-spts">' + signed(r.pts) + "<small>pts</small></span></button>" + body + "</li>";
     }).join("") + "</ol></div>";
     var cards = Object.keys(scored).map(function (k) { return scored[k]; }).sort(function (a, b) { return String(b.date).localeCompare(String(a.date)); });
     if (cards.length) h += '<div class="dy-card"><h3>Scored cards</h3><ul class="dy-mini">' + cards.map(function (c) { return "<li>" + esc(c.name) + ' <span class="lg-muted">' + esc(c.date) + "</span></li>"; }).join("") + "</ul></div>";
@@ -1344,6 +1444,7 @@
     else h += '<ul class="dy-mini"><li>Coaches: ' + gl.length + " of " + esc(m.maxCoaches) + "</li><li>Draft: " + roundsOf(m) + " rounds, " + esc(m.clock) + "-second clock</li><li>Roster max: " + D.MAX_ROSTER + " fighters</li><li>Commissioner: " + esc(m.commishName) + "</li></ul>";
     h += tradeSettingsHtml();
     h += "</div>";
+    h += prizeSettingsHtml();
     h += '<div class="dy-card"><h3>Coaches</h3><ul class="dy-coaches">' + gl.map(function (g) {
       var kick = lobby && isCommish() && g.uid && g.uid !== me.uid ? '<button type="button" class="dy-btn dy-btn-ghost" data-act="kick" data-uid="' + esc(g.uid) + '" data-tid="' + g.tid + '">Remove</button>' : "";
       var edit = !g.ai && g.uid && isCommish() && g.uid !== me.uid ? '<button type="button" class="dy-btn dy-btn-ghost" data-act="lk-edit" data-tid="' + g.tid + '">Edit look</button>' : "";
@@ -1558,7 +1659,8 @@
     if (!tabs().some(function (t) { return t[0] === ui.tab; }) && !(ui.tab === "chat" && !authReady)) ui.tab = defaultTab();
     var body = ui.tab === "standings" ? standingsHtml() : ui.tab === "gym" ? myGymHtml() : ui.tab === "fa" ? faHtml() : ui.tab === "trades" ? tradesHtml() : ui.tab === "chat" ? '<div id="dy-chat-slot" class="dy-chat-slot"></div>' : ui.tab === "draft" ? draftHtml() : ui.tab === "matchups" && SEED.matchups === true ? matchupsHtml() : leagueTabHtml();
     var pre = !me && ui.tab !== "league" && ui.tab !== "gym" ? '<div class="dy-signin-strip">' + accountHtml() + "</div>" : "";
-    return headerHtml() + msgHtml() + schedBannerHtml() + pre + '<div class="dy-panel" id="dy-panel">' + body + "</div>" + tabBarHtml() + swapSheetHtml() + accSheetHtml();
+    var strip = meta().status !== "season" && ui.tab !== "standings" && ui.tab !== "chat" ? prizeStripHtml() : "";
+    return headerHtml() + msgHtml() + schedBannerHtml() + strip + pre + '<div class="dy-panel" id="dy-panel">' + body + "</div>" + tabBarHtml() + swapSheetHtml() + accSheetHtml();
   }
   function focusedInput() { var a = document.activeElement; return a && app.contains(a) && (a.tagName === "INPUT" || a.tagName === "SELECT" || a.id === "dy-ch-input") && a.type !== "checkbox" ? a : null; }
   // Re-renders replace innerHTML; keep anything a coach has typed (or picked) and the caret.
@@ -2021,6 +2123,9 @@
     var act = b.getAttribute("data-act"), fid = b.getAttribute("data-fid");
     if (accountAction(act)) return;
     if (/^lk-/.test(act) && lookClick(act, b)) return;
+    if (act === "pz-save") return savePrize();
+    if (act === "pz-undo") { ui.pz = null; render(true); return; }
+    if (act === "prize-go") { ui.stView = "table"; setTab("standings"); return; }
     if (act === "dy-manage") return openDynastyManage(b);
     if (act === "create-league") return createLeague();
     if (act === "create-ai") return createAiLeague();
@@ -2083,6 +2188,7 @@
   function refreshOrRender() { if ($("dy-fa-list") || $("dy-draft-list") || $("dy-dq-list")) { if (ui.tab === "gym") render(); else refreshLists(); } else render(); }
   app.addEventListener("input", function (e) {
     if (lookInput(e)) return;
+    if (pzInput(e)) return;
     if (e.target.id === "dy-tr-msg" && ui.tr) { ui.tr.msg = e.target.value.slice(0, 140); return; }
     if (e.target.id === "fa-q") { ui.faQ = e.target.value; ui.faLimit = 40; refreshLists(); }
     if (e.target.id === "df-q") { ui.dfQ = e.target.value; ui.dfLimit = 30; refreshLists(); }
@@ -2091,6 +2197,7 @@
   app.addEventListener("change", function (e) {
     var id = e.target.id;
     if (id === "dy-lk-pc" || id === "dy-lk-sc") { lookInput(e); refreshLook(true); return; }
+    if (id === "dy-pz-on") { pzInput(e); return; }
     if (id === "fa-div") { ui.faDiv = e.target.value; ui.faLimit = 40; e.target.blur(); render(); }
     if (id === "dq-div") { ui.dqDiv = e.target.value; ui.dqLimit = 20; e.target.blur(); render(true); }
     if (id === "dy-automine") { try { localStorage.setItem("tgrDynAuto:" + L.code, e.target.checked ? "1" : "0"); } catch (x) {} alertCheck(); }
