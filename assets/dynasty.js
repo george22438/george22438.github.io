@@ -531,6 +531,7 @@
       '<span class="dy-sched-when">' + esc(fmtPT(at)) + "</span>" +
       (viewerIsPT(at) ? "" : '<span class="dy-sched-local">Your time: ' + esc(fmtLocal(at)) + "</span>") +
       '<span class="dy-sched-s" id="dy-sched-s">' + sub + "</span>" +
+      (due ? "" : calButtonsHtml("banner")) +
       (isCommish() ? '<button type="button" class="lg-link dy-sched-set" data-act="sched-open">Change draft time</button>' : "") + "</div>";
   }
   function schedEditorHtml() {
@@ -667,6 +668,7 @@
       '<div class="dy-clock-who">' + (mine ? "<strong>You're on the clock!</strong>" + (ds.dm.noClock ? " Take your time." : "") : botTurn ? "<strong>" + esc(g.gym) + "</strong> (A.I.) is picking\u2026" : "On the clock: <strong>" + esc(g.gym) + "</strong>") + "</div>" +
       (warm ? '<div class="dy-fine">Draft warm-up: the first clock includes a 1-minute head start.</div>' : "") +
       (mt && !mine && next > 0 ? '<div class="dy-fine">You pick in ' + plural(next, "pick") + ".</div>" : "") +
+      (mt && !alertPrefs().on ? '<button type="button" class="lg-link dy-al-quick" data-act="al-enable">Enable draft alerts (sound, buzz, notification)</button>' : "") +
       (mt && !ds.dm.noClock ? '<label class="dy-auto"><input type="checkbox" id="dy-automine"' + (autoMine() ? " checked" : "") + " /> Auto-draft my picks (best available)</label>" : "") + "</div>";
   }
   function draftListHtml() {
@@ -714,12 +716,13 @@
           (total < 2 ? '<p class="dy-fine">You need at least 2 Gyms. Add A.I. Gyms above or share the invite link from the League tab.</p>' : sched ? '<p class="dy-fine">Scheduled for ' + esc(fmtPT(Number(m.draftAt))) + '. It starts by itself then; "Start draft now" is a backup. Everyone gets a 1-minute head start.</p>' : solo ? '<p class="dy-fine">Nothing starts until you press Start. There\'s no pick clock when it\'s just you.</p>' : '<p class="dy-fine">Everyone gets a 1-minute head start after you press Start.</p>');
       } else h += (ai ? '<p class="dy-fine">The commissioner is adding ' + plural(ai, "A.I. Gym") + ".</p>" : "") + (Number(m.draftAt) > 0 ? '<p class="dy-note">The draft starts automatically ' + esc(fmtPT(Number(m.draftAt))) + (viewerIsPT(Number(m.draftAt)) ? "" : " (" + esc(fmtLocal(Number(m.draftAt))) + " your time)") + '. Have this page open a few minutes early.</p>' : '<p class="dy-note">Waiting for the commissioner to start the draft.</p>');
       h += '<p class="lg-status" id="dy-start-status" role="status"></p></div>';
+      h += remindersCardHtml() + alertsCardHtml(false);
       if (isCommish()) h += schedEditorHtml();
       return h;
     }
     var ds = draftState(); if (!ds) return '<p class="lg-muted">Loading draft\u2026</p>';
     if (ds.complete) return '<div class="dy-card"><h2 class="dy-h2">Draft complete</h2><p class="dy-fine">' + ds.log.length + " picks. Free agency is open: drop and add from the Free Agents tab.</p></div>" + boardHtml(ds);
-    return clockHtml() + filterBarHtml("df", ui.dfQ, ui.dfSport, "").replace(/<select[\s\S]*<\/select>/, "") + '<div id="dy-draft-list">' + draftListHtml() + '</div><div class="dy-card"><h3>Latest picks</h3>' + pickFeedHtml(ds, 8) + "</div>";
+    return clockHtml() + filterBarHtml("df", ui.dfQ, ui.dfSport, "").replace(/<select[\s\S]*<\/select>/, "") + '<div id="dy-draft-list">' + draftListHtml() + '</div><div class="dy-card"><h3>Latest picks</h3>' + pickFeedHtml(ds, 8) + "</div>" + alertsCardHtml(true);
   }
   function autoMine() { try { return localStorage.getItem("tgrDynAuto:" + L.code) === "1"; } catch (e) { return false; } }
 
@@ -994,9 +997,9 @@
       if (!el.parentNode.classList.contains("dy-sched-due")) { if (focusedInput()) { el.textContent = "Draft starting\u2026"; el.parentNode.classList.add("dy-sched-due"); } else render(); }
     });
     if (MODE === "league" && L.data && meta().status === "lobby") autoStartTick();
+    if (MODE === "league" && L.data) alertCheck();
     if (!ds || ds.complete || meta().status !== "drafting" || !myMember() || pending || !poolReady) return;
     var now = serverNow(), mine = ds.onClock === myTid();
-    if (mine && lastTurnBuzz !== ds.idx) { lastTurnBuzz = ds.idx; try { if (navigator.vibrate) navigator.vibrate(150); } catch (e) {} }
     var go = false, bot = bots()[ds.onClock];
     if (bot) {
       // A.I. gym on the clock: the commissioner's page picks after a short beat; other coaches' pages back it up
@@ -1016,6 +1019,223 @@
     if (!f) return;
     pending = true;
     pickFighter(f.id, true).catch(function () { autoBackoff = serverNow() + 3000; }).then(function () { pending = false; });
+  }
+
+
+  // ---------- draft reminders + on-the-clock alerts (Dec 14, 2026)
+  // No server: reminders come from the coach's own calendar (.ics with 24h + 1h alarms, or a Google Calendar link);
+  // turn alerts come from this page while it's open (banner, flashing tab title, sound, vibration, notification).
+  var ALERT_KEY = "tgrDynAlerts";
+  var UA = navigator.userAgent || "";
+  var IS_IOS = /iPad|iPhone|iPod/.test(UA) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+  var IS_ANDROID = /Android/i.test(UA);
+  var IS_STANDALONE = window.navigator.standalone === true || !!(window.matchMedia && window.matchMedia("(display-mode: standalone)").matches);
+  var HAS_NOTIF = "Notification" in window;
+  var HAS_VIBE = typeof navigator.vibrate === "function";
+  var HAS_WAKE = !!(navigator.wakeLock && navigator.wakeLock.request);
+  var ALOG = window.TGRDyAlertLog = []; // what fired (for tests and support)
+  function alertPrefs() {
+    var d = { on: false, sound: true, vibe: true, notify: true, warn: true, wake: true };
+    try { var s = JSON.parse(localStorage.getItem(ALERT_KEY) || "null"); if (s && typeof s === "object") Object.keys(d).forEach(function (k) { if (typeof s[k] === "boolean") d[k] = s[k]; }); } catch (e) {}
+    return d;
+  }
+  function saveAlertPrefs(p) { try { localStorage.setItem(ALERT_KEY, JSON.stringify(p)); } catch (e) {} }
+  function notifState() {
+    if (!HAS_NOTIF) return IS_IOS && !IS_STANDALONE ? "ios-browser" : "unsupported";
+    return Notification.permission; // "granted" | "denied" | "default"
+  }
+  var audioCtx = null;
+  function unlockAudio() {
+    try {
+      if (!audioCtx) { var AC = window.AudioContext || window.webkitAudioContext; if (!AC) return; audioCtx = new AC(); }
+      if (audioCtx.state === "suspended") audioCtx.resume();
+      // a silent blip from inside the tap unlocks iOS
+      var o = audioCtx.createOscillator(), g = audioCtx.createGain(); g.gain.value = 0.0001; o.connect(g); g.connect(audioCtx.destination); o.start(); o.stop(audioCtx.currentTime + 0.02);
+    } catch (e) {}
+  }
+  var TONES = { turn: [[880, 0.16], [0, 0.06], [1175, 0.16], [0, 0.06], [1568, 0.32]], next: [[784, 0.18], [0, 0.08], [988, 0.22]], warn: [[1320, 0.12], [0, 0.1], [1320, 0.12], [0, 0.1], [1320, 0.12]], test: [[880, 0.14], [0, 0.05], [1175, 0.14], [0, 0.05], [1568, 0.24]] };
+  function playTone(kind) {
+    if (!audioCtx) return false;
+    try {
+      if (audioCtx.state === "suspended") audioCtx.resume();
+      var t = audioCtx.currentTime + 0.02;
+      (TONES[kind] || TONES.turn).forEach(function (x) {
+        if (x[0]) { var o = audioCtx.createOscillator(), g = audioCtx.createGain(); o.type = "triangle"; o.frequency.value = x[0]; g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.35, t + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, t + x[1]); o.connect(g); g.connect(audioCtx.destination); o.start(t); o.stop(t + x[1] + 0.02); }
+        t += x[1];
+      });
+      return audioCtx.state === "running";
+    } catch (e) { return false; }
+  }
+  var VIBES = { turn: [250, 120, 250, 120, 500], next: [160], warn: [120, 80, 120, 80, 120], test: [200, 100, 200] };
+  function buzz(kind) { try { return HAS_VIBE ? navigator.vibrate(VIBES[kind] || VIBES.turn) : false; } catch (e) { return false; } }
+  function showNotif(kind, title, body) {
+    if (notifState() !== "granted") return;
+    var url = absLeagueUrl(L.code) + "#draft";
+    var opt = { body: body, tag: "tgr-dy-" + L.code + "-" + kind, renotify: true, requireInteraction: kind === "turn", icon: "/assets/icon-192.png", badge: "/assets/favicon.png", data: { url: url }, vibrate: VIBES[kind] || VIBES.turn };
+    var viaPage = function () { try { var n = new Notification(title, opt); n.onclick = function () { window.focus(); setTab("draft"); n.close(); }; } catch (e) {} };
+    if ("serviceWorker" in navigator) navigator.serviceWorker.getRegistration().then(function (reg) { if (reg && reg.showNotification) return reg.showNotification(title, opt); viaPage(); }).catch(viaPage);
+    else viaPage();
+  }
+  // tab title flashing
+  var baseTitle = document.title, titleTimer = null, titleOn = false;
+  function flashTitle(text) {
+    stopTitle();
+    titleTimer = setInterval(function () { titleOn = !titleOn; document.title = titleOn ? text : baseTitle; }, 1000);
+    titleOn = true; document.title = text;
+  }
+  function stopTitle() { if (titleTimer) clearInterval(titleTimer); titleTimer = null; if (document.title !== baseTitle) document.title = baseTitle; }
+  // overlay (outside #dy-app so re-renders don't wipe it)
+  function alertEl() {
+    var el = $("dy-alert");
+    if (!el) {
+      el = document.createElement("div"); el.id = "dy-alert"; el.className = "dy-alert"; el.setAttribute("role", "alertdialog"); el.setAttribute("aria-modal", "false"); el.setAttribute("aria-labelledby", "dy-alert-h"); el.hidden = true;
+      document.body.appendChild(el);
+      el.addEventListener("click", function (e) {
+        var b = e.target.closest("[data-alert]"); if (!b) return;
+        var a = b.getAttribute("data-alert");
+        if (a === "go") { hideAlert(); dismissedIdx = shownIdx; if (ui.tab !== "draft") setTab("draft"); setTimeout(function () { var l = $("dy-draft-list"); if (l) l.scrollIntoView({ behavior: "smooth", block: "start" }); }, 40); }
+        if (a === "close") { hideAlert(); dismissedIdx = shownIdx; }
+      });
+    }
+    return el;
+  }
+  var shownIdx = -1, dismissedIdx = -1;
+  function showTurnAlert(ds) {
+    var el = alertEl(); shownIdx = ds.idx;
+    el.innerHTML = '<div class="dy-alert-card"><span class="dy-alert-k">' + esc(meta().name || "Dynasty") + ' draft</span><h2 class="dy-alert-h" id="dy-alert-h">Your pick!</h2>' +
+      '<p class="dy-alert-sub">Round ' + ds.round + " \u00b7 Pick " + (ds.idx + 1) + " of " + ds.total + "</p>" +
+      (ds.dm.noClock ? "" : '<p class="dy-alert-timer" id="dy-alert-timer">' + dur(Math.max(0, ds.dm.deadline - serverNow())) + "</p>") +
+      (ds.dm.noClock ? "" : '<p class="dy-alert-fine">When the clock hits 0:00, the best available fighter is picked for your Gym.</p>') +
+      '<div class="dy-alert-row"><button type="button" class="dy-btn dy-btn-red dy-alert-go" data-alert="go">Make my pick</button><button type="button" class="dy-btn dy-btn-ghost dy-alert-x" data-alert="close">Dismiss</button></div></div>';
+    el.hidden = false; document.body.classList.add("dy-alert-open");
+  }
+  function hideAlert() { var el = $("dy-alert"); if (el && !el.hidden) { el.hidden = true; document.body.classList.remove("dy-alert-open"); } }
+  function toast(text, kind) {
+    var el = $("dy-toast");
+    if (!el) { el = document.createElement("div"); el.id = "dy-toast"; el.className = "dy-toast"; el.setAttribute("role", "status"); el.setAttribute("aria-live", "assertive"); document.body.appendChild(el); el.addEventListener("click", function () { el.classList.remove("show"); }); }
+    el.textContent = text; el.className = "dy-toast show" + (kind ? " dy-toast-" + kind : "");
+    clearTimeout(toast._t); toast._t = setTimeout(function () { el.classList.remove("show"); }, 7000);
+  }
+  function fireAlert(kind, ds) {
+    var p = alertPrefs(), hidden = document.hidden || (document.hasFocus && !document.hasFocus());
+    var name = meta().name || "Dynasty", rec = { kind: kind, idx: ds.idx, at: Date.now(), hidden: hidden, sound: false, vibe: false, notify: false };
+    if (kind === "turn") {
+      showTurnAlert(ds); flashTitle("YOUR PICK! \u00b7 " + name);
+      showNotifIf(p, kind, "Your pick! \u00b7 " + name, "Round " + ds.round + ", pick " + (ds.idx + 1) + ". You're on the clock" + (ds.dm.noClock ? "." : ": " + dur(Math.max(0, ds.dm.deadline - serverNow())) + " left."), hidden, rec);
+    } else if (kind === "next") {
+      toast("You're up next. Get your pick ready.", "next"); if (!titleTimer) document.title = "Up next \u00b7 " + name;
+      showNotifIf(p, kind, "You're up next \u00b7 " + name, "One pick until you're on the clock.", hidden, rec);
+    } else if (kind === "warn") {
+      toast("15 seconds left. Pick now or we pick for your Gym.", "warn");
+      showNotifIf(p, kind, "15 seconds left \u00b7 " + name, "Pick now or the best available fighter is picked for your Gym.", hidden, rec);
+    }
+    if (p.on && p.sound) rec.sound = playTone(kind);
+    if ((p.on && p.vibe) || (!p.on && kind === "turn")) rec.vibe = !!buzz(kind);
+    ALOG.push(rec);
+  }
+  function showNotifIf(p, kind, title, body, hidden, rec) { if (p.on && p.notify && hidden && notifState() === "granted") { showNotif(kind, title, body); rec.notify = true; } }
+  var alertTurnIdx = -1, alertNextIdx = -1, alertWarnIdx = -1, alertDraftKey = null;
+  /** runs on every tick and every database update (database pushes aren't throttled in background tabs like timers are) */
+  function alertCheck() {
+    var m = meta(), ds = MODE === "league" && L.data && m.status === "drafting" ? draftState() : null, mt = myTid();
+    var key = ds ? L.code + ":" + (ds.dm.startedAt || 0) : null;
+    if (key !== alertDraftKey) { alertDraftKey = key; alertTurnIdx = alertNextIdx = alertWarnIdx = -1; }
+    if (!ds || ds.complete || !mt || autoMine()) { hideAlert(); stopTitle(); syncWake(); return; }
+    var kind = D.turnAlertKind(ds.turns, ds.idx, mt);
+    if (kind !== "turn") { hideAlert(); if (titleTimer) stopTitle(); }
+    if (kind === "turn" && alertTurnIdx !== ds.idx) { alertTurnIdx = ds.idx; fireAlert("turn", ds); }
+    else if (kind === "next" && alertNextIdx !== ds.idx) { alertNextIdx = ds.idx; fireAlert("next", ds); }
+    else if (kind !== "next" && !titleTimer && /^Up next/.test(document.title)) document.title = baseTitle;
+    if (kind === "turn") {
+      var left = ds.dm.deadline - serverNow();
+      var at = $("dy-alert-timer"); if (at) { at.textContent = dur(Math.max(0, left)); at.classList.toggle("low", left < 15000); }
+      if (!ds.dm.noClock && alertPrefs().warn && left <= 15000 && left > 1000 && alertWarnIdx !== ds.idx && alertTurnIdx === ds.idx) { alertWarnIdx = ds.idx; fireAlert("warn", ds); }
+    }
+    syncWake();
+  }
+  // keep the screen on during the draft (and the last 15 minutes before it) when the coach turned it on
+  var wakeLock = null, wakeBusy = false;
+  function wantWake() {
+    var p = alertPrefs(), m = meta(); if (!HAS_WAKE || !p.on || !p.wake || !myMember() || document.hidden) return false;
+    if (m.status === "drafting") { var ds = draftState(); return !!(ds && !ds.complete); }
+    return m.status === "lobby" && Number(m.draftAt) > 0 && Number(m.draftAt) - serverNow() < 15 * 60000;
+  }
+  function syncWake() {
+    var want = wantWake();
+    if (want && !wakeLock && !wakeBusy) { wakeBusy = true; navigator.wakeLock.request("screen").then(function (l) { wakeLock = l; wakeBusy = false; l.addEventListener("release", function () { if (wakeLock === l) wakeLock = null; }); }).catch(function () { wakeBusy = false; }); }
+    else if (!want && wakeLock) { var l = wakeLock; wakeLock = null; l.release().catch(function () {}); }
+  }
+  document.addEventListener("visibilitychange", function () { if (MODE === "league" && L.data) { if (!document.hidden && titleTimer && D.turnAlertKind((draftState() || {}).turns, (draftState() || {}).idx, myTid()) !== "turn") stopTitle(); syncWake(); } });
+  // the first tap anywhere re-arms sound after a reload (browsers need a tap before a page can play sound)
+  document.addEventListener("pointerdown", function () { var p = alertPrefs(); if (p.on && p.sound && (!audioCtx || audioCtx.state !== "running")) unlockAudio(); }, { capture: true, passive: true });
+  function enableAlerts() {
+    var p = alertPrefs(); p.on = true; saveAlertPrefs(p);
+    unlockAudio(); playTone("test"); buzz("test");
+    var after = function () { render(true); flash("Draft alerts are on for this device.", "ok"); syncWake(); };
+    if (HAS_NOTIF && Notification.permission === "default" && p.notify) { try { var r = Notification.requestPermission(after); if (r && r.then) r.then(function () {}, function () {}); } catch (e) { after(); } }
+    else after();
+  }
+  function testAlert() {
+    var p = alertPrefs(); unlockAudio();
+    var s = p.sound ? playTone("test") : false, v = p.vibe ? buzz("test") : false;
+    toast("Test alert: " + [p.sound ? (s ? "sound played" : "sound blocked (tap again)") : "sound off", HAS_VIBE ? (p.vibe ? "buzzed" : "vibration off") : "", notifState() === "granted" && p.notify ? "notification sent" : ""].filter(Boolean).join(" \u00b7 ") + ".", "next");
+    if (notifState() === "granted" && p.notify) showNotif("test", "Draft alerts work \u00b7 " + (meta().name || "Dynasty"), "This is what you'll see when you're on the clock.");
+    ALOG.push({ kind: "test", at: Date.now(), sound: s, vibe: !!v });
+  }
+  function notifLine() {
+    var st = notifState();
+    if (st === "granted") return '<span class="dy-al-ok">Allowed.</span> Shows when this page is in a background tab, another app is up front, or your screen is on another window.';
+    if (st === "denied") return '<span class="dy-al-bad">Blocked in your browser settings.</span> Allow notifications for thegarciareport.com in your browser\'s site settings to get them.';
+    if (st === "ios-browser") return "On iPhone, notifications only work after you add our site to your Home Screen (Share, then Add to Home Screen) and open the league from that icon.";
+    if (st === "unsupported") return "This browser can't show notifications. The banner, tab title and sound still work.";
+    return '<button type="button" class="lg-link dy-al-ask" data-act="al-ask">Allow notifications</button>';
+  }
+  function alertToggle(key, label, sub, disabled) {
+    var p = alertPrefs();
+    return '<label class="dy-al-tog' + (disabled ? " off" : "") + '"><input type="checkbox" data-al="' + key + '"' + (p[key] && !disabled ? " checked" : "") + (disabled ? " disabled" : "") + ' /><span><strong>' + label + "</strong>" + (sub ? '<span class="dy-fine">' + sub + "</span>" : "") + "</span></label>";
+  }
+  /** Draft tab card: turn alerts on/off and per-device settings. compact = live draft (shorter) */
+  function alertsCardHtml(compact) {
+    if (!myMember()) return "";
+    var p = alertPrefs();
+    if (!p.on) return '<div class="dy-card dy-al' + (compact ? " dy-al-compact" : "") + '" id="dy-al"><h3>Draft alerts</h3>' +
+      '<p class="dy-fine">When you\'re on the clock, this page shows a big "Your pick!" banner and flashes the tab title. Turn on alerts to also get a sound, a buzz' + (HAS_NOTIF || IS_IOS ? " and a notification" : "") + ", plus a heads-up when you're next and when 15 seconds are left.</p>" +
+      '<button type="button" class="lg-btn dy-btn-big dy-al-on" data-act="al-enable">Enable draft alerts</button>' +
+      '<p class="dy-fine dy-al-keep">Keep this page open during the draft. Saved on this device only.</p></div>';
+    return '<div class="dy-card dy-al dy-al-live' + (compact ? " dy-al-compact" : "") + '" id="dy-al"><div class="dy-al-head"><h3>Draft alerts are on</h3><button type="button" class="lg-link dy-al-offbtn" data-act="al-off">Turn off</button></div>' +
+      (compact ? "" : '<p class="dy-fine">On this device: a "Your pick!" banner, a flashing tab title, and the extras below. You also get a heads-up one pick before your turn.</p>') +
+      '<div class="dy-al-list">' +
+      alertToggle("sound", "Sound", IS_IOS ? "Turn off silent mode to hear it." : "") +
+      (HAS_VIBE ? alertToggle("vibe", "Vibration", "") : "") +
+      alertToggle("notify", "Notifications", notifLine(), notifState() === "unsupported" || notifState() === "ios-browser" || notifState() === "denied") +
+      alertToggle("warn", "15-second warning", "Before the clock runs out and a fighter is picked for you.") +
+      (HAS_WAKE ? alertToggle("wake", "Keep my screen on", "During the draft and the 15 minutes before it, so your phone doesn't lock.") : "") +
+      '</div><button type="button" class="lg-btn lg-btn-ghost dy-al-test" data-act="al-test">Test alert</button>' +
+      (compact ? "" : '<p class="dy-fine dy-al-keep">Alerts need this page open. If your phone locks or you close the tab, they can\'t reach you, so keep the screen on during the draft.</p>') + "</div>";
+  }
+  // ---------- calendar reminders (24 hours and 1 hour before)
+  function calOpts() { var m = meta(), at = Number(m.draftAt) || 0; return { code: L.code, name: m.name || "Dynasty", at: at, url: absLeagueUrl(L.code), whenLabel: fmtPT(at), gyms: gymList().length + aiTarget() > 1 ? Math.max(gymList().length + aiTarget(), Number(m.maxCoaches) || 2) : Number(m.maxCoaches) || 8, clock: Number(m.clock) || 120, now: Date.now() }; }
+  function calButtonsHtml(where) {
+    return '<div class="dy-cal-row dy-cal-' + where + '"><button type="button" class="dy-btn dy-cal-btn dy-cal-ics" data-act="cal-ics">Add to calendar</button>' +
+      '<a class="dy-btn dy-cal-btn dy-cal-g" data-act="cal-g" href="' + esc(D.googleCalUrl(calOpts())) + '" target="_blank" rel="noopener">Google Calendar</a></div>';
+  }
+  function remindersCardHtml() {
+    var m = meta(), at = Number(m.draftAt) || 0; if (m.status !== "lobby" || !at) return "";
+    return '<div class="dy-card dy-remind" id="dy-remind"><h3>Draft reminders</h3><p class="dy-fine">Add the draft to your phone\'s calendar and it reminds you <strong>24 hours</strong> and <strong>1 hour</strong> before ' + esc(fmtPT(at)) + ', with the league link inside.</p>' +
+      calButtonsHtml("card") +
+      '<p class="dy-fine">' + (IS_IOS ? "iPhone: tap Add to calendar, then Add to Calendar on the next screen. Opened from Instagram, TikTok or another app? Open this page in Safari first." : IS_ANDROID ? "Android: Google Calendar is quickest. Add to calendar downloads a file that Google or Samsung Calendar opens." : "Add to calendar downloads an .ics file for Apple Calendar or Outlook, with both reminders. Google Calendar uses your usual reminders.") + "</p></div>";
+  }
+  function downloadIcs() {
+    var o = calOpts(); if (!o.at) return;
+    var ics = D.draftIcs(o), file = "garcia-report-" + String(o.name).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") + "-dynasty-draft.ics";
+    ALOG.push({ kind: "ics", at: Date.now(), bytes: ics.length });
+    if (IS_IOS) { location.href = "data:text/calendar;charset=utf-8," + encodeURIComponent(ics); return; } // Safari shows its "Add to Calendar" sheet
+    try {
+      var blob = new Blob([ics], { type: "text/calendar;charset=utf-8" }), url = URL.createObjectURL(blob), a = document.createElement("a");
+      a.href = url; a.download = file; document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(function () { URL.revokeObjectURL(url); }, 30000);
+      toast("Calendar file downloaded. Open it to add the draft with 24-hour and 1-hour reminders.", "next");
+    } catch (e) { location.href = "data:text/calendar;charset=utf-8," + encodeURIComponent(ics); }
   }
 
   // ---------- events
@@ -1040,6 +1260,12 @@
     if (act === "leave") { if (confirm("Leave this league?")) leaveLeague(); return; }
     if (act === "kick") { if (!confirm("Remove this coach?")) return; var p = {}; p["members/" + b.getAttribute("data-uid")] = null; p["seats/" + b.getAttribute("data-tid")] = null; p["kicked/" + b.getAttribute("data-uid")] = true; LREF().update(p).catch(function () { flash("Couldn't remove that coach.", "err"); }); return; }
     if (act === "start") return startDraft(false);
+    if (act === "al-enable") return enableAlerts();
+    if (act === "al-off") { var ao = alertPrefs(); ao.on = false; saveAlertPrefs(ao); syncWake(); render(true); return; }
+    if (act === "al-test") return testAlert();
+    if (act === "al-ask") { if (HAS_NOTIF) { try { var rq2 = Notification.requestPermission(function () { render(true); }); if (rq2 && rq2.then) rq2.then(function () {}, function () {}); } catch (x) {} } return; }
+    if (act === "cal-ics") { e.preventDefault(); return downloadIcs(); }
+    if (act === "cal-g") { ALOG.push({ kind: "gcal", at: Date.now() }); return; }
     if (act === "sched-open") { if (ui.tab !== "draft") setTab("draft"); setTimeout(function () { var ed = $("dy-sched-edit"); if (ed) ed.scrollIntoView({ behavior: "smooth", block: "center" }); }, 30); return; }
     if (act === "sched-save") return saveSchedule();
     if (act === "sched-clear") { if (confirm("Clear the scheduled draft time?")) clearSchedule(); return; }
@@ -1073,7 +1299,15 @@
   app.addEventListener("change", function (e) {
     var id = e.target.id;
     if (id === "fa-div") { ui.faDiv = e.target.value; ui.faLimit = 40; e.target.blur(); render(); }
-    if (id === "dy-automine") { try { localStorage.setItem("tgrDynAuto:" + L.code, e.target.checked ? "1" : "0"); } catch (x) {} }
+    if (id === "dy-automine") { try { localStorage.setItem("tgrDynAuto:" + L.code, e.target.checked ? "1" : "0"); } catch (x) {} alertCheck(); }
+    var alk = e.target.getAttribute && e.target.getAttribute("data-al");
+    if (alk) {
+      var ap = alertPrefs(); ap[alk] = !!e.target.checked; saveAlertPrefs(ap);
+      if (alk === "sound" && ap.sound) { unlockAudio(); playTone("test"); }
+      if (alk === "vibe" && ap.vibe) buzz("test");
+      if (alk === "notify" && ap.notify && HAS_NOTIF && Notification.permission === "default") { try { var rq = Notification.requestPermission(function () { render(true); }); if (rq && rq.then) rq.then(function () {}, function () {}); } catch (x) {} }
+      syncWake();
+    }
     if (id === "dy-set-clock" && isCommish()) { e.target.blur(); LREF().child("meta/clock").set(Number(e.target.value)).catch(function () { flash("Couldn't change that setting.", "err"); }); }
   });
   app.addEventListener("keydown", function (e) {
@@ -1105,6 +1339,7 @@
         L.data = s.val(); L.loaded = true;
         if (was === "lobby" && L.data && L.data.meta && L.data.meta.status === "drafting") ui.tab = "draft";
         render();
+        try { alertCheck(); } catch (e) {}
       }, function () { L.loaded = true; L.data = null; render(); });
       rdb.ref("dynastyLocks").on("value", function (s) { LOCKS = s.val() || {}; render(); });
     }

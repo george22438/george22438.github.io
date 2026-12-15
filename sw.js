@@ -1,5 +1,5 @@
 /* The Garcia Report service worker. Cache version is injected at build time. */
-var VERSION = "20261215060124";
+var VERSION = "20261215061229";
 var PREFIX = "tgr-";
 var PAGES = PREFIX + "pages-" + VERSION;
 var STATIC = PREFIX + "static-" + VERSION;
@@ -112,3 +112,19 @@ self.addEventListener("fetch", function (event) {
     event.respondWith(handleStatic(event));
   }
 });
+
+// Dynasty draft alerts: tapping a notification opens (or focuses) that league's Draft tab.
+self.addEventListener("notificationclick", function (event) {
+  event.notification.close();
+  var url = (event.notification.data && event.notification.data.url) || "/dynasty/";
+  event.waitUntil(
+    self.clients.matchAll({ type: "window", includeUncontrolled: true }).then(function (list) {
+      var base = url.split("#")[0];
+      for (var i = 0; i < list.length; i++) {
+        if (list[i].url.split("#")[0] === base && "focus" in list[i]) return list[i].focus();
+      }
+      return self.clients.openWindow ? self.clients.openWindow(url) : null;
+    })
+  );
+});
+

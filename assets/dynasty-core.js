@@ -113,7 +113,65 @@
   }
   /** a scheduled draft is due (ms epoch in meta.draftAt) */
   function draftDue(meta, now) { var at = meta && Number(meta.draftAt); return !!(meta && meta.status === "lobby" && at > 0 && now >= at); }
-  return { coachOrder: coachOrder, draftStartPlan: draftStartPlan, draftDue: draftDue, h2hBouts: h2hBouts, applyH2H: applyH2H, MAX_ROSTER: MAX_ROSTER, DRAFT_ROUNDS: DRAFT_ROUNDS, CLOCK_CHOICES: CLOCK_CHOICES, MAX_COACHES: MAX_COACHES, POINTS: POINTS, RULES: RULES,
+
+  // ---------- draft reminders + alerts (Dec 14, 2026). No server: calendar files carry the 24h/1h reminders,
+  // and the open league page raises the on-the-clock alerts.
+  /** which alert a coach should get at this pick: "turn" (on the clock), "next" (one pick away) or null */
+  function turnAlertKind(turns, idx, tid) {
+    if (!tid || !turns || idx == null || idx < 0 || idx >= turns.length) return null;
+    if (turns[idx] === tid) return "turn";
+    if (turns[idx + 1] === tid) return "next";
+    return null;
+  }
+  function icsEsc(s) { return String(s == null ? "" : s).replace(/\\/g, "\\\\").replace(/\r?\n/g, "\\n").replace(/([,;])/g, "\\$1"); }
+  /** RFC 5545 line folding: lines over 75 octets continue on the next line after CRLF + one space (UTF-8 safe) */
+  function icsFold(line) {
+    var out = [], cur = "", n = 0;
+    for (var i = 0; i < line.length; i++) {
+      var ch = line[i], code = line.charCodeAt(i);
+      if (code >= 0xd800 && code <= 0xdbff && i + 1 < line.length) { ch += line[i + 1]; i++; }
+      var b = ch.length > 1 ? 4 : code < 0x80 ? 1 : code < 0x800 ? 2 : 3;
+      if (n + b > (out.length ? 74 : 75)) { out.push(cur); cur = ""; n = 0; }
+      cur += ch; n += b;
+    }
+    out.push(cur);
+    return out.join("\r\n ");
+  }
+  function icsUtc(ms) { var d = new Date(ms); return d.getUTCFullYear() + pad2(d.getUTCMonth() + 1) + pad2(d.getUTCDate()) + "T" + pad2(d.getUTCHours()) + pad2(d.getUTCMinutes()) + pad2(d.getUTCSeconds()) + "Z"; }
+  /** rough draft length for the calendar block: about half the clock per pick, 1 to 6 hours */
+  function draftLengthMs(gyms, clock) { var g = Math.max(2, Number(gyms) || 8), c = Number(clock) || 120; return Math.min(6, Math.max(1, Math.ceil((g * DRAFT_ROUNDS * c * 0.5 + 60) / 3600))) * 3600000; }
+  /** o = {code, name, at (ms), url, whenLabel ("Fri, Jan 1, 2027, 9:00 PM PT"), gyms, clock, now} -> .ics text (CRLF) with 24h and 1h alarms */
+  function draftIcs(o) {
+    var title = (o.name || "Dynasty") + " Dynasty Draft · The Garcia Report";
+    var desc = "Live snake draft for the " + (o.name || "") + " Dynasty League on The Garcia Report.\n" +
+      "Starts " + (o.whenLabel || "") + ". It starts by itself at that time.\n" +
+      "Open the league a few minutes early and turn on draft alerts on the Draft tab:\n" + o.url;
+    var lines = [
+      "BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//The Garcia Report//Dynasty League//EN", "CALSCALE:GREGORIAN", "METHOD:PUBLISH",
+      "BEGIN:VEVENT",
+      "UID:dynasty-draft-" + String(o.code || "").toLowerCase() + "@thegarciareport.com",
+      "DTSTAMP:" + icsUtc(o.now || Date.now()),
+      "DTSTART:" + icsUtc(o.at),
+      "DTEND:" + icsUtc(o.at + draftLengthMs(o.gyms, o.clock)),
+      "SUMMARY:" + icsEsc(title),
+      "DESCRIPTION:" + icsEsc(desc),
+      "LOCATION:" + icsEsc(o.url),
+      "URL:" + o.url,
+      "STATUS:CONFIRMED", "TRANSP:OPAQUE",
+      "BEGIN:VALARM", "ACTION:DISPLAY", "DESCRIPTION:" + icsEsc((o.name || "Dynasty") + " draft starts in 24 hours"), "TRIGGER:-PT24H", "END:VALARM",
+      "BEGIN:VALARM", "ACTION:DISPLAY", "DESCRIPTION:" + icsEsc((o.name || "Dynasty") + " draft starts in 1 hour. Open the league page."), "TRIGGER:-PT1H", "END:VALARM",
+      "END:VEVENT", "END:VCALENDAR"
+    ];
+    return lines.map(icsFold).join("\r\n") + "\r\n";
+  }
+  /** Google Calendar "add event" link (Google ignores reminders in links; it uses the coach's default reminders) */
+  function googleCalUrl(o) {
+    var title = (o.name || "Dynasty") + " Dynasty Draft · The Garcia Report";
+    var details = "Live snake draft. Starts " + (o.whenLabel || "") + " and starts by itself. Open the league a few minutes early and turn on draft alerts on the Draft tab: " + o.url;
+    return "https://calendar.google.com/calendar/render?action=TEMPLATE&text=" + encodeURIComponent(title) + "&dates=" + icsUtc(o.at) + "/" + icsUtc(o.at + draftLengthMs(o.gyms, o.clock)) +
+      "&details=" + encodeURIComponent(details) + "&location=" + encodeURIComponent(o.url) + "&ctz=America%2FLos_Angeles";
+  }
+  return { turnAlertKind: turnAlertKind, draftIcs: draftIcs, googleCalUrl: googleCalUrl, draftLengthMs: draftLengthMs, coachOrder: coachOrder, draftStartPlan: draftStartPlan, draftDue: draftDue, h2hBouts: h2hBouts, applyH2H: applyH2H, MAX_ROSTER: MAX_ROSTER, DRAFT_ROUNDS: DRAFT_ROUNDS, CLOCK_CHOICES: CLOCK_CHOICES, MAX_COACHES: MAX_COACHES, POINTS: POINTS, RULES: RULES,
     pointsFor: pointsFor, pad2: pad2, seatId: seatId, slotId: slotId, snakeTurns: snakeTurns, firstOpenSlot: firstOpenSlot, rosterCount: rosterCount, isLocked: isLocked, bestAvailable: bestAvailable,
     AI_GYMS: AI_GYMS, AI_STYLES: AI_STYLES, AI_STYLE_BLURB: AI_STYLE_BLURB, makeAiGyms: makeAiGyms, aiPick: aiPick };
 });
