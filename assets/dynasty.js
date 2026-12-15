@@ -497,6 +497,140 @@
   }
   function champion() { var c = (LD().champions || {})[SEASON.season]; return c || null; }
 
+  // ---------- Weekly recap + power rankings (Dec 14, 2026). Pure logic: dynasty-recap.js (TGRDynastyRecap).
+  var RC = window.TGRDynastyRecap || null;
+  var ST_VIEWS = [["table", "Standings"], ["recap", "Recap"], ["power", "Power"]];
+  function upcomingFid(fid) {
+    if (LOCKS[fid]) return true;
+    var cs = SEED.cards || [], now = serverNow();
+    for (var i = 0; i < cs.length; i++) { var c = cs[i]; if (c.lockAt && c.lockAt < now - 12 * 3600 * 1000) continue; var bs = c.bouts || []; for (var j = 0; j < bs.length; j++) { if ((bs[j].a && bs[j].a.id === fid) || (bs[j].b && bs[j].b.id === fid)) return true; } }
+    return false;
+  }
+  function recapData() {
+    if (!RC) return null;
+    var led = (LD().ledger || {})[SEASON.season] || {}, cards = (LD().scoredCards || {})[SEASON.season] || {};
+    var gl = gymList(), rosters = {};
+    gl.forEach(function (g) { rosters[g.tid] = rosterOf(g.tid).map(function (x) { return x.f; }); });
+    var key = JSON.stringify([led, cards, gl.map(function (g) { return [g.tid, g.gym, !!g.ai]; }), rosters, Object.keys(LOCKS).length, POOL.length, meta().name]);
+    if (recapData._k === key) return recapData._v;
+    var v = RC.build({ ledger: led, cards: cards, gyms: gl, rosters: rosters, leagueName: meta().name || "", season: SEASON.season,
+      name: function (fid) { return fighter(fid).n; }, value: function (fid) { return fighter(fid).v || 0; }, upcoming: upcomingFid });
+    recapData._k = key; recapData._v = v;
+    return v;
+  }
+  function rcWeekIdx(d) { var n = d.weeks.length; var i = ui.rcWeek == null ? n - 1 : Math.max(0, Math.min(n - 1, ui.rcWeek)); return i; }
+  function moveHtml(m, big) {
+    if (m == null) return '<span class="dy-mv dy-mv-new" title="First week">\u2013</span>';
+    if (m > 0) return '<span class="dy-mv dy-mv-up" title="Up ' + m + '"><span aria-hidden="true">\u25B2\uFE0E</span>' + m + '<span class="dy-sr"> up</span></span>';
+    if (m < 0) return '<span class="dy-mv dy-mv-dn" title="Down ' + (-m) + '"><span aria-hidden="true">\u25BC\uFE0E</span>' + (-m) + '<span class="dy-sr"> down</span></span>';
+    return '<span class="dy-mv dy-mv-eq" title="No change">\u2013</span>';
+  }
+  function ptsCls(n) { return n > 0 ? "dy-pos" : n < 0 ? "dy-neg" : ""; }
+  function stViewBarHtml() {
+    var v = ui.stView || "table";
+    return '<div class="dy-seg dy-seg-wide dy-stseg" role="tablist" aria-label="Standings views">' + ST_VIEWS.map(function (o) {
+      return '<button type="button" role="tab" class="dy-seg-btn' + (v === o[0] ? " on" : "") + '" data-act="st-view" data-v="' + o[0] + '" aria-selected="' + (v === o[0]) + '">' + o[1] + "</button>";
+    }).join("") + "</div>";
+  }
+  function rcWeekNavHtml(d, idx, what) {
+    var w = d.weeks[idx], n = d.weeks.length;
+    var chips = n > 1 ? '<div class="dy-rc-chips" role="group" aria-label="Pick a week">' + d.weeks.map(function (x, i) { return '<button type="button" class="dy-rc-chip' + (i === idx ? " on" : "") + '" data-act="rc-week" data-v="' + i + '" aria-pressed="' + (i === idx) + '">Wk ' + x.index + "</button>"; }).join("") + "</div>" : "";
+    return '<div class="dy-rc-nav"><button type="button" class="dy-rc-arrow" data-act="rc-week" data-v="' + (idx - 1) + '"' + (idx <= 0 ? " disabled" : "") + ' aria-label="Previous week">\u2039</button>' +
+      '<div class="dy-rc-navmid"><strong>' + esc(w.label) + (what ? " " + what : "") + '</strong><span>' + esc(w.range) + (idx === n - 1 ? " \u00b7 Latest" : "") + "</span></div>" +
+      '<button type="button" class="dy-rc-arrow" data-act="rc-week" data-v="' + (idx + 1) + '"' + (idx >= n - 1 ? " disabled" : "") + ' aria-label="Next week">\u203A</button></div>' + chips;
+  }
+  function rcEmptyHtml(kind) {
+    var lobby = meta().status === "lobby";
+    var t = kind === "power" ? (lobby ? "Power Rankings start after the draft" : "Power Rankings") : "First recap drops after the first card of " + SEASON.season;
+    var p = kind === "power" ? "Once rosters are set, every Gym gets ranked on total points, recent form and roster strength, with movement arrows and a one-line take each week." :
+      "After every scored card week, this page writes itself: the top Gym and fighter, the biggest loser, standings swings, Gym vs. Gym results with the 2x penalty, the standings and a quick write-up you can share in the group chat.";
+    return '<div class="dy-card dy-rc-empty"><div class="dy-rc-emptyic" aria-hidden="true"><svg viewBox="0 0 24 24" width="34" height="34"><path fill="currentColor" d="M4 3h13l3 3v15H4zm2 2v14h12V7h-2V5zm2 4h8v2H8zm0 4h8v2H8z"/></svg></div><h2 class="dy-h2">' + esc(t) + '</h2><p class="dy-fine">' + p + "</p>" +
+      (kind !== "power" ? '<p class="dy-fine">Season ' + esc(SEASON.season) + " runs from " + esc(fmtSeasonStart()) + " to " + esc(SEASON.seasonEndLabel || "UFC's last card of " + SEASON.season) + ".</p>" : "") + "</div>";
+  }
+  function fmtSeasonStart() { try { var p = String(SEASON.seasonStart || "").split("-"); return new Date(Date.UTC(+p[0], +p[1] - 1, +p[2], 12)).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" }); } catch (e) { return String(SEASON.seasonStart || ""); } }
+  function rcTile(kind, label, tid, title, sub, pts) {
+    return '<div class="dy-rc-tile dy-rc-' + kind + '"' + (tid ? lookVars(tid) : "") + '><span class="dy-rc-tlabel">' + label + '</span><div class="dy-rc-tbody">' + (tid ? crest(tid, 34, false, "dy-rc-tcrest") : "") +
+      '<div class="dy-rc-tname"><strong>' + esc(title) + "</strong>" + (sub ? "<span>" + esc(sub) + "</span>" : "") + '</div><span class="dy-rc-tpts ' + ptsCls(pts) + '">' + signed(pts) + "</span></div></div>";
+  }
+  function recapHtml() {
+    var d = recapData();
+    if (!d || !d.weeks.length) return rcEmptyHtml("recap");
+    var idx = rcWeekIdx(d), w = d.weeks[idx], mine = myTid();
+    var h = '<div class="dy-card dy-rc-head">' + rcWeekNavHtml(d, idx, "Recap") +
+      '<ul class="dy-rc-cards">' + w.cards.map(function (c) { return "<li>" + (c.sport === "boxing" ? '<span class="dy-chip dy-chip-box">Boxing</span>' : '<span class="dy-chip dy-chip-ufc">UFC</span>') + "<span>" + esc(c.name) + '</span><span class="lg-muted">' + esc(fmtCardDay(c.date)) + "</span></li>"; }).join("") + "</ul></div>";
+    h += '<div class="dy-rc-tiles">' +
+      (w.topGym ? rcTile("top", "Top Gym", w.topGym.tid, w.topGym.gym, plural(w.topGym.fights, "fight") + " \u00b7 " + w.topGym.w + "-" + w.topGym.l, w.topGym.pts) : "") +
+      (w.topFighter ? rcTile("topf", "Top fighter", w.topFighter.tid, w.topFighter.name, RC.methodLabel(w.topFighter) + " \u00b7 " + w.topFighter.gym, w.topFighter.p) : "") +
+      (w.worstGym ? rcTile("low", "Biggest loser", w.worstGym.tid, w.worstGym.gym, plural(w.worstGym.fights, "fight") + " \u00b7 " + w.worstGym.w + "-" + w.worstGym.l, w.worstGym.pts) : "") +
+      (w.worstFighter ? rcTile("lowf", "Worst fighter", w.worstFighter.tid, w.worstFighter.name, RC.methodLabel(w.worstFighter) + " \u00b7 " + w.worstFighter.gym, w.worstFighter.p) : "") + "</div>";
+    h += '<div class="dy-card dy-rc-story"><h3>The Story</h3><p class="dy-rc-sum">' + esc(w.summary) + '</p><div class="dy-rc-share"><button type="button" class="lg-btn lg-btn-primary" data-act="rc-share">Share recap</button><button type="button" class="lg-btn" data-act="rc-copy">Copy text</button></div><p class="lg-status" id="dy-rc-status" role="status"></p></div>';
+    // swings
+    if (w.first) h += '<div class="dy-card dy-rc-swings"><h3>Biggest swings</h3><p class="dy-fine">First recap of the season. Standings movement starts next week.</p></div>';
+    else {
+      var sw = w.risers.map(function (r) { return { r: r, up: true }; }).concat(w.fallers.map(function (r) { return { r: r, up: false }; }));
+      h += '<div class="dy-card dy-rc-swings"><h3>Biggest swings</h3>' + (sw.length ? '<ul class="dy-rc-list">' + sw.map(function (x) {
+        var r = x.r; return '<li class="dy-rc-row' + (r.tid === mine ? " mine" : "") + '"' + lookVars(r.tid) + ">" + moveHtml(r.move) + crest(r.tid, 28, true) + '<span class="dy-rc-rname"><strong>' + esc(r.gym) + "</strong><span>" + (x.up ? "Up to " : "Down to ") + RC.ordinal(r.rank) + " \u00b7 " + signed(r.week) + " this week</span></span></li>";
+      }).join("") + "</ul>" : '<p class="dy-fine">Nobody moved. The standings held firm this week.</p>') + "</div>";
+    }
+    // Gym vs. Gym
+    if (w.matchups.length) {
+      h += '<div class="dy-card dy-rc-mu"><h3>Gym vs. Gym <span class="dy-sub">' + plural(w.matchups.length, "bout") + (w.doubledTotal ? " \u00b7 " + signed(w.doubledTotal) + " extra from the 2x penalty" : "") + "</span></h3><ul class=\"dy-rc-mulist\">" + w.matchups.map(function (m) {
+        var side = function (r, win) { if (!r) return ""; var dbl = r.base != null && r.base < 0; return '<div class="dy-rc-muside' + (win ? " win" : "") + (r.tid === mine ? " mine" : "") + '"' + lookVars(r.tid) + ">" + crest(r.tid, 26, true) + '<span class="dy-rc-rname"><strong>' + esc(r.name) + "</strong><span>" + esc(r.gym) + " \u00b7 " + esc(RC.methodShort(r)) + '</span></span><span class="dy-rc-mupts ' + ptsCls(r.p) + '">' + (dbl ? '<s class="lg-muted">' + signed(r.base) + "</s> " : "") + signed(r.p) + (dbl ? '<span class="dy-2x">2x</span>' : "") + "</span></div>"; };
+        return '<li class="dy-rc-mubout"><span class="dy-rc-mucard">' + esc(m.card) + "</span>" + side(m.a, m.decided) + side(m.b, false) + (m.doubled.length ? '<p class="dy-rc-munote">Doubled: ' + m.doubled.map(function (x) { return esc(x.row.gym) + " " + signed(x.base) + " became " + signed(x.p); }).join(", ") + "</p>" : "") + "</li>";
+      }).join("") + "</ul></div>";
+    }
+    // standings after the week
+    h += '<div class="dy-card dy-rc-stand"><h3>Standings after ' + esc(w.label) + '</h3><ol class="dy-rc-list">' + w.standings.map(function (r) {
+      return '<li class="dy-rc-row' + (r.tid === mine ? " mine" : "") + (r.ai ? " ai" : "") + '"' + lookVars(r.tid) + '><span class="dy-rc-rank">' + r.rank + "</span>" + moveHtml(r.move) + crest(r.tid, 28, true) + '<span class="dy-rc-rname"><strong>' + esc(r.gym) + "</strong><span>" + r.w + "-" + r.l + ' \u00b7 week <b class="' + ptsCls(r.week) + '">' + signed(r.week) + '</b></span></span><span class="dy-rc-total">' + signed(r.pts) + "<small>pts</small></span></li>";
+    }).join("") + "</ol></div>";
+    // every result
+    h += '<details class="dy-card dy-rc-all"' + (ui.rcAll ? " open" : "") + '><summary data-act="rc-all">Every result <span class="dy-sub">' + plural(w.rows.length, "fight") + "</span></summary>" + (w.rows.length ? '<ul class="dy-rc-list">' + w.rows.map(function (r) {
+      return '<li class="dy-rc-row dy-rc-res' + (r.tid === mine ? " mine" : "") + '"' + lookVars(r.tid) + ">" + crest(r.tid, 24, true) + '<span class="dy-rc-rname"><strong>' + esc(r.name) + "</strong><span>" + esc(r.gym) + " \u00b7 " + esc(RC.methodShort(r)) + " \u00b7 " + esc(r.cardName) + '</span></span><span class="dy-rc-mupts ' + ptsCls(r.p) + '">' + signed(r.p) + (r.base != null && r.base < 0 ? '<span class="dy-2x">2x</span>' : "") + "</span></li>";
+    }).join("") + "</ul>" : '<p class="dy-fine">No rostered fighters fought this week.</p>') + "</details>";
+    h += '<p class="dy-fine dy-rc-foot">Recaps update on their own as soon as a card is scored. Points: KO/TKO or submission win +10, decision win +5, decision loss \u22125, KO/TKO or submission loss \u221210; negative points double in Gym vs. Gym bouts.</p>';
+    return h;
+  }
+  function fmtCardDay(d) { try { var p = String(d || "").split("-"); return new Date(Date.UTC(+p[0], +p[1] - 1, +p[2], 12)).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", timeZone: "UTC" }); } catch (e) { return String(d || ""); } }
+  function powerHtml() {
+    var d = recapData();
+    if (!d) return rcEmptyHtml("power");
+    var lobby = meta().status === "lobby", hasRosters = gymList().some(function (g) { return rosterOf(g.tid).length > 0; });
+    if (!d.weeks.length && (lobby || !hasRosters)) return rcEmptyHtml("power");
+    var idx = d.weeks.length ? rcWeekIdx(d) : -1, rows = d.power[idx + 1] || d.power[0], mine = myTid();
+    var wts = RC.WEIGHTS;
+    var h = '<div class="dy-card dy-pr">' + (idx >= 0 ? rcWeekNavHtml(d, idx, "") : "") +
+      '<h2 class="dy-h2">Power Rankings <span class="dy-sub">' + (idx >= 0 ? "after " + esc(d.weeks[idx].label) : "Preseason") + "</span></h2>" +
+      '<p class="dy-fine">' + (idx >= 0 ? "Blend of total points (" + Math.round(wts.total * 100) + "%), form over the last " + wts.formWeeks + " weeks (" + Math.round(wts.form * 100) + "%) and roster strength (" + Math.round(wts.roster * 100) + "%: fighter value plus fighters booked on upcoming cards). Arrows compare with the week before." : "Before the first card, Gyms are ranked on roster strength: fighter value plus fighters booked on upcoming cards.") + "</p>" +
+      '<ol class="dy-pr-list">' + rows.map(function (r) {
+        return '<li class="dy-pr-row' + (r.tid === mine ? " mine" : "") + (r.ai ? " ai" : "") + (r.rank === 1 ? " first" : "") + '"' + lookVars(r.tid) + '><div class="dy-pr-top"><span class="dy-pr-rank">' + r.rank + "</span>" + (idx >= 0 ? moveHtml(r.move) : "") + crest(r.tid, 40, false, "dy-pr-crest") +
+          '<span class="dy-rc-rname"><strong>' + esc(r.gym) + "</strong><span>" + (idx >= 0 ? 'Total <b class="' + ptsCls(r.total) + '">' + signed(r.total) + '</b> \u00b7 Form <b class="' + ptsCls(r.form) + '">' + signed(r.form) + "</b> \u00b7 " : "") + plural(r.roster.n, "fighter") + "</span></span>" +
+          '<span class="dy-pr-score" title="Power score">' + Math.round(r.score) + "</span></div>" +
+          '<p class="dy-pr-blurb">' + esc(r.blurb) + "</p></li>";
+      }).join("") + "</ol></div>";
+    return h;
+  }
+  function recapTeaserHtml() {
+    var d = recapData();
+    if (!d) return "";
+    if (!d.latest) return '<button type="button" class="dy-card dy-rc-teaser" data-act="st-view" data-v="recap"><span class="dy-rc-tk">Weekly recap</span><strong>First recap drops after the first card of ' + esc(SEASON.season) + '</strong><span class="dy-rc-go" aria-hidden="true">\u203A</span></button>';
+    var w = d.latest;
+    return '<button type="button" class="dy-card dy-rc-teaser" data-act="st-view" data-v="recap"><span class="dy-rc-tk">' + esc(w.label) + " recap \u00b7 " + esc(w.range) + "</span><strong>" + (w.topGym ? esc(w.topGym.gym) + " won the week, " + signed(w.topGym.pts) : "Read the latest recap") + '</strong><span class="dy-rc-go" aria-hidden="true">\u203A</span></button>';
+  }
+  function rcShareUrl(w) { return absLeagueUrl(L.code) + "&tab=recap&week=" + w.index; }
+  function rcText() { var d = recapData(); if (!d || !d.weeks.length) return ""; var w = d.weeks[rcWeekIdx(d)]; return RC.shareText(w, { leagueName: meta().name || "", url: rcShareUrl(w) }); }
+  function rcCopy(text, msg) {
+    var done = function () { setStatus("dy-rc-status", msg || "Recap copied. Paste it in the group chat.", "ok"); toast(msg || "Recap copied. Paste it in the group chat.", "ok"); };
+    var fallback = function () { var ta = document.createElement("textarea"); ta.value = text; ta.setAttribute("readonly", ""); ta.style.position = "fixed"; ta.style.opacity = "0"; document.body.appendChild(ta); ta.select(); var ok = false; try { ok = document.execCommand("copy"); } catch (e) {} document.body.removeChild(ta); if (ok) done(); else setStatus("dy-rc-status", "Couldn't copy on this browser. Long-press the write-up to copy it.", "err"); };
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(done, fallback); else fallback();
+  }
+  function rcShare() {
+    var d = recapData(); if (!d || !d.weeks.length) return;
+    var w = d.weeks[rcWeekIdx(d)], text = rcText();
+    if (navigator.share && (window.matchMedia ? window.matchMedia("(pointer: coarse)").matches : true)) {
+      navigator.share({ title: (meta().name || "Dynasty") + " \u00b7 " + w.label + " Recap", text: text }).catch(function (e) { if (!e || e.name !== "AbortError") rcCopy(text); });
+    } else rcCopy(text);
+  }
+
   // ---------- fighter rows
   function fighterRowHtml(f, opts) {
     opts = opts || {};
@@ -598,10 +732,16 @@
 
   // Standings
   function standingsHtml() {
+    var v = ui.stView || "table";
+    if (v === "recap") return stViewBarHtml() + recapHtml();
+    if (v === "power") return stViewBarHtml() + powerHtml();
+    return stViewBarHtml() + standingsTableHtml();
+  }
+  function standingsTableHtml() {
     var rows = standings(), champ = champion();
     var scored = (LD().scoredCards || {})[SEASON.season] || {};
     var nCards = Object.keys(scored).length;
-    var h = seasonBannerHtml(champ);
+    var h = seasonBannerHtml(champ) + recapTeaserHtml();
     h += '<div class="dy-card dy-stand"><h2 class="dy-h2">Standings <span class="dy-sub">' + (nCards ? plural(nCards, "card") + " scored" : "No " + SEASON.season + " cards scored yet") + "</span></h2><ol class=\"dy-standlist\">" + rows.map(function (r) {
       var open = ui.openGym === r.tid;
       var mine = r.tid === myTid();
@@ -1102,6 +1242,7 @@
     if (!L.loaded) return '<p class="lg-muted">Loading league\u2026</p>';
     if (!L.data || !L.data.meta) return '<div class="dy-card"><h2 class="dy-h2">League not found</h2><p>Check the code or ask your commissioner for a new link.</p><p><a class="lg-btn" href="/dynasty/">Dynasty home</a></p></div>';
     if (!ui.tab) ui.tab = (location.hash || "").replace("#", "") || (function () { try { return new URLSearchParams(location.search).get("tab") || ""; } catch (e) { return ""; } })() || defaultTab();
+    if (ui.tab === "recap" || ui.tab === "power") { ui.stView = ui.tab; ui.tab = "standings"; if (ui.rcWeek == null) { try { var wq = parseInt(new URLSearchParams(location.search).get("week"), 10); if (wq > 0) ui.rcWeek = wq - 1; } catch (e) {} } }
     if (!TABS.some(function (t) { return t[0] === ui.tab; })) ui.tab = defaultTab();
     var body = ui.tab === "standings" ? standingsHtml() : ui.tab === "gym" ? myGymHtml() : ui.tab === "fa" ? faHtml() : ui.tab === "draft" ? draftHtml() : ui.tab === "matchups" && SEED.matchups === true ? matchupsHtml() : leagueTabHtml();
     var pre = !me && ui.tab !== "league" && ui.tab !== "gym" ? '<div class="dy-signin-strip">' + accountHtml() + "</div>" : "";
@@ -1583,6 +1724,11 @@
     if (act === "shuffle") return shuffleOrder();
     if (act === "copy") { var inp = $("dy-link"); var done = function () { setStatus("dy-copy-status", "Link copied.", "ok"); }; if (navigator.clipboard) navigator.clipboard.writeText(inp.value).then(done, function () { inp.select(); document.execCommand("copy"); done(); }); else { inp.select(); document.execCommand("copy"); done(); } return; }
     if (act === "share") { navigator.share({ title: meta().name + " \u00b7 Dynasty League", text: "Join my Garcia Report Dynasty League and claim a gym:", url: absLeagueUrl(L.code) }).catch(function () {}); return; }
+    if (act === "st-view") { ui.stView = b.getAttribute("data-v") || "table"; try { var su = new URL(location.href); su.searchParams.delete("tab"); su.searchParams.delete("week"); history.replaceState(null, "", su.pathname + su.search + "#" + (ui.stView === "table" ? "standings" : ui.stView)); } catch (e2) {} if (ui.tab !== "standings") ui.tab = "standings"; render(); window.scrollTo(0, 0); return; }
+    if (act === "rc-week") { var d0 = recapData(); var wi = parseInt(b.getAttribute("data-v"), 10); if (d0 && wi >= 0 && wi < d0.weeks.length) { ui.rcWeek = wi === d0.weeks.length - 1 ? null : wi; render(); } return; }
+    if (act === "rc-share") { rcShare(); return; }
+    if (act === "rc-copy") { rcCopy(rcText()); return; }
+    if (act === "rc-all") { e.preventDefault(); ui.rcAll = !ui.rcAll; render(); return; }
     if (act === "open-gym") { var tid = b.getAttribute("data-tid"); ui.openGym = ui.openGym === tid ? null : tid; render(); return; }
     if (act === "open-round") { var r = Number(b.getAttribute("data-r")); ui.openRound = ui.openRound === r ? 0 : r; render(); return; }
     if (act === "edit-gym") { ui.editGym = true; render(); var gi = $("dy-gym-name"); if (gi) gi.focus(); return; }
