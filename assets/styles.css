@@ -5560,3 +5560,80 @@ a.dy-mu-lbllink:hover { background: rgba(212, 160, 23, 0.4); }
 
 .dy-qrow .dy-fname { white-space: normal; overflow: visible; text-overflow: clip; line-height: 1.25; }
 .dy-qlist .dy-q-empty { list-style: none; }
+
+
+/* ---------- Gym look (Dec 14, 2026): crests + colors everywhere Gyms appear, and the League-tab editor */
+.dy-crest { display: inline-block; flex: 0 0 auto; vertical-align: middle; overflow: visible; filter: drop-shadow(0 1px 1px rgba(0, 0, 0, 0.45)); }
+.dy-sbtn { grid-template-columns: 1.6rem 36px 1fr auto; }
+.dy-srow { box-shadow: inset 4px 0 0 var(--gp, transparent); padding-left: 6px; }
+.dy-head-gym { display: inline; }
+.dy-head-gym .dy-crest { margin-right: 0.2rem; vertical-align: -4px; }
+
+.dy-gymhead { border-top: 4px solid var(--gp, var(--border)); }
+.dy-gymtitle { justify-content: flex-start; }
+.dy-gymtitle h2 { flex: 1 1 auto; min-width: 0; }
+.dy-gymcrest { width: 64px; height: 64px; }
+.dy-clock-who { display: flex; align-items: center; gap: 0.5rem; }
+.dy-feed li { box-shadow: inset 3px 0 0 var(--gp, transparent); padding-left: 8px; }
+.dy-feed-g { display: inline-flex; align-items: center; gap: 0.3rem; min-width: 0; }
+.dy-ord-g { display: inline-flex; align-items: center; gap: 0.4rem; vertical-align: middle; flex-wrap: wrap; }
+.dy-coaches li { justify-content: flex-start; box-shadow: inset 4px 0 0 var(--gp, transparent); padding-left: 10px; }
+.dy-coaches li > span:not(.dy-cbtns) { flex: 1 1 auto; }
+.dy-cbtns { display: flex; gap: 0.35rem; flex: 0 0 auto; flex-wrap: wrap; justify-content: flex-end; }
+.dy-cbtns .dy-btn { min-width: 0; padding: 0 0.7rem; }
+.dy-tx .dy-crest { margin-right: 0.3rem; }
+.dy-qrow .dy-fsub .dy-crest { margin: -2px 0.25rem 0 0.15rem; }
+.dy-mu-gymbar .dy-crest { margin-right: 0.1rem; }
+.dy-mu-lbl-gym .dy-crest { margin: -2px 0.3rem 0 0; }
+.dy-alert-crest { display: flex; align-items: center; justify-content: center; gap: 0.55rem; margin: -0.2rem 0 0.4rem; }
+.dy-alert-crest span { font-family: "Bebas Neue", Impact, sans-serif; font-size: 1.35rem; letter-spacing: 0.03em; color: #fff; max-width: 70%; overflow-wrap: anywhere; text-align: left; line-height: 1; }
+
+/* League tab: My Gym card + editor */
+.dy-lk { border-top: 4px solid var(--gp, var(--red)); }
+.dy-lk-row { display: flex; align-items: center; gap: 0.8rem; margin-bottom: 0.8rem; }
+.dy-lk-who { display: grid; min-width: 0; }
+.dy-lk-who strong { font-family: "Bebas Neue", Impact, sans-serif; font-size: 1.6rem; line-height: 1.05; overflow-wrap: anywhere; }
+.dy-lk-who small { color: var(--muted); font-size: 0.8rem; }
+.dy-lk-bk { font-size: 0.7rem; text-transform: uppercase; letter-spacing: 0.12em; color: var(--muted); font-weight: 700; }
+.dy-lk-prev { position: sticky; top: calc(var(--dy-top, 0px) + var(--dy-head-h, 62px) + 6px); z-index: 4; margin: 0 0 0.5rem; }
+.dy-lk-samp { margin: 0 0 0.9rem; }
+.dy-lk-banner { display: flex; align-items: center; gap: 0.7rem; padding: 0.6rem 0.75rem; border-radius: 14px; background: var(--gp); color: var(--gt); border: 3px solid var(--gs); box-shadow: 0 8px 22px rgba(0, 0, 0, 0.45); }
+.dy-lk-banner .dy-crest { filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.5)); }
+.dy-lk-bn { display: grid; min-width: 0; }
+.dy-lk-bn .dy-lk-bk { color: var(--gt); opacity: 0.8; }
+.dy-lk-bn strong { font-family: "Bebas Neue", Impact, sans-serif; font-size: 1.75rem; line-height: 1; overflow-wrap: anywhere; letter-spacing: 0.02em; }
+.dy-lk-samples { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+.dy-lk-sample { display: inline-flex; align-items: center; gap: 0.45rem; background: var(--surface); border: 1px solid var(--border); border-left: 4px solid var(--gp); border-radius: 10px; padding: 0.35rem 0.6rem; min-width: 0; max-width: 100%; }
+.dy-lk-sample > span { display: grid; min-width: 0; }
+.dy-lk-sample strong { font-size: 0.9rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dy-lk-sample small { color: var(--muted); font-size: 0.72rem; }
+.dy-lk-warn { margin-top: 0.4rem; color: #fde68a; }
+.dy-lk-count { float: right; font-style: normal; font-weight: 500; }
+.dy-lk-sec { margin: 0 0 1rem; }
+.dy-lk-lbl { display: block; font-size: 0.8rem; color: var(--muted); margin-bottom: 0.4rem; font-weight: 600; }
+.dy-lk-lbl small { font-weight: 500; }
+.dy-lk-sw { display: grid; grid-template-columns: repeat(auto-fill, minmax(44px, 1fr)); gap: 0.4rem; }
+.dy-sw { position: relative; height: 44px; min-width: 44px; border-radius: 10px; border: 2px solid rgba(255, 255, 255, 0.18); background: var(--c); cursor: pointer; padding: 0; display: flex; align-items: center; justify-content: center; color: var(--ck); font-weight: 900; font-size: 1.2rem; }
+.dy-sw.on { outline: 3px solid #fff; outline-offset: 2px; }
+.dy-sw.on:not(.dy-sw-custom)::after { content: "\2713"; color: var(--ck); font-size: 1.1rem; font-weight: 900; }
+.dy-sw-custom { background: conic-gradient(from 0deg, #e10600, #facc15, #16a34a, #0ea5e9, #6d28d9, #db2777, #e10600); color: #fff; text-shadow: 0 1px 2px #000; }
+.dy-sw-custom.on { background: var(--c); color: var(--ck); text-shadow: none; }
+.dy-sw-custom input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; border: 0; padding: 0; }
+.dy-lk-swap { margin-top: 0.45rem; min-height: 40px; }
+.dy-lk-opts { display: grid; grid-template-columns: repeat(auto-fill, minmax(64px, 1fr)); gap: 0.4rem; }
+.dy-lk-opt { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0.2rem; min-height: 64px; padding: 0.35rem 0.2rem; border-radius: 12px; border: 1px solid var(--border); background: var(--surface); color: var(--text); font: inherit; cursor: pointer; }
+.dy-lk-opt small { font-size: 0.68rem; color: var(--muted); line-height: 1.1; text-align: center; }
+.dy-lk-opt.on { border-color: #fff; box-shadow: 0 0 0 2px #fff inset; background: #26262d; }
+.dy-lk-opt.on small { color: #fff; }
+.dy-lk-none { font-size: 0.8rem; font-weight: 700; color: var(--muted); }
+.dy-lk-mono { display: inline-block; width: 9rem; margin: 0 0.5rem 0 0; vertical-align: bottom; }
+.dy-lk-mono input { text-transform: uppercase; font-weight: 800; letter-spacing: 0.15em; text-align: center; font-size: 1.15rem; }
+.dy-lk-sec .dy-btn-ghost { vertical-align: bottom; min-height: 48px; }
+.dy-lk-actions { display: grid; grid-template-columns: 2fr 1fr; gap: 0.5rem; }
+.dy-lk-actions .dy-btn-big { width: auto; }
+.dy-lk-reset { display: block; margin: 0.7rem auto 0; min-height: 40px; }
+@media (min-width: 900px) {
+  .dy-lk-prev { position: static; }
+  .dy-lk-sw { grid-template-columns: repeat(auto-fill, minmax(40px, 1fr)); }
+}
+

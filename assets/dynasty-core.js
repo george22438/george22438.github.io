@@ -203,7 +203,97 @@
     return "https://calendar.google.com/calendar/render?action=TEMPLATE&text=" + encodeURIComponent(title) + "&dates=" + icsUtc(o.at) + "/" + icsUtc(o.at + draftLengthMs(o.gyms, o.clock)) +
       "&details=" + encodeURIComponent(details) + "&location=" + encodeURIComponent(o.url) + "&ctz=America%2FLos_Angeles";
   }
-  return { QUEUE_MAX: QUEUE_MAX, queueList: queueList, queueSkip: queueSkip, queuePick: queuePick, autoPickFor: autoPickFor, turnAlertKind: turnAlertKind, draftIcs: draftIcs, googleCalUrl: googleCalUrl, draftLengthMs: draftLengthMs, coachOrder: coachOrder, draftStartPlan: draftStartPlan, draftDue: draftDue, h2hBouts: h2hBouts, applyH2H: applyH2H, MAX_ROSTER: MAX_ROSTER, DRAFT_ROUNDS: DRAFT_ROUNDS, CLOCK_CHOICES: CLOCK_CHOICES, MAX_COACHES: MAX_COACHES, POINTS: POINTS, RULES: RULES,
+
+  // ---------- Gym look (Dec 14, 2026): colors + a crest (shape, 1-3 letter monogram, optional icon). Stored as small
+  // data at dynasty/{CODE}/looks/{seat} = {u, p, s, sh, m, i?, at}; drawn as inline SVG (no uploads, no Storage).
+  var LOOK_PALETTE = [
+    ["#e10600", "Fight Red"], ["#9f1239", "Blood Red"], ["#7f1d1d", "Maroon"], ["#ea580c", "Orange"],
+    ["#d4a017", "Gold"], ["#facc15", "Title Gold"], ["#f4f4f5", "White"], ["#9ca3af", "Silver"],
+    ["#111114", "Black"], ["#1d4ed8", "Royal Blue"], ["#0b1f4b", "Navy"], ["#0ea5e9", "Sky Blue"],
+    ["#047857", "Emerald"], ["#16a34a", "Green"], ["#6d28d9", "Purple"], ["#db2777", "Pink"]
+  ];
+  var LOOK_SHAPES = [["shield", "Shield"], ["belt", "Belt plate"], ["circle", "Circle"], ["diamond", "Diamond"], ["hex", "Hexagon"]];
+  // 24x24 icons, drawn in one color (fill-rule evenodd)
+  var LOOK_ICONS = {
+    glove: ["Gloves", "M8 3h6.5A5.5 5.5 0 0 1 20 8.5V13a4.5 4.5 0 0 1-3 4.24V18H8v-1.1A5.5 5.5 0 0 1 4 11.6V7a4 4 0 0 1 4-4zm-.5 4.2a1.7 1.7 0 0 0-1.6 1.8v2.2c0 1.5 1.2 2.6 2.6 2.6h1.2v-1.6H8.6a1 1 0 0 1-1-1V9.1A1.7 1.7 0 0 0 7.5 7.2zM8 19h9v2.5H8z"],
+    octagon: ["Octagon", "M8 2h8l6 6v8l-6 6H8l-6-6V8zm1.2 3L5 9.2v5.6L9.2 19h5.6l4.2-4.2V9.2L14.8 5z"],
+    crown: ["Crown", "M3 18 4.8 7l4.7 4.6L12 4.5l2.5 7.1L19.2 7 21 18zm0 1.5h18V21H3z"],
+    fist: ["Fist", "M7.5 7.2V5.6a1.6 1.6 0 0 1 3.2 0v1.1h.6V5.4a1.6 1.6 0 0 1 3.2 0v1.3h.4a1.6 1.6 0 0 1 3.1.5V14a6.5 6.5 0 0 1-6.5 6.5h-.8A5.7 5.7 0 0 1 5 14.8v-5a2.6 2.6 0 0 1 2.5-2.6zm.1 2a.7.7 0 0 0-.7.7v2.4c.8-.5 1.8-.8 3-.8h2.3V9.2z"],
+    bolt: ["Lightning", "M13.5 2 4 14h7l-1.5 8L20 9.5h-7z"],
+    star: ["Star", "M12 2l2.9 6.6 7.1.6-5.4 4.7 1.6 7L12 17.3 5.8 21l1.6-7L2 9.2l7.1-.6z"],
+    flame: ["Flame", "M12 2c1.2 3.8 6 6.3 6 11.5a6 6 0 0 1-12 0c0-2.9 1.5-4.7 2.9-6 .2 1.9 1.1 3.1 2.2 3.6C10.8 8.4 12 5.4 12 2z"],
+    belt: ["Title belt", "M1.5 8.5h4.2L8 5.5h8l2.3 3h4.2v7h-4.2L16 18.5H8l-2.3-3H1.5zM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z"],
+    target: ["Target", "M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm0 3.5a6.5 6.5 0 1 1 0 13 6.5 6.5 0 0 1 0-13zm0 3a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7z"]
+  };
+  var LOOK_ICON_IDS = ["glove", "octagon", "crown", "fist", "bolt", "star", "flame", "belt", "target"];
+  // good-looking default pairs (primary, secondary)
+  var LOOK_PAIRS = [["#e10600", "#f4f4f5"], ["#111114", "#d4a017"], ["#0b1f4b", "#e10600"], ["#9f1239", "#facc15"], ["#047857", "#f4f4f5"], ["#1d4ed8", "#f4f4f5"],
+    ["#6d28d9", "#facc15"], ["#ea580c", "#111114"], ["#7f1d1d", "#d4a017"], ["#111114", "#e10600"], ["#0ea5e9", "#0b1f4b"], ["#16a34a", "#111114"], ["#d4a017", "#111114"], ["#db2777", "#111114"]];
+  var MONO_BLOCK = /^(TGR|KKK|FAG|NIG|FUK|FCK|CUM|DIK|ASS|SEX|WTF|KYS)$/;
+  var HEX_RE = /^#[0-9a-f]{6}$/;
+  function hash32(s) { var h = 5381; s = String(s || ""); for (var i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) >>> 0; return h; }
+  function rgb(hex) { var n = parseInt(String(hex).slice(1), 16); return [(n >> 16) & 255, (n >> 8) & 255, n & 255]; }
+  function lum(hex) { return rgb(hex).map(function (v) { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); }).reduce(function (a, v, i) { return a + v * [0.2126, 0.7152, 0.0722][i]; }, 0); }
+  /** WCAG contrast ratio of two #rrggbb colors (1..21) */
+  function contrast(a, b) { var x = lum(a), y = lum(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); }
+  /** readable text on a background: near-black or white, whichever has more contrast */
+  function textOn(bg) { return contrast(bg, "#111114") >= contrast(bg, "#ffffff") ? "#111114" : "#ffffff"; }
+  /** monogram/icon color on the crest: the secondary color when it reads clearly on the primary (>= 3:1), else black/white */
+  function inkOn(p, s) { return contrast(p, s) >= 3 ? s : textOn(p); }
+  function monoOk(m) { return /^[A-Z0-9]{1,3}$/.test(m || "") && !MONO_BLOCK.test(m); }
+  /** "Test Run Three" -> "TRT", "KO Factory" -> "KF", "Southpaw" -> "S" */
+  function autoMonogram(name) {
+    var w = String(name || "").toUpperCase().replace(/[^A-Z0-9 ]+/g, " ").split(/\s+/).filter(function (x) { return x && x !== "THE" && x !== "OF" && x !== "AND"; });
+    if (!w.length) w = String(name || "G").toUpperCase().replace(/[^A-Z0-9]+/g, "").split("") || ["G"];
+    var m = w.map(function (x) { return x[0]; }).join("").slice(0, 3) || "G";
+    if (!monoOk(m)) m = m[0];
+    return monoOk(m) ? m : "G";
+  }
+  /** a tasteful look picked from the Gym name (Gyms that haven't customized, and A.I. Gyms with ai = true) */
+  function defaultLook(name, ai) {
+    var h = hash32(String(name || "").toLowerCase()), pair = LOOK_PAIRS[h % LOOK_PAIRS.length];
+    return { p: pair[0], s: pair[1], sh: LOOK_SHAPES[(h >>> 4) % (ai ? LOOK_SHAPES.length : 3)][0], m: autoMonogram(name), i: ai ? LOOK_ICON_IDS[(h >>> 8) % LOOK_ICON_IDS.length] : "", auto: true };
+  }
+  /** clean a stored look; returns null when it's not valid (then the default is used) */
+  function normLook(v) {
+    if (!v || typeof v !== "object") return null;
+    var p = String(v.p || "").toLowerCase(), s = String(v.s || "").toLowerCase(), sh = String(v.sh || ""), m = String(v.m || "").toUpperCase(), i = String(v.i || "");
+    if (!HEX_RE.test(p) || !HEX_RE.test(s) || !LOOK_SHAPES.some(function (x) { return x[0] === sh; }) || !/^[A-Z0-9]{1,3}$/.test(m)) return null;
+    if (i && !LOOK_ICONS[i]) i = "";
+    return { p: p, s: s, sh: sh, m: m, i: i };
+  }
+  var SHAPE_PATHS = {
+    shield: "M50 4 92 15v33c0 26-18 42-42 49C26 90 8 74 8 48V15z",
+    belt: "M3 32h11l9-17h54l9 17h11v36H86l-9 17H23l-9-17H3z",
+    circle: "M50 4a46 46 0 1 0 0.01 0z",
+    diamond: "M50 3 97 50 50 97 3 50z",
+    hex: "M50 3 91 26v48L50 97 9 74V26z"
+  };
+  // where the monogram (and icon) sit for each shape: [text center y, font size by length 1/2/3, scale with an icon]
+  var SHAPE_FIT = { shield: { y: 52, f: [54, 46, 34], k: 0.78 }, belt: { y: 51, f: [46, 42, 34], k: 0.72 }, circle: { y: 51, f: [54, 46, 34], k: 0.8 }, diamond: { y: 51, f: [44, 36, 26], k: 0.74 }, hex: { y: 51, f: [52, 44, 32], k: 0.78 } };
+  function xmlEsc(s) { return String(s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
+  /** the crest as an inline SVG string. o = {size (px), mini (monogram only, for tiny spots), title, cls} */
+  function crestSvg(look, o) {
+    o = o || {};
+    var L = normLook(look) || defaultLook("Gym"), d = SHAPE_PATHS[L.sh], fit = SHAPE_FIT[L.sh], ink = inkOn(L.p, L.s), size = o.size || 40;
+    var ring = contrast(L.p, L.s) >= 1.4 ? L.s : textOn(L.p);
+    var icon = L.i && !o.mini ? LOOK_ICONS[L.i] : null;
+    var n = Math.max(1, Math.min(3, L.m.length)), fs = fit.f[n - 1], ty = fit.y;
+    var g = "";
+    if (icon) {
+      var is = L.sh === "diamond" ? 24 : L.sh === "belt" ? 22 : 28, iy = L.sh === "belt" ? 21 : L.sh === "diamond" ? 20 : 15;
+      g += '<path transform="translate(' + (50 - is / 2) + " " + iy + ") scale(" + (is / 24) + ')" fill="' + ink + '" fill-rule="evenodd" d="' + icon[1] + '"/>';
+      fs = Math.round(fs * fit.k * (n === 3 ? 0.92 : 1)); ty = iy + is + fs * 0.42 + 1;
+    }
+    g += '<text x="50" y="' + ty + '" text-anchor="middle" dominant-baseline="central" font-family="\'Bebas Neue\',Impact,\'Arial Narrow\',sans-serif" font-weight="700" font-size="' + fs + '" letter-spacing="' + (n === 3 ? 0 : 1) + '" fill="' + ink + '">' + xmlEsc(L.m) + "</text>";
+    return '<svg class="dy-crest' + (o.cls ? " " + o.cls : "") + '" viewBox="0 0 100 100" width="' + size + '" height="' + size + '" role="img" aria-label="' + xmlEsc(o.title || "Gym logo") + '" focusable="false">' +
+      '<path d="' + d + '" fill="' + L.p + '" stroke="' + ring + '" stroke-width="6" stroke-linejoin="round"/>' +
+      '<path d="' + d + '" fill="none" stroke="' + ring + '" stroke-opacity="0.55" stroke-width="2.2" stroke-linejoin="round" transform="translate(9 9) scale(0.82)"/>' + g + "</svg>";
+  }
+  function iconSvg(id, size, color) { var ic = LOOK_ICONS[id]; if (!ic) return ""; return '<svg viewBox="0 0 24 24" width="' + (size || 22) + '" height="' + (size || 22) + '" aria-hidden="true" focusable="false"><path fill="' + (color || "currentColor") + '" fill-rule="evenodd" d="' + ic[1] + '"/></svg>'; }
+  function shapeSvg(sh, size, fill, ring) { return '<svg viewBox="0 0 100 100" width="' + (size || 26) + '" height="' + (size || 26) + '" aria-hidden="true" focusable="false"><path d="' + SHAPE_PATHS[sh] + '" fill="' + (fill || "currentColor") + '" stroke="' + (ring || "none") + '" stroke-width="6" stroke-linejoin="round"/></svg>'; }
+  return { LOOK_PALETTE: LOOK_PALETTE, LOOK_SHAPES: LOOK_SHAPES, LOOK_ICONS: LOOK_ICONS, LOOK_ICON_IDS: LOOK_ICON_IDS, MONO_BLOCK: MONO_BLOCK, contrast: contrast, textOn: textOn, inkOn: inkOn, monoOk: monoOk, autoMonogram: autoMonogram, defaultLook: defaultLook, normLook: normLook, crestSvg: crestSvg, iconSvg: iconSvg, shapeSvg: shapeSvg,
+    QUEUE_MAX: QUEUE_MAX, queueList: queueList, queueSkip: queueSkip, queuePick: queuePick, autoPickFor: autoPickFor, turnAlertKind: turnAlertKind, draftIcs: draftIcs, googleCalUrl: googleCalUrl, draftLengthMs: draftLengthMs, coachOrder: coachOrder, draftStartPlan: draftStartPlan, draftDue: draftDue, h2hBouts: h2hBouts, applyH2H: applyH2H, MAX_ROSTER: MAX_ROSTER, DRAFT_ROUNDS: DRAFT_ROUNDS, CLOCK_CHOICES: CLOCK_CHOICES, MAX_COACHES: MAX_COACHES, POINTS: POINTS, RULES: RULES,
     pointsFor: pointsFor, pad2: pad2, seatId: seatId, slotId: slotId, snakeTurns: snakeTurns, firstOpenSlot: firstOpenSlot, rosterCount: rosterCount, isLocked: isLocked, bestAvailable: bestAvailable,
     AI_GYMS: AI_GYMS, AI_STYLES: AI_STYLES, AI_STYLE_BLURB: AI_STYLE_BLURB, makeAiGyms: makeAiGyms, aiPick: aiPick };
 });

@@ -40,15 +40,26 @@
   // ---------- helpers
   function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
   function $(id) { return document.getElementById(id); }
-  function setStatus(id, text, kind) { var el = $(id); if (!el) return; el.textContent = text || ""; el.className = "lg-status" + (kind ? " lg-status-" + kind : ""); }
+  // status lines survive a re-render for a few seconds (a database update right after a tap would otherwise wipe an error)
+  var STATUS_KEEP = {};
+  function setStatus(id, text, kind) { STATUS_KEEP[id] = { text: text || "", kind: kind || "", at: Date.now() }; var el = $(id); if (!el) return; el.textContent = text || ""; el.className = "lg-status" + (kind ? " lg-status-" + kind : ""); }
+  function restoreStatus() { var now = Date.now(); Object.keys(STATUS_KEEP).forEach(function (id) { var s = STATUS_KEEP[id]; if (now - s.at > 8000) { delete STATUS_KEEP[id]; return; } var el = $(id); if (el && !el.textContent && s.text) { el.textContent = s.text; el.className = "lg-status" + (s.kind ? " lg-status-" + s.kind : ""); } }); }
   function folded(s) { return String(s || "").toLowerCase().replace(/[ _.\-]/g, ""); }
   function reservedForMe(s) { var u = RESERVED[folded(s)]; return !!(u && me && u === me.uid); }
   function nameBlocked(s) { return BLOCK.test(folded(s)) && !reservedForMe(s); }
+  // Gym names also block "The Garcia Report" look-alikes (same list as the RTDB rules); only the site's own account may use them
+  var GYM_IMP = /(g[a4]rc[i1l][a4]r[e3]p[o0]rt|th[e3]g[a4]rc[i1l][a4]|^tgr$|^tgr(official|hq|staff|team)|^g[a4]rc[i1][a4]r[e3]p)/;
+  function siteOwner() { return !!(me && RESERVED.thegarciareport && RESERVED.thegarciareport === me.uid); }
+  function gymNameError(s) {
+    var e = nameError(s, 2, 24, "Gym name"); if (e) return e;
+    if (GYM_IMP.test(folded(String(s).trim())) && !siteOwner()) return "That Gym name is too close to The Garcia Report. Try another one.";
+    return null;
+  }
   function nameError(s, min, max, what) {
     s = String(s || "").trim();
     if (s.length < min || s.length > max) return what + " must be " + min + "\u2013" + max + " characters.";
     if (!TEAM_RE.test(s)) return what + " can use letters, numbers, spaces, _ . - (start with a letter or number).";
-    if (nameBlocked(s)) return "That " + what.toLowerCase() + " isn't allowed. Try another one.";
+    if (nameBlocked(s)) return "That " + what.replace(/^(?!Gym)\w/, function (ch) { return ch.toLowerCase(); }) + " isn't allowed. Try another one.";
     return null;
   }
   function serverNow() { return Date.now() + serverOffset; }
@@ -328,6 +339,7 @@
       p["dynasty/" + code + "/seats/" + mm.seat] = null;
       p["userDynasty/" + me.uid + "/" + mm.slot] = null;
       p["dynastyQueue/" + code + "/" + me.uid] = null;
+      p["dynasty/" + code + "/looks/" + mm.seat] = null;
       return rdb.ref().update(p);
     });
   }
@@ -446,6 +458,20 @@
     Object.keys(bySeat).sort().forEach(function (t) { out.push(bySeat[t]); });
     return out;
   }
+  // ---------- Gym look (Dec 14, 2026)
+  function looksData() { return LD().looks || {}; }
+  /** the look to draw for a Gym: its saved look (only if saved by the coach who holds the seat now), else a default from its name */
+  function lookOf(tid) {
+    var v = looksData()[tid], st = seats()[tid];
+    if (v && st && v.u === st && !isBot(tid)) { var n = D.normLook(v); if (n) return n; }
+    var b = bots()[tid];
+    if (b) return D.defaultLook(b.name, true);
+    var g = gymByTid(tid); return D.defaultLook(g.gym || tid, false);
+  }
+  function hasCustomLook(tid) { var v = looksData()[tid], st = seats()[tid]; return !!(v && st && v.u === st && D.normLook(v)); }
+  function crest(tid, size, mini, cls) { var g = gymByTid(tid); return D.crestSvg(lookOf(tid), { size: size || 32, mini: mini, title: (g.gym || "Gym") + " logo", cls: cls }); }
+  /** a little stripe of the Gym's two colors (CSS vars on a row) */
+  function lookVars(tid) { var L = lookOf(tid); return ' style="--gp:' + L.p + ";--gs:" + L.s + ";--gt:" + D.textOn(L.p) + '"'; }
   function gymByTid(tid) { var g = gymList().filter(function (x) { return x.tid === tid; })[0]; return g || { tid: tid, gym: tid, name: "" }; }
   function rosterOf(tid) {
     var g = gymsData()[tid] || {};
@@ -521,7 +547,7 @@
   function headerHtml() {
     var m = meta();
     return '<header class="dy-head"><div class="dy-head-row"><h1 class="dy-title">' + esc(m.name) + '</h1><span class="dy-chip dy-chip-st dy-st-' + esc(m.status) + '">' + esc(statusLabel(m.status)) + "</span></div>" +
-      '<p class="dy-head-sub">' + plural(gymList().length, "Gym") + " \u00b7 " + roundsOf(m) + "-round draft \u00b7 Season " + esc(m.season || SEASON.season) + (myMember() ? " \u00b7 You: <strong>" + esc(myMember().gym) + "</strong>" : "") + "</p></header>";
+      '<p class="dy-head-sub">' + plural(gymList().length, "Gym") + " \u00b7 " + roundsOf(m) + "-round draft \u00b7 Season " + esc(m.season || SEASON.season) + (myMember() ? ' \u00b7 You: <span class="dy-head-gym">' + crest(myMember().seat, 18, true) + "<strong>" + esc(myMember().gym) + "</strong></span>" : "") + "</p></header>";
   }
   function schedBannerHtml() {
     var m = meta(); if (m.status !== "lobby") return "";
@@ -585,7 +611,7 @@
         var ro = rosterOf(r.tid).map(function (x) { var f = fighter(x.f); return fighterRowHtml(f, { right: '<span class="dy-pts ' + ((fp[f.id] || 0) > 0 ? "dy-pos" : (fp[f.id] || 0) < 0 ? "dy-neg" : "") + '">' + signed(fp[f.id] || 0) + "</span>" + (hh[f.id] ? '<span class="dy-2x" title="Head-to-head bout: negative points doubled">2x</span>' : "") }); }).join("");
         body = '<ul class="dy-flist dy-flist-in">' + (ro || '<li class="dy-empty">No fighters yet.</li>') + "</ul>";
       }
-      return '<li class="dy-srow' + (mine ? " mine" : "") + (open ? " open" : "") + (isBot(r.tid) ? " ai" : "") + '"><button type="button" class="dy-sbtn" data-act="open-gym" data-tid="' + r.tid + '" aria-expanded="' + open + '"><span class="dy-rank">' + r.rank + '</span><span class="dy-sgym"><strong>' + esc(r.gym) + "</strong><span>" + esc(r.coach) + " \u00b7 " + r.n + "/" + D.MAX_ROSTER + " \u00b7 " + r.w + "-" + r.l + (r.d ? "-" + r.d : "") + '</span></span><span class="dy-spts">' + signed(r.pts) + "<small>pts</small></span></button>" + body + "</li>";
+      return '<li class="dy-srow' + (mine ? " mine" : "") + (open ? " open" : "") + (isBot(r.tid) ? " ai" : "") + '"' + lookVars(r.tid) + '><button type="button" class="dy-sbtn" data-act="open-gym" data-tid="' + r.tid + '" aria-expanded="' + open + '"><span class="dy-rank">' + r.rank + '</span>' + crest(r.tid, 36, false, "dy-screst") + '<span class="dy-sgym"><strong>' + esc(r.gym) + "</strong><span>" + esc(r.coach) + " \u00b7 " + r.n + "/" + D.MAX_ROSTER + " \u00b7 " + r.w + "-" + r.l + (r.d ? "-" + r.d : "") + '</span></span><span class="dy-spts">' + signed(r.pts) + "<small>pts</small></span></button>" + body + "</li>";
     }).join("") + "</ol></div>";
     var cards = Object.keys(scored).map(function (k) { return scored[k]; }).sort(function (a, b) { return String(b.date).localeCompare(String(a.date)); });
     if (cards.length) h += '<div class="dy-card"><h3>Scored cards</h3><ul class="dy-mini">' + cards.map(function (c) { return "<li>" + esc(c.name) + ' <span class="lg-muted">' + esc(c.date) + "</span></li>"; }).join("") + "</ul></div>";
@@ -599,9 +625,9 @@
     if (!mm) return joinHtml();
     var tid = mm.seat, ro = rosterOf(tid), fp = fighterSeasonPts(tid);
     var sc = seasonScores()[tid] || {};
-    var h = '<div class="dy-card dy-gymhead">' + (ui.editGym ?
+    var h = '<div class="dy-card dy-gymhead"' + lookVars(tid) + '>' + (ui.editGym ?
       '<label class="dy-field"><span>Gym name</span><input id="dy-gym-name" type="text" maxlength="24" value="' + esc(mm.gym) + '" /></label><div class="dy-row2"><button type="button" class="lg-btn" data-act="save-gym">Save</button><button type="button" class="lg-btn lg-btn-ghost" data-act="cancel-gym">Cancel</button></div><p class="lg-status" id="dy-gym-status"></p>' :
-      '<div class="dy-gymtitle"><h2>' + esc(mm.gym) + '</h2><button type="button" class="dy-iconbtn" data-act="edit-gym" aria-label="Rename Gym">\u270E</button></div>') +
+      '<div class="dy-gymtitle">' + crest(tid, 64, false, "dy-gymcrest") + '<h2>' + esc(mm.gym) + '</h2><button type="button" class="dy-iconbtn" data-act="lk-goto" aria-label="Edit Gym name, colors and logo">\u270E</button></div>') +
       '<div class="dy-meter" aria-label="' + ro.length + ' of ' + D.MAX_ROSTER + ' roster spots"><span style="width:' + Math.min(100, Math.round((ro.length / D.MAX_ROSTER) * 100)) + '%"></span></div>' +
       '<div class="dy-gymstats"><span><strong>' + ro.length + "</strong>/" + D.MAX_ROSTER + " fighters</span><span><strong>" + signed(sc.pts || 0) + "</strong> pts</span><span><strong>" + (sc.w || 0) + "-" + (sc.l || 0) + "</strong> W-L</span></div></div>";
     if (!canMove()) h += '<p class="dy-note">' + (meta().status === "lobby" ? "Your roster fills in the draft. Adds and drops open once the draft is done." : "Draft in progress. Adds and drops open once the draft is done.") + "</p>";
@@ -668,7 +694,7 @@
     var next = -1; var mt = myTid();
     if (mt) for (var i = ds.idx; i < ds.turns.length; i++) if (ds.turns[i] === mt) { next = i - ds.idx; break; }
     return '<div class="dy-clock' + (mine ? " mine" : "") + '" id="dy-clock"><div class="dy-clock-top"><span>Round ' + ds.round + " \u00b7 Pick " + (ds.idx + 1) + " of " + ds.total + '</span>' + (ds.dm.noClock || botTurn ? '<span class="dy-timer dy-timer-off">' + (botTurn ? "A.I." : "No clock") + "</span>" : '<span class="dy-timer' + (left < 10000 ? " low" : "") + '" id="dy-timer">' + (left > 0 ? dur(left) : "0:00") + "</span>") + "</div>" +
-      '<div class="dy-clock-who">' + (mine ? "<strong>You're on the clock!</strong>" + (ds.dm.noClock ? " Take your time." : "") : botTurn ? "<strong>" + esc(g.gym) + "</strong> (A.I.) is picking\u2026" : "On the clock: <strong>" + esc(g.gym) + "</strong>") + "</div>" +
+      '<div class="dy-clock-who">' + crest(ds.onClock, 28, true) + '<span>' + (mine ? "<strong>You're on the clock!</strong>" + (ds.dm.noClock ? " Take your time." : "") : botTurn ? "<strong>" + esc(g.gym) + "</strong> (A.I.) is picking\u2026" : "On the clock: <strong>" + esc(g.gym) + "</strong>") + "</span>" + "</div>" +
       (warm ? '<div class="dy-fine">Draft warm-up: the first clock includes a 1-minute head start.</div>' : "") +
       (mt && !mine && next > 0 ? '<div class="dy-fine">You pick in ' + plural(next, "pick") + ".</div>" : "") +
       (mt && !alertPrefs().on ? '<button type="button" class="lg-link dy-al-quick" data-act="al-enable">Enable draft alerts (sound, buzz, notification)</button>' : "") +
@@ -693,7 +719,7 @@
     if (!log.length) return '<p class="lg-muted">No picks yet.</p>';
     return '<ol class="dy-feed">' + log.map(function (e) {
       var f = fighter(e.f), g = gymByTid(e.t), n = ds.order.length || 1, i = ds.log.indexOf(e);
-      return '<li><span class="dy-feed-n">' + (Math.floor(i / n) + 1) + "." + ((i % n) + 1) + '</span><span class="dy-feed-f"><strong>' + esc(f.n) + "</strong> " + sportChip(f.s) + '</span><span class="dy-feed-g">' + esc(g.gym) + (isBot(e.t) ? " \u00b7 A.I." : e.auto ? " \u00b7 auto" : "") + "</span></li>";
+      return '<li' + lookVars(e.t) + '><span class="dy-feed-n">' + (Math.floor(i / n) + 1) + "." + ((i % n) + 1) + '</span><span class="dy-feed-f"><strong>' + esc(f.n) + "</strong> " + sportChip(f.s) + '</span><span class="dy-feed-g">' + crest(e.t, 18, true) + esc(g.gym) + (isBot(e.t) ? " \u00b7 A.I." : e.auto ? " \u00b7 auto" : "") + "</span></li>";
     }).join("") + "</ol>";
   }
   function boardHtml(ds) {
@@ -702,7 +728,7 @@
       var open = ui.openRound === r;
       var picks = ds.log.slice((r - 1) * n, r * n);
       h += '<div class="dy-round' + (open ? " open" : "") + '"><button type="button" class="dy-round-btn" data-act="open-round" data-r="' + r + '" aria-expanded="' + open + '">Round ' + r + '<span aria-hidden="true">' + (open ? "\u2212" : "+") + "</span></button>" +
-        (open ? '<ol class="dy-feed">' + picks.map(function (e, j) { var f = fighter(e.f); return '<li><span class="dy-feed-n">' + r + "." + (j + 1) + '</span><span class="dy-feed-f"><strong>' + esc(f.n) + "</strong> " + sportChip(f.s) + '</span><span class="dy-feed-g">' + esc(gymByTid(e.t).gym) + (e.auto ? " \u00b7 auto" : "") + "</span></li>"; }).join("") + "</ol>" : "") + "</div>";
+        (open ? '<ol class="dy-feed">' + picks.map(function (e, j) { var f = fighter(e.f); return '<li' + lookVars(e.t) + '><span class="dy-feed-n">' + r + "." + (j + 1) + '</span><span class="dy-feed-f"><strong>' + esc(f.n) + "</strong> " + sportChip(f.s) + '</span><span class="dy-feed-g">' + crest(e.t, 18, true) + esc(gymByTid(e.t).gym) + (e.auto ? " \u00b7 auto" : "") + "</span></li>"; }).join("") + "</ol>" : "") + "</div>";
     }
     return h;
   }
@@ -711,7 +737,7 @@
     if (m.status === "lobby") {
       var ai = aiTarget(), humans = gl.length, total = humans + ai, maxAi = Math.max(0, (Number(m.maxCoaches) || 2) - humans), solo = humans === 1 && ai > 0;
       var h = '<div class="dy-card"><h2 class="dy-h2">Live snake draft</h2><p>' + roundsOf(m) + " rounds, every Gym ends with " + D.MAX_ROSTER + " fighters \u00b7 " + (solo ? "no pick clock (just you vs A.I.)" : esc(m.clock) + "-second pick clock") + " \u00b7 order snakes each round." + (solo ? "" : " When the clock runs out, the top fighter in your queue is picked for you (best available if your queue is empty).") + "</p>" +
-        '<h3>Draft order</h3><ol class="dy-order">' + gl.map(function (g) { return "<li><strong>" + esc(g.gym) + "</strong> <span class=\"lg-muted\">" + esc(g.name) + "</span></li>"; }).join("") +
+        '<h3>Draft order</h3><ol class="dy-order">' + gl.map(function (g) { return '<li><span class="dy-ord-g">' + crest(g.tid, 26, true) + "<strong>" + esc(g.gym) + "</strong> <span class=\"lg-muted\">" + esc(g.name) + "</span></span></li>"; }).join("") +
         (ai ? '<li class="dy-order-ai"><strong>+ ' + plural(ai, "A.I. Gym") + '</strong> <span class="lg-muted">named and placed at random when the draft starts</span></li>' : "") + "</ol>";
       if (isCommish()) {
         h += '<div class="dy-aistep"><div><strong>A.I. Gyms</strong><span class="dy-fine">Fill open seats (' + maxAi + " open). A.I. Gyms draft best available and hold their roster.</span></div>" +
@@ -861,6 +887,7 @@
     var m = meta(), gl = gymList(), lobby = m.status === "lobby";
     var h = "";
     if (!myMember()) h += joinHtml();
+    else h += lookCardHtml();
     h += '<div class="dy-card dy-invite"><h2 class="dy-h2">Invite friends</h2><p class="dy-fine">Send this link. Friends sign in with their Pick\'em username and claim a Gym' + (lobby ? "" : " (joining is closed once the draft starts)") + '.</p><div class="dy-code">' + esc(L.code) + '</div><input class="dy-link" id="dy-link" readonly value="' + esc(absLeagueUrl(L.code)) + '" aria-label="Invite link" /><div class="dy-row2"><button type="button" class="lg-btn" data-act="copy">Copy link</button>' + (navigator.share ? '<button type="button" class="lg-btn lg-btn-ghost" data-act="share">Share</button>' : "") + '</div><p class="lg-status" id="dy-copy-status" role="status"></p></div>';
     if (lobby && myMember()) h += queueTeaserHtml();
     h += '<div class="dy-card"><h3>Settings</h3>';
@@ -869,13 +896,14 @@
     h += "</div>";
     h += '<div class="dy-card"><h3>Coaches</h3><ul class="dy-coaches">' + gl.map(function (g) {
       var kick = lobby && isCommish() && g.uid && g.uid !== me.uid ? '<button type="button" class="dy-btn dy-btn-ghost" data-act="kick" data-uid="' + esc(g.uid) + '" data-tid="' + g.tid + '">Remove</button>' : "";
-      return '<li><span><strong>' + esc(g.gym) + (g.ai ? ' <span class="dy-chip dy-chip-ai">A.I.</span>' : "") + "</strong><small>" + esc(g.name) + (g.uid && g.uid === m.commish ? " \u00b7 commissioner" : "") + (g.ai && D.AI_STYLE_BLURB[g.style] ? " \u00b7 " + esc(D.AI_STYLE_BLURB[g.style]) : "") + "</small></span>" + kick + "</li>";
+      var edit = !g.ai && g.uid && isCommish() && g.uid !== me.uid ? '<button type="button" class="dy-btn dy-btn-ghost" data-act="lk-edit" data-tid="' + g.tid + '">Edit look</button>' : "";
+      return '<li' + lookVars(g.tid) + '>' + crest(g.tid, 40, false, "dy-ccrest") + '<span><strong>' + esc(g.gym) + (g.ai ? ' <span class="dy-chip dy-chip-ai">A.I.</span>' : "") + "</strong><small>" + esc(g.name) + (g.uid && g.uid === m.commish ? " \u00b7 commissioner" : "") + (g.ai && D.AI_STYLE_BLURB[g.style] ? " \u00b7 " + esc(D.AI_STYLE_BLURB[g.style]) : "") + "</small></span>" + (edit || kick ? '<span class="dy-cbtns">' + edit + kick + "</span>" : "") + "</li>";
     }).join("") + "</ul>" + (lobby && myMember() && !isCommish() ? '<button type="button" class="lg-link" data-act="leave">Leave this league</button>' : "") + "</div>";
     var tx = LD().tx || {};
     var txs = Object.keys(tx).map(function (k) { return tx[k]; }).sort(function (a, b) { return (b.ts || 0) - (a.ts || 0); }).slice(0, 60);
     h += '<div class="dy-card"><h3>Transactions</h3>' + (txs.length ? '<ul class="dy-tx">' + txs.map(function (t) {
       var g = gymByTid(t.t);
-      return "<li><span class=\"dy-tx-when\">" + esc(fmtWhen(t.ts)) + "</span><span><strong>" + esc(g.gym) + "</strong>" + (t.add ? ' <span class="dy-pos">+ ' + esc(fighter(t.add).n) + "</span>" : "") + (t.drop ? ' <span class="dy-neg">\u2212 ' + esc(fighter(t.drop).n) + "</span>" : "") + "</span></li>";
+      return "<li><span class=\"dy-tx-when\">" + esc(fmtWhen(t.ts)) + "</span><span>" + crest(t.t, 18, true) + "<strong>" + esc(g.gym) + "</strong>" + (t.add ? ' <span class="dy-pos">+ ' + esc(fighter(t.add).n) + "</span>" : "") + (t.drop ? ' <span class="dy-neg">\u2212 ' + esc(fighter(t.drop).n) + "</span>" : "") + "</span></li>";
     }).join("") + "</ul>" : '<p class="lg-muted">No adds or drops yet.</p>') + "</div>";
     if (SEED.matchups === true) {
       var ledS = (LD().ledger || {})[SEASON.season] || {}, sc2 = (LD().scoredCards || {})[SEASON.season] || {}, sl = [];
@@ -889,6 +917,113 @@
     h += rulesHtml();
     if (me) h += '<div class="dy-card dy-acctbox">' + accountHtml() + "</div>";
     return h;
+  }
+
+
+  // ---------- Gym look editor (League tab). ui.lk = the draft being edited {tid, uid, name, p, s, sh, m, i, mAuto}
+  function lookStart(tid) {
+    var g = gymByTid(tid), L = lookOf(tid), mem = members()[g.uid] || {};
+    ui.lk = { tid: tid, uid: g.uid, name: mem.gym || g.gym || "", p: L.p, s: L.s, sh: L.sh, m: L.m, i: L.i || "", mAuto: !hasCustomLook(tid), custom: hasCustomLook(tid) };
+  }
+  function lkLook() { var k = ui.lk; return { p: k.p, s: k.s, sh: k.sh, m: k.m || D.autoMonogram(k.name), i: k.i }; }
+  function lookPreviewHtml() {
+    var k = ui.lk, L = lkLook(), tx = D.textOn(L.p);
+    var nm = (k.name || "").trim() || "Your Gym";
+    return '<div class="dy-lk-prev" id="dy-lk-prev" style="--gp:' + L.p + ";--gs:" + L.s + ";--gt:" + tx + '">' +
+      '<div class="dy-lk-banner">' + D.crestSvg(L, { size: 76, title: nm + " logo (preview)" }) + '<div class="dy-lk-bn"><span class="dy-lk-bk">Gym \u00b7 live preview</span><strong>' + esc(nm) + "</strong></div></div></div>";
+  }
+  function lookSamplesHtml() {
+    var k = ui.lk, L = lkLook(), tx = D.textOn(L.p), cr = D.contrast(L.p, L.s);
+    var nm = (k.name || "").trim() || "Your Gym";
+    return '<div class="dy-lk-samp" id="dy-lk-samp" style="--gp:' + L.p + '"><div class="dy-lk-samples" aria-label="How it looks around the league"><span class="dy-lk-sample">' + D.crestSvg(L, { size: 34, title: "Standings" }) + '<span><strong>' + esc(nm) + "</strong><small>Standings</small></span></span>" +
+      '<span class="dy-lk-sample">' + D.crestSvg(L, { size: 20, mini: true, title: "Draft board" }) + "<small>Draft board</small></span></div>" +
+      (cr < 1.6 ? '<p class="dy-fine dy-lk-warn">Your two colors are very close, so the letters switch to ' + (tx === "#ffffff" ? "white" : "black") + " to stay readable. Pick a lighter or darker second color to make it pop.</p>" : "") + "</div>";
+  }
+  function swatchesHtml(which) {
+    var cur = ui.lk[which], inPal = D.LOOK_PALETTE.some(function (c) { return c[0] === cur; });
+    return '<div class="dy-lk-sw" role="radiogroup" aria-label="' + (which === "p" ? "Main color" : "Second color") + '">' + D.LOOK_PALETTE.map(function (c) {
+      return '<button type="button" class="dy-sw' + (cur === c[0] ? " on" : "") + '" role="radio" aria-checked="' + (cur === c[0]) + '" data-act="lk-color" data-w="' + which + '" data-v="' + c[0] + '" style="--c:' + c[0] + ";--ck:" + D.textOn(c[0]) + '" aria-label="' + esc(c[1]) + '" title="' + esc(c[1]) + '"></button>';
+    }).join("") + '<label class="dy-sw dy-sw-custom' + (!inPal ? " on" : "") + '" style="--c:' + cur + ";--ck:" + D.textOn(cur) + '" title="Custom color"><input type="color" id="dy-lk-' + which + 'c" value="' + cur + '" aria-label="Custom ' + (which === "p" ? "main" : "second") + ' color" /><span aria-hidden="true">+</span></label></div>';
+  }
+  function lookCardHtml() {
+    var mm = myMember(); if (!mm) return "";
+    var k = ui.lk;
+    if (!k) {
+      var t = mm.seat;
+      return '<div class="dy-card dy-lk dy-lk-closed" id="dy-look"' + lookVars(t) + '><div class="dy-lk-row">' + crest(t, 56) + '<div class="dy-lk-who"><span class="dy-lk-bk">My Gym</span><strong>' + esc(mm.gym) + "</strong><small>" + (hasCustomLook(t) ? "Custom colors and logo" : "Default look. Make it yours: name, colors and logo.") + '</small></div></div><button type="button" class="lg-btn dy-btn-big" data-act="lk-edit" data-tid="' + t + '">Customize my Gym</button></div>';
+    }
+    var other = k.tid !== mm.seat, L = lkLook();
+    var h = '<div class="dy-card dy-lk dy-lk-open" id="dy-look"><h2 class="dy-h2">' + (other ? "Edit " + esc(gymByTid(k.tid).name || "coach") + "'s Gym" : "Customize my Gym") + "</h2>" +
+      (other ? '<p class="dy-fine">You\'re the commissioner, so you can fix another coach\'s Gym name or look.</p>' : "") + lookPreviewHtml() + lookSamplesHtml() +
+      '<label class="dy-field"><span>Gym name <em class="dy-lk-count" id="dy-lk-count">' + (k.name || "").length + "/24</em></span><input id=\"dy-lk-name\" type=\"text\" maxlength=\"24\" autocomplete=\"off\" value=\"" + esc(k.name) + '" /></label>' +
+      '<div class="dy-lk-sec"><span class="dy-lk-lbl">Main color</span>' + swatchesHtml("p") + "</div>" +
+      '<div class="dy-lk-sec"><span class="dy-lk-lbl">Second color <small>(trim and letters)</small></span>' + swatchesHtml("s") + '<button type="button" class="lg-link dy-lk-swap" data-act="lk-swap">\u21C4 Swap the two colors</button></div>' +
+      '<div class="dy-lk-sec"><span class="dy-lk-lbl">Logo shape</span><div class="dy-lk-opts" role="radiogroup" aria-label="Logo shape">' + D.LOOK_SHAPES.map(function (x) {
+        return '<button type="button" class="dy-lk-opt' + (k.sh === x[0] ? " on" : "") + '" role="radio" aria-checked="' + (k.sh === x[0]) + '" data-act="lk-shape" data-v="' + x[0] + '">' + D.shapeSvg(x[0], 30, k.sh === x[0] ? L.p : "#3a3a42", k.sh === x[0] ? L.s : "#55555f") + "<small>" + esc(x[1]) + "</small></button>";
+      }).join("") + "</div></div>" +
+      '<div class="dy-lk-sec"><label class="dy-field dy-lk-mono"><span>Letters on the logo (1\u20133)</span><input id="dy-lk-mono" type="text" maxlength="3" autocomplete="off" autocapitalize="characters" spellcheck="false" value="' + esc(k.m) + '" /></label><button type="button" class="dy-btn dy-btn-ghost" data-act="lk-mono-auto"' + (k.mAuto ? " disabled" : "") + ">Use my initials</button></div>" +
+      '<div class="dy-lk-sec"><span class="dy-lk-lbl">Icon <small>(optional)</small></span><div class="dy-lk-opts dy-lk-icons" role="radiogroup" aria-label="Icon"><button type="button" class="dy-lk-opt' + (!k.i ? " on" : "") + '" role="radio" aria-checked="' + !k.i + '" data-act="lk-icon" data-v=""><span class="dy-lk-none">None</span></button>' + D.LOOK_ICON_IDS.map(function (id) {
+        return '<button type="button" class="dy-lk-opt' + (k.i === id ? " on" : "") + '" role="radio" aria-checked="' + (k.i === id) + '" data-act="lk-icon" data-v="' + id + '" aria-label="' + esc(D.LOOK_ICONS[id][0]) + '">' + D.iconSvg(id, 26) + "<small>" + esc(D.LOOK_ICONS[id][0]) + "</small></button>";
+      }).join("") + "</div></div>" +
+      '<p class="lg-status" id="dy-lk-status" role="status"></p>' +
+      '<div class="dy-lk-actions"><button type="button" class="lg-btn dy-btn-big" data-act="lk-save">Save Gym</button><button type="button" class="lg-btn lg-btn-ghost" data-act="lk-cancel">Cancel</button></div>' +
+      (k.custom ? '<button type="button" class="lg-link dy-lk-reset" data-act="lk-reset">Go back to the default look</button>' : "") + "</div>";
+    return h;
+  }
+  function refreshLook(full) {
+    var el = $("dy-look"); if (!el || !ui.lk) return;
+    if (full) { var t = document.createElement("div"); t.innerHTML = lookCardHtml(); el.replaceWith(t.firstChild); return; }
+    var pv = $("dy-lk-prev"); if (pv) { var t2 = document.createElement("div"); t2.innerHTML = lookPreviewHtml(); pv.replaceWith(t2.firstChild); }
+    var sp = $("dy-lk-samp"); if (sp) { var t3 = document.createElement("div"); t3.innerHTML = lookSamplesHtml(); sp.replaceWith(t3.firstChild); }
+    var c = $("dy-lk-count"); if (c) c.textContent = (ui.lk.name || "").length + "/24";
+  }
+  function lookError() {
+    var k = ui.lk, nm = (k.name || "").trim(), e = gymNameError(nm); if (e) return e;
+    var m = (k.m || "").toUpperCase();
+    if (!/^[A-Z0-9]{1,3}$/.test(m)) return "Logo letters: 1\u20133 letters or numbers.";
+    if (!D.monoOk(m) && !(m === "TGR" && siteOwner())) return "Those logo letters aren't allowed. Try others.";
+    if (!/^#[0-9a-f]{6}$/.test(k.p) || !/^#[0-9a-f]{6}$/.test(k.s)) return "Pick two colors.";
+    return null;
+  }
+  function saveLook() {
+    var k = ui.lk; if (!k) return;
+    k.name = ($("dy-lk-name") ? $("dy-lk-name").value : k.name).trim();
+    if ($("dy-lk-mono")) k.m = $("dy-lk-mono").value.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 3);
+    if (!k.m) k.m = D.autoMonogram(k.name);
+    var er = lookError(); if (er) return setStatus("dy-lk-status", er, "err");
+    var seatUid = seats()[k.tid]; if (!seatUid) return setStatus("dy-lk-status", "That coach isn't in this league anymore.", "err");
+    var p = {}, look = { u: seatUid, p: k.p, s: k.s, sh: k.sh, m: k.m, at: sv() }; if (k.i) look.i = k.i;
+    p["looks/" + k.tid] = look;
+    var mem = members()[seatUid]; if (mem && mem.gym !== k.name) p["members/" + seatUid + "/gym"] = k.name;
+    setStatus("dy-lk-status", "Saving\u2026");
+    LREF().update(p).then(function () { var mine = k.tid === myTid(); ui.lk = null; flash(mine ? "Your Gym is saved. Everyone in the league sees it now." : "Gym saved.", "ok"); })
+      .catch(function () { setStatus("dy-lk-status", "Couldn't save. Check the name and letters, then try again.", "err"); });
+  }
+  function resetLook() {
+    var k = ui.lk; if (!k) return;
+    LREF().child("looks/" + k.tid).remove().then(function () { ui.lk = null; flash("Back to the default look.", "ok"); }).catch(function () { setStatus("dy-lk-status", "Couldn't reset right now.", "err"); });
+  }
+  function lookClick(act, b) {
+    if (act === "lk-goto") { ui.lk = null; lookStart(myTid()); setTab("league"); setTimeout(function () { var el = $("dy-look"); if (el) el.scrollIntoView({ block: "start" }); }, 30); return true; }
+    if (act === "lk-edit") { lookStart(b.getAttribute("data-tid")); render(true); setTimeout(function () { var el = $("dy-look"); if (el) { el.scrollIntoView({ block: "start" }); window.scrollBy(0, -70); } }, 30); return true; }
+    if (!ui.lk) return false;
+    if (act === "lk-cancel") { ui.lk = null; render(true); return true; }
+    if (act === "lk-save") { saveLook(); return true; }
+    if (act === "lk-reset") { if (confirm("Go back to the default look for this Gym?")) resetLook(); return true; }
+    if (act === "lk-color") { ui.lk[b.getAttribute("data-w")] = b.getAttribute("data-v"); refreshLook(true); return true; }
+    if (act === "lk-swap") { var t = ui.lk.p; ui.lk.p = ui.lk.s; ui.lk.s = t; refreshLook(true); return true; }
+    if (act === "lk-shape") { ui.lk.sh = b.getAttribute("data-v"); refreshLook(true); return true; }
+    if (act === "lk-icon") { ui.lk.i = b.getAttribute("data-v") || ""; refreshLook(true); return true; }
+    if (act === "lk-mono-auto") { ui.lk.mAuto = true; ui.lk.m = D.autoMonogram(ui.lk.name); refreshLook(true); return true; }
+    return false;
+  }
+  function lookInput(e) {
+    if (!ui.lk) return false;
+    var id = e.target.id;
+    if (id === "dy-lk-name") { ui.lk.name = e.target.value; if (ui.lk.mAuto) { ui.lk.m = D.autoMonogram(ui.lk.name); var mi = $("dy-lk-mono"); if (mi) mi.value = ui.lk.m; } refreshLook(false); return true; }
+    if (id === "dy-lk-mono") { var v = e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 3); if (v !== e.target.value) e.target.value = v; ui.lk.m = v; ui.lk.mAuto = false; var ab = app.querySelector('[data-act="lk-mono-auto"]'); if (ab) ab.disabled = false; refreshLook(false); return true; }
+    if (id === "dy-lk-pc" || id === "dy-lk-sc") { ui.lk[id === "dy-lk-pc" ? "p" : "s"] = String(e.target.value).toLowerCase(); refreshLook(false); var sw = e.target.parentNode; if (sw) { sw.style.setProperty("--c", e.target.value); } return true; }
+    return false;
   }
 
   // ---------- render
@@ -918,7 +1053,7 @@
       '<span class="dy-mu-av" aria-hidden="true">' + esc(muInitials(f.name)) + "</span>" +
       '<span class="dy-mu-name">' + esc(f.name) + (mine ? ' <span class="dy-mu-you">Your fighter</span>' : "") + "</span>" +
       (f.record ? '<span class="dy-mu-rec">' + esc(f.record) + "</span>" : "") +
-      (g ? '<span class="dy-mu-gym">' + (muProfileUrl(g) ? '<a class="dy-mu-gymbar dy-mu-gymlink" href="' + esc(muProfileUrl(g)) + '" aria-label="' + esc(g.gym) + ' \u2014 view ' + esc(g.name || "") + '\'s profile"><span class="dy-mu-gymname">' + esc(g.gym) + '</span><span class="dy-mu-gymrr">' + muRR(tid) + '</span><span class="dy-mu-go" aria-hidden="true">\u203a</span></a>' : '<span class="dy-mu-gymbar"><span class="dy-mu-gymname">' + esc(g.gym) + '</span><span class="dy-mu-gymrr">' + muRR(tid) + '</span></span>') + '<span class="dy-mu-coach">' + (g.ai ? '<span class="dy-chip dy-chip-ai">A.I.</span> ' : "") + esc(g.name || "") + "</span></span>"
+      (g ? '<span class="dy-mu-gym">' + (muProfileUrl(g) ? '<a class="dy-mu-gymbar dy-mu-gymlink" href="' + esc(muProfileUrl(g)) + '" aria-label="' + esc(g.gym) + ' \u2014 view ' + esc(g.name || "") + '\'s profile">' + crest(tid, 22, true) + '<span class="dy-mu-gymname">' + esc(g.gym) + '</span><span class="dy-mu-gymrr">' + muRR(tid) + '</span><span class="dy-mu-go" aria-hidden="true">\u203a</span></a>' : '<span class="dy-mu-gymbar">' + crest(tid, 22, true) + '<span class="dy-mu-gymname">' + esc(g.gym) + '</span><span class="dy-mu-gymrr">' + muRR(tid) + '</span></span>') + '<span class="dy-mu-coach">' + (g.ai ? '<span class="dy-chip dy-chip-ai">A.I.</span> ' : "") + esc(g.name || "") + "</span></span>"
          : '<span class="dy-mu-gym dy-mu-fa">Free agent</span>') +
       "</div>";
   }
@@ -937,7 +1072,7 @@
         var mine = (ta && ta === mineTid) || (tb && tb === mineTid);
         var head = h2h
           ? '<div class="dy-mu-top"><span class="dy-mu-lbl dy-mu-lbl-h2h">Gym vs. Gym</span><span class="dy-mu-lbl dy-mu-lbl-2x">2x penalty</span></div>'
-          : '<div class="dy-mu-top">' + (muProfileUrl(muGym(ta || tb)) ? '<a class="dy-mu-lbl dy-mu-lbl-gym dy-mu-lbllink" href="' + esc(muProfileUrl(muGym(ta || tb))) + '">' : '<span class="dy-mu-lbl dy-mu-lbl-gym">') + esc(muGym(ta || tb).gym) + " fights" + (muRR(ta || tb) ? ' <span class="dy-mu-lbl-rr">' + muRR(ta || tb) + "</span>" : "") + (muProfileUrl(muGym(ta || tb)) ? ' <span aria-hidden="true">\u203a</span></a>' : "</span>") + (ta && tb ? '<span class="dy-mu-lbl">Both from the same Gym</span>' : "") + "</div>";
+          : '<div class="dy-mu-top">' + (muProfileUrl(muGym(ta || tb)) ? '<a class="dy-mu-lbl dy-mu-lbl-gym dy-mu-lbllink" href="' + esc(muProfileUrl(muGym(ta || tb))) + '">' : '<span class="dy-mu-lbl dy-mu-lbl-gym">') + crest(ta || tb, 18, true) + esc(muGym(ta || tb).gym) + " fights" + (muRR(ta || tb) ? ' <span class="dy-mu-lbl-rr">' + muRR(ta || tb) + "</span>" : "") + (muProfileUrl(muGym(ta || tb)) ? ' <span aria-hidden="true">\u203a</span></a>' : "</span>") + (ta && tb ? '<span class="dy-mu-lbl">Both from the same Gym</span>' : "") + "</div>";
         rows.push('<li class="dy-mu-bout dy-mu-' + kind + (mine ? " has-mine" : "") + '">' + head +
           '<div class="dy-mu-meta">' + esc(b.weightClass || "") + (b.label ? ' <span class="dy-mu-tag">' + esc(b.label) + "</span>" : "") + "</div>" +
           '<div class="dy-mu-pair">' + muSideHtml(b.a, c.kind, mineTid) + '<span class="dy-mu-vs" aria-hidden="true">VS</span>' + muSideHtml(b.b, c.kind, mineTid) + "</div>" +
@@ -987,6 +1122,7 @@
     fn();
     Object.keys(vals).forEach(function (id) { var el = $(id); if (el && el.tagName !== "SELECT" ? el.value === el.defaultValue : el && el.querySelector('option[value="' + String(vals[id]).replace(/"/g, "") + '"]')) el.value = vals[id]; });
     if (fid) { var f = $(fid); if (f) { try { f.focus(); if (sel && f.setSelectionRange) f.setSelectionRange(sel[0], sel[1]); } catch (e) {} } }
+    restoreStatus();
   }
   function render(force) {
     if (MODE === "hub") { keepInputs(function () { app.innerHTML = hubHtml(); }); return; }
@@ -1052,7 +1188,7 @@
   }
   function joinLeague() {
     var gym = ($("dy-join-gym").value || "").trim();
-    var e = nameError(gym, 2, 24, "Gym name"); if (e) return setStatus("dy-join-status", e, "err");
+    var e = gymNameError(gym); if (e) return setStatus("dy-join-status", e, "err");
     var m = meta(), taken = seats(), seat = null;
     for (var i = 1; i <= m.maxCoaches; i++) if (!taken[D.seatId(i)]) { seat = D.seatId(i); break; }
     if (!seat) return setStatus("dy-join-status", "This league is full.", "err");
@@ -1074,6 +1210,7 @@
     p["dynasty/" + L.code + "/seats/" + mm.seat] = null;
     p["userDynasty/" + me.uid + "/" + mm.slot] = null;
     p["dynastyQueue/" + L.code + "/" + me.uid] = null;
+    p["dynasty/" + L.code + "/looks/" + mm.seat] = null;
     rdb.ref().update(p).then(function () { location.href = "/dynasty/"; }).catch(function () { flash("Couldn't leave right now.", "err"); });
   }
   /** rounds to show: lobby leagues always start a 20-round draft; a draft already underway keeps what it was started with */
@@ -1259,7 +1396,7 @@
   var shownIdx = -1, dismissedIdx = -1;
   function showTurnAlert(ds) {
     var el = alertEl(); shownIdx = ds.idx;
-    el.innerHTML = '<div class="dy-alert-card"><span class="dy-alert-k">' + esc(meta().name || "Dynasty") + ' draft</span><h2 class="dy-alert-h" id="dy-alert-h">Your pick!</h2>' +
+    el.innerHTML = '<div class="dy-alert-card"' + (myTid() ? lookVars(myTid()) : "") + '>' + (myTid() ? '<div class="dy-alert-crest">' + crest(myTid(), 56, false) + '<span>' + esc(gymByTid(myTid()).gym) + "</span></div>" : "") + '<span class="dy-alert-k">' + esc(meta().name || "Dynasty") + ' draft</span><h2 class="dy-alert-h" id="dy-alert-h">Your pick!</h2>' +
       '<p class="dy-alert-sub">Round ' + ds.round + " \u00b7 Pick " + (ds.idx + 1) + " of " + ds.total + "</p>" +
       (ds.dm.noClock ? "" : '<p class="dy-alert-timer" id="dy-alert-timer">' + dur(Math.max(0, ds.dm.deadline - serverNow())) + "</p>") +
       alertQueueHtml(ds) + "</div>";
@@ -1423,6 +1560,7 @@
     var fi = focusedInput(); if (fi && fi.id !== "fa-q" && fi.id !== "df-q" && fi.id !== "dq-q") fi.blur();
     var act = b.getAttribute("data-act"), fid = b.getAttribute("data-fid");
     if (accountAction(act)) return;
+    if (/^lk-/.test(act) && lookClick(act, b)) return;
     if (act === "dy-manage") return openDynastyManage(b);
     if (act === "create-league") return createLeague();
     if (act === "create-ai") return createAiLeague();
@@ -1431,7 +1569,7 @@
     if (act === "goto-code") { var c = ($("dy-code").value || "").trim().toUpperCase(); if (!CODE_RE.test(c)) return setStatus("dy-code-status", "Codes are 6 letters/numbers.", "err"); location.href = leagueUrl(c); return; }
     if (act === "join") return joinLeague();
     if (act === "leave") { if (confirm("Leave this league?")) leaveLeague(); return; }
-    if (act === "kick") { if (!confirm("Remove this coach?")) return; var p = {}; p["members/" + b.getAttribute("data-uid")] = null; p["seats/" + b.getAttribute("data-tid")] = null; p["kicked/" + b.getAttribute("data-uid")] = true; LREF().update(p).catch(function () { flash("Couldn't remove that coach.", "err"); }); return; }
+    if (act === "kick") { if (!confirm("Remove this coach?")) return; var p = {}; p["members/" + b.getAttribute("data-uid")] = null; p["seats/" + b.getAttribute("data-tid")] = null; p["kicked/" + b.getAttribute("data-uid")] = true; p["looks/" + b.getAttribute("data-tid")] = null; LREF().update(p).catch(function () { flash("Couldn't remove that coach.", "err"); }); return; }
     if (act === "start") return startDraft(false);
     if (act === "al-enable") return enableAlerts();
     if (act === "al-off") { var ao = alertPrefs(); ao.on = false; saveAlertPrefs(ao); syncWake(); render(true); return; }
@@ -1449,7 +1587,7 @@
     if (act === "open-round") { var r = Number(b.getAttribute("data-r")); ui.openRound = ui.openRound === r ? 0 : r; render(); return; }
     if (act === "edit-gym") { ui.editGym = true; render(); var gi = $("dy-gym-name"); if (gi) gi.focus(); return; }
     if (act === "cancel-gym") { ui.editGym = false; render(); return; }
-    if (act === "save-gym") { var nm = ($("dy-gym-name").value || "").trim(), er = nameError(nm, 2, 24, "Gym name"); if (er) return setStatus("dy-gym-status", er, "err"); LREF().child("members/" + me.uid + "/gym").set(nm).then(function () { ui.editGym = false; if (document.activeElement) document.activeElement.blur(); render(); }).catch(function () { setStatus("dy-gym-status", "Couldn't save that name.", "err"); }); return; }
+    if (act === "save-gym") { var nm = ($("dy-gym-name").value || "").trim(), er = gymNameError(nm); if (er) return setStatus("dy-gym-status", er, "err"); LREF().child("members/" + me.uid + "/gym").set(nm).then(function () { ui.editGym = false; if (document.activeElement) document.activeElement.blur(); render(); }).catch(function () { setStatus("dy-gym-status", "Couldn't save that name.", "err"); }); return; }
     if (act === "gym-sport") { ui.gymSport = b.getAttribute("data-v"); render(); return; }
     if (act === "fa-sport") { ui.faSport = b.getAttribute("data-v"); ui.faDiv = ""; ui.faLimit = 40; render(); return; }
     if (act === "df-sport") { ui.dfSport = b.getAttribute("data-v"); ui.dfLimit = 30; render(); return; }
@@ -1478,12 +1616,14 @@
   });
   function refreshOrRender() { if ($("dy-fa-list") || $("dy-draft-list") || $("dy-dq-list")) { if (ui.tab === "gym") render(); else refreshLists(); } else render(); }
   app.addEventListener("input", function (e) {
+    if (lookInput(e)) return;
     if (e.target.id === "fa-q") { ui.faQ = e.target.value; ui.faLimit = 40; refreshLists(); }
     if (e.target.id === "df-q") { ui.dfQ = e.target.value; ui.dfLimit = 30; refreshLists(); }
     if (e.target.id === "dq-q") { ui.dqQ = e.target.value; ui.dqLimit = 20; var dql = $("dy-dq-list"); if (dql) dql.innerHTML = dqListHtml(); }
   });
   app.addEventListener("change", function (e) {
     var id = e.target.id;
+    if (id === "dy-lk-pc" || id === "dy-lk-sc") { lookInput(e); refreshLook(true); return; }
     if (id === "fa-div") { ui.faDiv = e.target.value; ui.faLimit = 40; e.target.blur(); render(); }
     if (id === "dq-div") { ui.dqDiv = e.target.value; ui.dqLimit = 20; e.target.blur(); render(true); }
     if (id === "dy-automine") { try { localStorage.setItem("tgrDynAuto:" + L.code, e.target.checked ? "1" : "0"); } catch (x) {} alertCheck(); }
@@ -1499,7 +1639,7 @@
   });
   app.addEventListener("keydown", function (e) {
     if (e.key !== "Enter") return;
-    var map = { "dy-uname": "uname", "dy-pin": joinStep === "create" ? null : "signin", "dy-pin2": "create", "dy-code": "goto-code", "dy-join-gym": "join", "dy-ai-gym": "create-ai" };
+    var map = { "dy-uname": "uname", "dy-pin": joinStep === "create" ? null : "signin", "dy-pin2": "create", "dy-code": "goto-code", "dy-join-gym": "join", "dy-ai-gym": "create-ai", "dy-lk-name": "lk-save", "dy-lk-mono": "lk-save" };
     var act = map[e.target.id]; if (!act) return;
     e.preventDefault();
     var btn = app.querySelector('[data-act="' + act + '"]'); if (btn) btn.click();
