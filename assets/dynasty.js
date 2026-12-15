@@ -140,7 +140,8 @@
       '<p class="dy-fine">Every fight a fighter on your Gym has counts, UFC and boxing. Points go to the Gym that had the fighter when the fight happened; dropping him later doesn\'t remove them. Totals can go negative.</p>' +
       '<p class="dy-fine">Season ' + esc(SEASON.season) + ": cards from Jan 1 through " + esc(SEASON.seasonEndLabel || "UFC's last card of the year") + ". Most points wins the championship. It's a dynasty: Gyms keep their fighters next season and points reset.</p>" +
       matchupsRulesNote() +
-      '<p class="dy-fine">Free agency: any fighter not on a Gym is a free agent. Drop and add any time you have an open spot (20 max). Fighters lock when their card starts and unlock once results are in.</p></div>';
+      '<p class="dy-fine">Free agency: any fighter not on a Gym is a free agent. Drop and add any time you have an open spot (20 max). Fighters lock when their card starts and unlock once results are in.</p>' +
+      '<p class="dy-fine">Trades: offer up to ' + D.TRADE_MAX + ' fighters for up to ' + D.TRADE_MAX + ' on the Trades tab. Offers expire after 48 hours. Accepted trades get a 24-hour commissioner review (the commissioner can veto with a reason or approve early), then go through on their own. Locked fighters can\'t be traded until their card is over.</p></div>';
   }
 
   // ---------- Firebase + account (same username + PIN as Pick'em / Fantasy)
@@ -325,7 +326,7 @@
       if (!m) return clearMyDynastySlots(code);
       if (m.commish !== me.uid) { var e = new Error("commish"); e.userMsg = "Only the commissioner can delete this league."; throw e; }
       // Other members' slots are freed the next time they open the Dynasty page (a slot whose league is gone is removed).
-      var p = {}; p["dynasty/" + code] = null; p["dynastyIndex/" + code] = null; p["dynastyQueue/" + code] = null; // every coach's queue goes with the league
+      var p = {}; p["dynasty/" + code] = null; p["dynastyIndex/" + code] = null; p["dynastyQueue/" + code] = null; p["dynastyTrades/" + code] = null; p["dynastyTradeBox/" + code] = null; // queues + trade offers go with the league
       return rdb.ref().update(p).then(function () { return clearMyDynastySlots(code); });
     });
   }
@@ -635,8 +636,8 @@
   function fighterRowHtml(f, opts) {
     opts = opts || {};
     var li = lockInfo(f.id);
-    var chips = sportChip(f.s) + (f.d ? '<span class="dy-chip">' + esc(f.d) + "</span>" : "") + (f.rk ? '<span class="dy-chip dy-chip-rk">' + esc(f.rk) + "</span>" : "") +
-      (li && li.locked ? '<span class="dy-chip dy-chip-lock">\uD83D\uDD12 Locked</span>' : li ? '<span class="dy-chip dy-chip-soon">Fights ' + esc(fmtDate(li.at)) + "</span>" : "");
+    var chips = (opts.plain ? '<span class="dy-chip ' + (f.s === "boxing" ? "dy-chip-box" : "dy-chip-ufc") + '">' + (f.s === "boxing" ? "Boxing" : "UFC") + "</span>" : sportChip(f.s)) + (f.d ? '<span class="dy-chip">' + esc(f.d) + "</span>" : "") + (f.rk ? '<span class="dy-chip dy-chip-rk">' + esc(f.rk) + "</span>" : "") +
+      (li && li.locked ? '<span class="dy-chip dy-chip-lock">' + (opts.plain ? "" : "\uD83D\uDD12 ") + "Locked</span>" : li ? '<span class="dy-chip dy-chip-soon">Fights ' + esc(fmtDate(li.at)) + "</span>" : "");
     return '<li class="dy-frow' + (opts.cls ? " " + opts.cls : "") + '" data-fid="' + esc(f.id) + '"><div class="dy-fmain"><span class="dy-fname">' + esc(f.n) + "</span>" +
       '<span class="dy-fmeta">' + (f.r ? '<span class="dy-rec">' + esc(f.r) + "</span>" : "") + chips + "</span>" + (opts.sub ? '<span class="dy-fsub">' + opts.sub + "</span>" : "") + "</div>" +
       (opts.right ? '<div class="dy-fright">' + opts.right + "</div>" : "") + "</li>";
@@ -662,7 +663,7 @@
   }
 
   // ---------- tabs
-  var TABS = [["standings", "Standings", "\uD83C\uDFC6"], ["gym", "My Gym", "\uD83E\uDD4A"], ["fa", "Free Agents", "\uD83D\uDD0D"], ["draft", "Draft", "\uD83D\uDCCB"], ["league", "League", "\u2699\uFE0F"]];
+  var TABS = [["standings", "Standings", "\uD83C\uDFC6"], ["gym", "My Gym", "\uD83E\uDD4A"], ["fa", "Free Agents", "\uD83D\uDD0D"], ["trades", "Trades", "\u21C4"], ["draft", "Draft", "\uD83D\uDCCB"], ["league", "League", "\u2699\uFE0F"]];
   if (SEED.matchups === true) TABS.splice(1, 0, ["matchups", "Matchups", "⚔️"]);
   function defaultTab() {
     var st = meta().status;
@@ -673,8 +674,10 @@
   function tabBarHtml() {
     var dr = draft(), live = meta().status === "drafting";
     var myTurn = live && dr && dr.meta && list(dr.meta.turns)[dr.meta.pickIndex] === myTid();
-    return '<nav class="dy-tabs' + (TABS.length > 5 ? " dy-tabs-6" : "") + '" aria-label="Dynasty league">' + TABS.map(function (t) {
-      var badge = t[0] === "draft" && (myTurn ? '<span class="dy-badge">Pick</span>' : live ? '<span class="dy-dot" aria-hidden="true"></span>' : "");
+    var trN = tradeBadge();
+    return '<nav class="dy-tabs' + (TABS.length > 5 ? " dy-tabs-6" : "") + (TABS.length > 6 ? " dy-tabs-7" : "") + '" aria-label="Dynasty league">' + TABS.map(function (t) {
+      var badge = t[0] === "draft" ? (myTurn ? '<span class="dy-badge">Pick</span>' : live ? '<span class="dy-dot" aria-hidden="true"></span>' : "") :
+        t[0] === "trades" && trN ? '<span class="dy-badge dy-badge-n" aria-label="' + trN + ' waiting">' + trN + "</span>" : "";
       return '<button type="button" class="dy-tab' + (ui.tab === t[0] ? " on" : "") + '" data-tab="' + t[0] + '"' + (ui.tab === t[0] ? ' aria-current="page"' : "") + '><span class="dy-tab-ic" aria-hidden="true">' + t[2] + '</span><span class="dy-tab-l">' + t[1] + "</span>" + (badge || "") + "</button>";
     }).join("") + "</nav>";
   }
@@ -749,7 +752,8 @@
       if (open) {
         var fp = fighterSeasonPts(r.tid), hh = fighterH2H(r.tid);
         var ro = rosterOf(r.tid).map(function (x) { var f = fighter(x.f); return fighterRowHtml(f, { right: '<span class="dy-pts ' + ((fp[f.id] || 0) > 0 ? "dy-pos" : (fp[f.id] || 0) < 0 ? "dy-neg" : "") + '">' + signed(fp[f.id] || 0) + "</span>" + (hh[f.id] ? '<span class="dy-2x" title="Head-to-head bout: negative points doubled">2x</span>' : "") }); }).join("");
-        body = '<ul class="dy-flist dy-flist-in">' + (ro || '<li class="dy-empty">No fighters yet.</li>') + "</ul>";
+        body = '<ul class="dy-flist dy-flist-in">' + (ro || '<li class="dy-empty">No fighters yet.</li>') + "</ul>" +
+          (canTrade() && r.tid !== myTid() && !isBot(r.tid) ? '<button type="button" class="lg-btn lg-btn-ghost dy-tr-from-st" data-act="tr-with" data-tid="' + r.tid + '">Propose a trade with ' + esc(r.gym) + "</button>" : "");
       }
       return '<li class="dy-srow' + (mine ? " mine" : "") + (open ? " open" : "") + (isBot(r.tid) ? " ai" : "") + '"' + lookVars(r.tid) + '><button type="button" class="dy-sbtn" data-act="open-gym" data-tid="' + r.tid + '" aria-expanded="' + open + '"><span class="dy-rank">' + r.rank + '</span>' + crest(r.tid, 36, false, "dy-screst") + '<span class="dy-sgym"><strong>' + esc(r.gym) + "</strong><span>" + esc(r.coach) + " \u00b7 " + r.n + "/" + D.MAX_ROSTER + " \u00b7 " + r.w + "-" + r.l + (r.d ? "-" + r.d : "") + '</span></span><span class="dy-spts">' + signed(r.pts) + "<small>pts</small></span></button>" + body + "</li>";
     }).join("") + "</ol></div>";
@@ -817,6 +821,305 @@
     if (!myMember()) h += '<p class="dy-note">Free agents for this league. Only its coaches can add them.</p>';
     else if (!canMove()) h += '<p class="dy-note">Adds and drops open once the draft is done.</p>';
     return h + filterBarHtml("fa", ui.faQ, ui.faSport, ui.faDiv) + '<div id="dy-fa-list">' + faListHtml() + "</div>";
+  }
+
+
+  // ---------- Trades between Gyms (Dec 14, 2026)
+  // Proposals: dynastyTrades/{CODE}/{id}, readable only by the two coaches (rules); each coach's list of them is
+  // dynastyTradeBox/{CODE}/{uid}. Accepted trades: dynasty/{CODE}/trades/{id} (public) -> commissioner review window ->
+  // processed by any coach's open page in one update the rules allow exactly once (dynasty-admin.js process-trades = box backup).
+  var TR = { uid: null, boxRef: null, refs: {}, items: {}, loaded: false, prev: {} };
+  var tradeBusy = false, tradeBackoff = {}, TRADELOG = window.TGRDyTradeLog = [];
+  function watchTrades() {
+    var uid = me && me.uid ? me.uid : null;
+    if (!rdb || TR.uid === uid) return;
+    if (TR.boxRef) TR.boxRef.off();
+    Object.keys(TR.refs).forEach(function (id) { TR.refs[id].off(); });
+    TR = { uid: uid, boxRef: null, refs: {}, items: {}, loaded: false, prev: {} };
+    if (!uid || !CODE_RE.test(L.code || "")) return;
+    TR.boxRef = rdb.ref("dynastyTradeBox/" + L.code + "/" + uid);
+    TR.boxRef.once("value").then(function () { setTimeout(function () { TR.loaded = true; }, 1500); }, function () { TR.loaded = true; });
+    TR.boxRef.on("child_added", function (s) {
+      var id = s.key; if (TR.refs[id]) return;
+      var r = rdb.ref("dynastyTrades/" + L.code + "/" + id); TR.refs[id] = r;
+      r.on("value", function (snap) { var v = snap.val(); if (v) { tradeNotice(id, v); TR.items[id] = v; } else delete TR.items[id]; render(); }, function () { delete TR.items[id]; });
+    });
+    TR.boxRef.on("child_removed", function (s) { var id = s.key; if (TR.refs[id]) { TR.refs[id].off(); delete TR.refs[id]; } delete TR.items[id]; render(); });
+  }
+  /** in-page heads-up (toast + the Trades tab badge) when an offer arrives or one of mine is answered */
+  function tradeNotice(id, v) {
+    var was = TR.prev[id]; TR.prev[id] = v.st;
+    if (!TR.loaded || was === v.st || !me) return;
+    if (!was && v.tu === me.uid && v.st === "pending") toast("New trade offer from " + gymByTid(v.f).gym + ". Open Trades to answer.", "next");
+    else if (was === "pending" && v.fu === me.uid && v.st === "accepted") toast(gymByTid(v.t).gym + " accepted your trade. It's in commissioner review.", "next");
+    else if (was === "pending" && v.fu === me.uid && v.st === "declined") toast(gymByTid(v.t).gym + " declined your trade.", "warn");
+    else if (was === "pending" && v.fu === me.uid && v.st === "countered") toast(gymByTid(v.t).gym + " sent back a counter offer.", "next");
+  }
+  function pubTrades() { var t = LD().trades || {}; return Object.keys(t).map(function (id) { return Object.assign({ id: id, pub: true }, t[id]); }); }
+  function privTrades() { return Object.keys(TR.items).map(function (id) { return Object.assign({ id: id }, TR.items[id]); }); }
+  function tState(t) { return D.tradeState(t, serverNow(), meta()); }
+  function incomingTrades() { return privTrades().filter(function (t) { return me && t.tu === me.uid && tState(t) === "pending"; }).sort(function (a, b) { return (b.pa || 0) - (a.pa || 0); }); }
+  function outgoingTrades() { return privTrades().filter(function (t) { return me && t.fu === me.uid && tState(t) === "pending"; }).sort(function (a, b) { return (b.pa || 0) - (a.pa || 0); }); }
+  function reviewTrades() { return pubTrades().filter(function (t) { return t.st === "review"; }).sort(function (a, b) { return (a.aa || 0) - (b.aa || 0); }); }
+  function historyTrades() {
+    var pub = pubTrades().filter(function (t) { return t.st !== "review"; });
+    var seen = {}; pub.forEach(function (t) { seen[t.id] = true; });
+    var mine = privTrades().filter(function (t) { var s = tState(t); return !seen[t.id] && s !== "pending" && s !== "accepted"; });
+    return pub.concat(mine).sort(function (a, b) { return (b.xa || b.aa || b.pa || 0) - (a.xa || a.aa || a.pa || 0); }).slice(0, 40);
+  }
+  function tradeBadge() { if (!myMember() || meta().status !== "season") return 0; return incomingTrades().length + (isCommish() ? reviewTrades().length : 0); }
+  function canTrade() { return canMove() && gymList().some(function (g) { return !g.ai && g.uid && g.tid !== myTid(); }); }
+  var TR_STATE = { pending: ["Pending", ""], expired: ["Expired", "dy-tr-off"], declined: ["Declined", "dy-tr-off"], cancelled: ["Cancelled", "dy-tr-off"], countered: ["Countered", "dy-tr-off"], accepted: ["Accepted", "dy-tr-rev"], review: ["In review", "dy-tr-rev"], done: ["Processed", "dy-tr-done"], vetoed: ["Vetoed", "dy-tr-bad"], failed: ["Didn't go through", "dy-tr-bad"], preview: ["Preview", ""] };
+  function tradeProblemText(pr, final) {
+    if (!pr) return "";
+    if (final) {
+      if (pr.code === "gone") return "Didn't go through: " + fighter(pr.fid).n + " was no longer on " + gymByTid(pr.tid).gym + " when the review ended.";
+      if (pr.code === "locked") return "Didn't go through: " + fighter(pr.fid).n + " was locked (his card had started) when the review ended.";
+      if (pr.code === "pool") return "Didn't go through: " + fighter(pr.fid).n + " left the fighter pool.";
+      if (pr.code === "full") return "Didn't go through: " + gymByTid(pr.tid).gym + " had no room (" + D.MAX_ROSTER + " max) when the review ended.";
+      return "Didn't go through: it no longer worked when the review ended.";
+    }
+    if (pr.code === "gone") return fighter(pr.fid).n + " is no longer on " + gymByTid(pr.tid).gym + ".";
+    if (pr.code === "locked") return fighter(pr.fid).n + " is locked (his card has started) and can't be traded until it's over.";
+    if (pr.code === "pool") return fighter(pr.fid).n + " is no longer in the fighter pool.";
+    if (pr.code === "full") return gymByTid(pr.tid).gym + " has no room (" + D.MAX_ROSTER + " max).";
+    return "This trade no longer works.";
+  }
+  function trFighterLi(fid) { var f = fighter(fid), li = lockInfo(fid); return '<li><span class="dy-tr-fn">' + esc(f.n) + '</span><span class="dy-fmeta">' + (f.r ? '<span class="dy-rec">' + esc(f.r) + "</span>" : "") + '<span class="dy-chip ' + (f.s === "boxing" ? "dy-chip-box" : "dy-chip-ufc") + '">' + (f.s === "boxing" ? "Boxing" : "UFC") + "</span>" + (li && li.locked ? '<span class="dy-chip dy-chip-lock">Locked</span>' : "") + "</span></li>"; }
+  function trSideHtml(tid, fids, drops) {
+    return '<div class="dy-tr-side"' + lookVars(tid) + '><div class="dy-tr-gym">' + crest(tid, 34, false) + '<span><strong>' + esc(gymByTid(tid).gym) + '</strong><small>sends</small></span></div>' +
+      '<ul class="dy-tr-fl">' + fids.map(trFighterLi).join("") + "</ul>" +
+      (drops && drops.length ? '<p class="dy-tr-drop">Drops: ' + drops.map(function (f) { return esc(fighter(f).n); }).join(", ") + "</p>" : "") + "</div>";
+  }
+  function tradeCardHtml(t, kind) {
+    var s = D.tradeSides(t), state = t.pub ? t.st : tState(t), lab = TR_STATE[state] || [state, ""], now = serverNow(), m = meta();
+    var h = '<li class="dy-tr dy-tr-' + kind + '" data-trade="' + esc(t.id) + '"><div class="dy-tr-top"><span class="dy-tr-k">' +
+      (kind === "in" ? "Offer from " + esc(gymByTid(t.f).gym) : kind === "out" ? "Your offer to " + esc(gymByTid(t.t).gym) : esc(gymByTid(t.f).gym) + " \u21c4 " + esc(gymByTid(t.t).gym)) +
+      (t.cof ? ' <span class="dy-chip">Counter</span>' : "") + '</span><span class="dy-chip dy-tr-st ' + lab[1] + '">' + esc(lab[0]) + "</span></div>";
+    h += '<div class="dy-tr-sides">' + trSideHtml(t.f, s.give, s.fdrop) + '<span class="dy-tr-swap" aria-hidden="true">\u21c4</span>' + trSideHtml(t.t, s.get, s.tdrop) + "</div>";
+    if (t.m) h += '<p class="dy-tr-msg"><span>' + esc(gymByTid(t.f).name || gymByTid(t.f).gym) + ":</span> " + esc(t.m) + "</p>";
+    var pr = state === "pending" || state === "review" ? D.tradeProblem(t, owners(), gymsData(), LOCKS, now) : null;
+    if (pr && state === "pending" && pr.code === "full" && pr.tid === t.t) pr = null; // the other Gym picks its drops when it accepts
+    if (state === "pending") h += '<p class="dy-tr-when">Expires in <span data-cd="' + D.tradeExpiresAt(t, m) + '">' + dur(D.tradeExpiresAt(t, m) - now) + "</span></p>";
+    if (state === "review") h += t.ok ? '<p class="dy-tr-when">Approved early by the commissioner. Processing now.</p>' : '<p class="dy-tr-when">Commissioner review. Goes through in <span data-cd="' + D.tradeEndsAt(t, m) + '">' + dur(D.tradeEndsAt(t, m) - now) + "</span> unless vetoed.</p>";
+    if (state === "done") h += '<p class="dy-tr-when">Processed ' + esc(fmtWhen(t.xa)) + ".</p>";
+    if (state === "vetoed") h += '<p class="dy-tr-when dy-neg">Vetoed by the commissioner' + (t.vr ? ": " + esc(t.vr) : ".") + "</p>";
+    if (state === "failed") h += '<p class="dy-tr-when dy-neg">' + esc(t.fr || "It no longer worked when the review ended.") + "</p>";
+    if (state === "expired") h += '<p class="dy-tr-when">Expired without an answer.</p>';
+    if (pr) h += '<p class="dy-tr-warn">' + esc(tradeProblemText(pr)) + (state === "review" ? " If it still doesn't work when the review ends, it won't go through." : "") + "</p>";
+    var acts = "";
+    if (kind === "in" && state === "pending") {
+      if (ui.confirm === "tacc:" + t.id) acts = '<button type="button" class="dy-btn" data-act="tr-acc-yes" data-id="' + esc(t.id) + '">Yes, accept</button><button type="button" class="dy-btn dy-btn-ghost" data-act="cancel">Not yet</button>';
+      else acts = '<button type="button" class="dy-btn" data-act="tr-acc" data-id="' + esc(t.id) + '">Accept</button><button type="button" class="dy-btn dy-btn-ghost" data-act="tr-counter" data-id="' + esc(t.id) + '">Counter</button><button type="button" class="dy-btn dy-btn-ghost" data-act="tr-dec" data-id="' + esc(t.id) + '">Decline</button>';
+    }
+    if (kind === "out" && state === "pending") acts = ui.confirm === "tcan:" + t.id ? '<button type="button" class="dy-btn dy-btn-red" data-act="tr-can-yes" data-id="' + esc(t.id) + '">Cancel offer</button><button type="button" class="dy-btn dy-btn-ghost" data-act="cancel">Keep it</button>' : '<button type="button" class="dy-btn dy-btn-ghost" data-act="tr-can" data-id="' + esc(t.id) + '">Cancel offer</button>';
+    if (kind === "review" && state === "review" && isCommish() && !t.ok) {
+      if (ui.trVeto === t.id) acts = '<label class="dy-field dy-tr-vr"><span>Reason for the veto (coaches see it)</span><input id="dy-tr-vr" type="text" maxlength="140" placeholder="e.g. Too lopsided" /></label><button type="button" class="dy-btn dy-btn-red" data-act="tr-veto-yes" data-id="' + esc(t.id) + '">Veto trade</button><button type="button" class="dy-btn dy-btn-ghost" data-act="tr-veto-x">Back</button>';
+      else acts = '<button type="button" class="dy-btn" data-act="tr-ok" data-id="' + esc(t.id) + '">Approve now</button><button type="button" class="dy-btn dy-btn-ghost" data-act="tr-veto" data-id="' + esc(t.id) + '">Veto</button>';
+    }
+    if (acts) h += '<div class="dy-tr-acts">' + acts + "</div>";
+    return h + "</li>";
+  }
+  function tradeClick(act, b) {
+    var id = b.getAttribute("data-id"), fid = b.getAttribute("data-fid"), k = ui.tr;
+    var scrollTop = function () { window.scrollTo(0, 0); };
+    if (act === "tr-new") { trStart(null); return true; }
+    if (act === "tr-with") { trStart(b.getAttribute("data-tid")); return true; }
+    if (act === "tr-to" && k) { k.to = b.getAttribute("data-tid"); k.get = []; k.step = "pick"; k.side = "get"; render(true); scrollTop(); return true; }
+    if (act === "tr-change" && k) { k.step = "gym"; k.get = []; render(true); scrollTop(); return true; }
+    if (act === "tr-back") { if (!k) return true; if (k.step === "review") k.step = "pick"; else if (k.step === "pick" && !k.cof) k.step = "gym"; else ui.tr = null; render(true); scrollTop(); return true; }
+    if (act === "tr-side" && k) { k.side = b.getAttribute("data-v"); render(true); return true; }
+    if (act === "tr-tog" && k) { var w = b.getAttribute("data-w"), arr = k[w], i = arr.indexOf(fid); if (i !== -1) arr.splice(i, 1); else if (arr.length < D.TRADE_MAX) arr.push(fid); k.fdrop = []; render(true); return true; }
+    if (act === "tr-review" && k) { if (!k.give.length || !k.get.length) return true; k.step = "review"; k.fdrop = k.fdrop.filter(function (f) { return k.give.indexOf(f) === -1; }).slice(0, trNeedDrops()); render(true); scrollTop(); return true; }
+    if (act === "tr-edit" && k) { k.step = "pick"; render(true); scrollTop(); return true; }
+    if (act === "tr-fdrop" && k) { var j = k.fdrop.indexOf(fid); if (j !== -1) k.fdrop.splice(j, 1); else if (k.fdrop.length < trNeedDrops()) k.fdrop.push(fid); render(true); return true; }
+    if (act === "tr-send") { var ta = $("dy-tr-msg"); if (ta && k) k.msg = ta.value.slice(0, 140); sendTrade(); return true; }
+    if (act === "tr-acc") {
+      var t = TR.items[id]; if (!t) return true;
+      var s = D.tradeSides(t), need = D.tradeDropsNeeded(D.rosterCount(gymsData()[myTid()]), s.get.length, s.give.length);
+      if (need) { ui.trAcc = { id: id, need: need, drops: [] }; render(true); } else { ui.confirm = "tacc:" + id; render(); }
+      return true;
+    }
+    if (act === "tr-tdrop" && ui.trAcc) { var a = ui.trAcc, q = a.drops.indexOf(fid); if (q !== -1) a.drops.splice(q, 1); else if (a.drops.length < a.need) a.drops.push(fid); render(true); return true; }
+    if (act === "tr-acc-x") { ui.trAcc = null; render(); return true; }
+    if (act === "tr-acc-yes" || act === "tr-acc-go") {
+      var aid = act === "tr-acc-go" ? ui.trAcc && ui.trAcc.id : id, drops = act === "tr-acc-go" ? ui.trAcc.drops.slice() : [];
+      if (!aid) return true; b.disabled = true; ui.confirm = null;
+      acceptTrade(aid, drops).then(function () { ui.trAcc = null; flash("Trade accepted. It's in commissioner review now.", "ok"); })
+        .catch(function () { ui.trAcc = null; flash("Couldn't accept. A fighter may have moved or locked, or the offer expired.", "err"); });
+      return true;
+    }
+    if (act === "tr-dec") { setPrivState(id, "declined").then(function () { flash("Offer declined.", "ok"); }).catch(function () { flash("Couldn't decline right now.", "err"); }); return true; }
+    if (act === "tr-counter") { var tc = TR.items[id]; if (tc) trStart(null, Object.assign({ id: id }, tc)); return true; }
+    if (act === "tr-can") { ui.confirm = "tcan:" + id; render(); return true; }
+    if (act === "tr-can-yes") { ui.confirm = null; setPrivState(id, "cancelled").then(function () { flash("Offer cancelled.", "ok"); }).catch(function () { flash("Couldn't cancel. It may have been answered already.", "err"); }); return true; }
+    if (act === "tr-veto") { ui.trVeto = id; render(true); setTimeout(function () { var v = $("dy-tr-vr"); if (v) v.focus(); }, 30); return true; }
+    if (act === "tr-veto-x") { ui.trVeto = null; render(true); return true; }
+    if (act === "tr-veto-yes") {
+      var why = (($("dy-tr-vr") || {}).value || "").trim().slice(0, 140);
+      if (!why) { flash("Add a short reason so the coaches know why.", "err"); return true; }
+      ui.trVeto = null; vetoTrade(id, why).then(function () { flash("Trade vetoed.", "ok"); }).catch(function () { flash("Couldn't veto. It may have gone through already.", "err"); });
+      return true;
+    }
+    if (act === "tr-ok") {
+      b.disabled = true;
+      LREF().child("trades/" + id + "/ok").set(true).then(function () { return processTrade(id); }).then(function () { flash("Approved. The trade went through.", "ok"); })
+        .catch(function () { flash("Approved. It goes through in a moment.", "ok"); });
+      return true;
+    }
+    return false;
+  }
+  function tradeSettingsHtml() {
+    var m = meta(), cur = Number(m.trw) || D.TRADE_REVIEW_MIN, label = function (v) { return v % 60 === 0 ? plural(v / 60, "hour") : plural(v, "minute"); };
+    if (isCommish()) {
+      var opts = [[720, "12 hours"], [1440, "24 hours"], [2880, "48 hours"]];
+      if (!opts.some(function (o) { return o[0] === cur; })) opts.push([cur, label(cur)]);
+      return '<div class="dy-grid2">' + selectHtml("dy-set-trw", "Trade review window", opts, cur) + '</div><p class="dy-fine">How long accepted trades wait for your review before they go through. Trade offers expire after ' + label(Number(m.tex) || D.TRADE_EXPIRE_MIN) + ".</p>";
+    }
+    return '<p class="dy-fine">Trades: offers expire after ' + label(Number(m.tex) || D.TRADE_EXPIRE_MIN) + "; accepted trades get a " + label(cur) + " commissioner review.</p>";
+  }
+  function tradeListHtml(title, rows, kind, empty, cls) {
+    return '<div class="dy-card dy-tr-sec' + (cls ? " " + cls : "") + '"><h3>' + title + (rows.length ? ' <span class="dy-tr-n">' + rows.length + "</span>" : "") + "</h3>" +
+      (rows.length ? '<ul class="dy-tr-list">' + rows.map(function (t) { return tradeCardHtml(t, kind); }).join("") + "</ul>" : '<p class="lg-muted dy-tr-empty">' + empty + "</p>") + "</div>";
+  }
+  function tradesHtml() {
+    if (ui.tr) return tradeBuilderHtml();
+    var st = meta().status, h = "";
+    if (st !== "season") h += '<p class="dy-note">Trades open once the draft is done. Then any coach can offer fighters to another Gym.</p>';
+    else if (!myMember()) h += '<p class="dy-note">Trades in this league. Only its coaches can make offers.</p>';
+    var revH = D.tradeReviewMs(meta()) / 3600000;
+    h += '<div class="dy-card dy-tr-hero"><h2 class="dy-h2">Trades</h2><p class="dy-fine">Offer up to ' + D.TRADE_MAX + " fighters for up to " + D.TRADE_MAX + ". The other coach can accept, counter or decline within " + Math.round(D.tradeExpireMs(meta()) / 3600000) + " hours. Accepted trades sit in commissioner review for " + (revH >= 1 ? plural(Math.round(revH), "hour") : plural(Math.round(revH * 60), "minute")) + ", then go through on their own.</p>" +
+      (canTrade() ? '<button type="button" class="lg-btn dy-btn-big dy-tr-new" data-act="tr-new">Propose a trade</button>' : "") + "</div>";
+    if (myMember()) { h += tradeListHtml("Offers to you", incomingTrades(), "in", "No offers waiting on you."); h += tradeListHtml("Your offers", outgoingTrades(), "out", "You haven't sent any offers."); }
+    h += tradeListHtml("In commissioner review", reviewTrades(), "review", "No trades in review.", "dy-tr-revsec");
+    h += tradeListHtml("Trade history", historyTrades(), "hist", "No trades yet.");
+    h += '<p class="dy-fine dy-tr-privacy">Offers are private to the two coaches until accepted. Then the whole league sees the trade during review and in Transactions.</p>';
+    return h;
+  }
+  // ---- builder: ui.tr = {to, give, get, fdrop, side, step: "gym" | "pick" | "review", msg, cof}
+  function trStart(to, base) {
+    ui.tr = { to: to || null, give: [], get: [], fdrop: [], side: "get", step: to ? "pick" : "gym", msg: "", cof: null };
+    if (base) { var s = D.tradeSides(base); ui.tr = { to: base.f, give: s.get.slice(), get: s.give.slice(), fdrop: [], side: "get", step: "pick", msg: "", cof: base.id }; }
+    if (ui.tab !== "trades") setTab("trades"); else { render(true); window.scrollTo(0, 0); }
+  }
+  function trDraft() { var k = ui.tr; return Object.assign({ f: myTid(), t: k.to }, D.tradeFields(k.give, k.get, k.fdrop, [])); }
+  function trNeedDrops() { var k = ui.tr; return D.tradeDropsNeeded(D.rosterCount(gymsData()[myTid()]), k.give.length, k.get.length); }
+  function trPickRow(fid, which) {
+    var k = ui.tr, f = fighter(fid), li = lockInfo(fid), on = k[which].indexOf(fid) !== -1, full = !on && k[which].length >= D.TRADE_MAX;
+    var right = li && li.locked ? '<span class="dy-lockmsg">Locked</span>' : '<button type="button" class="dy-btn ' + (on ? "" : "dy-btn-ghost") + ' dy-tr-tog" data-act="tr-tog" data-w="' + which + '" data-fid="' + esc(fid) + '" aria-pressed="' + on + '"' + (full ? " disabled" : "") + ">" + (on ? "Added" : which === "give" ? "Send" : "Ask") + "</button>";
+    return fighterRowHtml(f, { right: right, cls: on ? "dy-tr-on" : "", plain: true });
+  }
+  function trSummaryHtml() {
+    var k = ui.tr, need = trNeedDrops(), mine = D.rosterCount(gymsData()[myTid()]), theirs = D.rosterCount(gymsData()[k.to]);
+    var after = mine - k.give.length + k.get.length, theirAfter = theirs - k.get.length + k.give.length;
+    return '<div class="dy-tr-bar" id="dy-tr-bar"><div class="dy-tr-bar-t"><span>You send <strong>' + k.give.length + "</strong></span><span>You get <strong>" + k.get.length + "</strong></span><span>Your Gym <strong" + (after > D.MAX_ROSTER ? ' class="dy-neg"' : "") + ">" + after + "/" + D.MAX_ROSTER + "</strong></span></div>" +
+      (need ? '<p class="dy-tr-bar-n">You\'ll pick ' + plural(need, "fighter") + " to drop next.</p>" : theirAfter > D.MAX_ROSTER ? '<p class="dy-tr-bar-n">' + esc(gymByTid(k.to).gym) + " would be over " + D.MAX_ROSTER + " and picks a drop when accepting.</p>" : "") +
+      '<button type="button" class="dy-btn dy-tr-next" data-act="tr-review"' + (k.give.length && k.get.length ? "" : " disabled") + ">Review trade</button></div>";
+  }
+  function tradeBuilderHtml() {
+    var k = ui.tr, h = '<div class="dy-tr-build"><div class="dy-tr-bhead"><button type="button" class="dy-iconbtn" data-act="tr-back" aria-label="Back">\u2190</button><h2 class="dy-h2">' + (k.cof ? "Counter offer" : "Propose a trade") + "</h2></div>";
+    if (k.step === "gym") {
+      var others = gymList().filter(function (g) { return !g.ai && g.uid && g.tid !== myTid(); });
+      h += '<p class="dy-fine">Pick a Gym to trade with. A.I. Gyms don\'t trade.</p><ul class="dy-tr-gyms">' + others.map(function (g) {
+        return '<li' + lookVars(g.tid) + '><button type="button" class="dy-tr-gymbtn" data-act="tr-to" data-tid="' + g.tid + '">' + crest(g.tid, 44, false) + '<span><strong>' + esc(g.gym) + "</strong><small>" + esc(g.name) + " \u00b7 " + D.rosterCount(gymsData()[g.tid]) + "/" + D.MAX_ROSTER + " fighters</small></span></button></li>";
+      }).join("") + "</ul>";
+      return h + "</div>";
+    }
+    var to = gymByTid(k.to);
+    h += '<div class="dy-tr-with"' + lookVars(k.to) + ">" + crest(k.to, 40, false) + '<span><small>Trading with</small><strong>' + esc(to.gym) + "</strong></span>" + (k.cof ? "" : '<button type="button" class="lg-link" data-act="tr-change">Change</button>') + "</div>";
+    if (k.step === "pick") {
+      h += '<div class="dy-seg dy-seg-wide dy-tr-seg" role="group" aria-label="Whose fighters">' + [["get", "Their Gym (" + k.get.length + ")"], ["give", "Your Gym (" + k.give.length + ")"]].map(function (o) { return '<button type="button" class="dy-seg-btn' + (k.side === o[0] ? " on" : "") + '" data-act="tr-side" data-v="' + o[0] + '" aria-pressed="' + (k.side === o[0]) + '">' + esc(o[1]) + "</button>"; }).join("") + "</div>";
+      h += '<p class="dy-fine dy-tr-hint">' + (k.side === "get" ? "Tap Ask on up to " + D.TRADE_MAX + " fighters you want from " + esc(to.gym) + "." : "Tap Send on up to " + D.TRADE_MAX + " of your fighters to offer.") + " Locked fighters can't be traded until their card is over.</p>";
+      var ro = rosterOf(k.side === "get" ? k.to : myTid()).map(function (x) { return x.f; });
+      h += '<ul class="dy-flist dy-tr-pick">' + (ro.map(function (fid) { return trPickRow(fid, k.side); }).join("") || '<li class="dy-empty">No fighters on this Gym.</li>') + "</ul>";
+      return h + trSummaryHtml() + "</div>";
+    }
+    // review
+    var need = trNeedDrops(), draft = Object.assign({ id: "draft", pub: false, st: "pending", pa: serverNow() }, trDraft());
+    h += '<ul class="dy-tr-list">' + tradeCardHtml(Object.assign({}, draft, { st: "preview" }), "preview") + "</ul>";
+    if (need) {
+      var pool = rosterOf(myTid()).map(function (x) { return x.f; }).filter(function (f) { return k.give.indexOf(f) === -1; });
+      h += '<div class="dy-card dy-tr-drops"><h3>Pick ' + plural(need, "drop") + " <span class=\"dy-sub\">" + k.fdrop.length + " of " + need + "</span></h3><p class=\"dy-fine\">Your Gym would have " + (D.rosterCount(gymsData()[myTid()]) - k.give.length + k.get.length) + ". Drops become free agents when the trade goes through.</p><ul class=\"dy-flist\">" + pool.map(function (fid) {
+        var on = k.fdrop.indexOf(fid) !== -1, li = lockInfo(fid);
+        return fighterRowHtml(fighter(fid), { plain: true, cls: on ? "dy-tr-on" : "", right: li && li.locked ? '<span class="dy-lockmsg">Locked</span>' : '<button type="button" class="dy-btn ' + (on ? "dy-btn-red" : "dy-btn-ghost") + '" data-act="tr-fdrop" data-fid="' + esc(fid) + '" aria-pressed="' + on + '"' + (!on && k.fdrop.length >= need ? " disabled" : "") + ">" + (on ? "Dropping" : "Drop") + "</button>" });
+      }).join("") + "</ul></div>";
+    }
+    var pr = D.tradeProblem(Object.assign({}, draft, { fd1: k.fdrop[0], fd2: k.fdrop[1], fd3: k.fdrop[2] }), owners(), gymsData(), LOCKS, serverNow());
+    if (pr && pr.code === "full" && pr.tid === k.to) pr = null;
+    h += '<label class="dy-field dy-tr-msgf"><span>Message (optional)</span><textarea id="dy-tr-msg" maxlength="140" rows="2" placeholder="Make your pitch">' + esc(k.msg || "") + "</textarea></label>";
+    if (pr) h += '<p class="dy-tr-warn">' + esc(tradeProblemText(pr)) + "</p>";
+    h += '<div class="dy-row2"><button type="button" class="lg-btn dy-tr-send" data-act="tr-send"' + (pr || k.fdrop.length !== need ? " disabled" : "") + ">" + (k.cof ? "Send counter offer" : "Send offer") + '</button><button type="button" class="lg-btn lg-btn-ghost" data-act="tr-edit">Edit fighters</button></div><p class="lg-status" id="dy-tr-status" role="status"></p>';
+    return h + "</div>";
+  }
+  function accSheetHtml() {
+    var a = ui.trAcc; if (!a) return "";
+    var t = TR.items[a.id]; if (!t) return "";
+    var s = D.tradeSides(t), need = a.need, pool = rosterOf(myTid()).map(function (x) { return x.f; }).filter(function (f) { return s.get.indexOf(f) === -1; });
+    return '<div class="dy-sheet-bg" data-act="tr-acc-x"></div><div class="dy-sheet dy-tr-sheet" role="dialog" aria-modal="true" aria-label="Pick drops to accept"><div class="dy-sheet-head"><strong>Accept: pick ' + plural(need, "drop") + "</strong><span>Your Gym would have " + (D.rosterCount(gymsData()[myTid()]) - s.get.length + s.give.length) + " (" + D.MAX_ROSTER + ' max). Drops become free agents when the trade goes through.</span><button type="button" class="dy-iconbtn" data-act="tr-acc-x" aria-label="Close">\u2715</button></div><ul class="dy-flist">' +
+      pool.map(function (fid) { var on = a.drops.indexOf(fid) !== -1, li = lockInfo(fid); return fighterRowHtml(fighter(fid), { plain: true, cls: on ? "dy-tr-on" : "", right: li && li.locked ? '<span class="dy-lockmsg">Locked</span>' : '<button type="button" class="dy-btn ' + (on ? "dy-btn-red" : "dy-btn-ghost") + '" data-act="tr-tdrop" data-fid="' + esc(fid) + '" aria-pressed="' + on + '"' + (!on && a.drops.length >= need ? " disabled" : "") + ">" + (on ? "Dropping" : "Drop") + "</button>" }); }).join("") +
+      '</ul><div class="dy-tr-sheetfoot"><button type="button" class="dy-btn dy-tr-accgo" data-act="tr-acc-go"' + (a.drops.length === need ? "" : " disabled") + ">Accept trade (" + a.drops.length + "/" + need + " drops)</button></div></div>";
+  }
+  // ---- writes
+  function tradePriv(id) { return "dynastyTrades/" + L.code + "/" + id; }
+  function sendTrade() {
+    var k = ui.tr, need = trNeedDrops(); if (!k || k.fdrop.length !== need) return;
+    var id = rdb.ref("dynastyTrades/" + L.code).push().key, to = gymByTid(k.to);
+    var t = Object.assign({ f: myTid(), t: k.to, fu: me.uid, tu: to.uid, st: "pending", pa: sv() }, D.tradeFields(k.give, k.get, k.fdrop, []));
+    var msg = String(k.msg || "").trim().slice(0, 140); if (msg) t.m = msg;
+    if (k.cof) t.cof = k.cof;
+    var p = {}; p[tradePriv(id)] = t; p["dynastyTradeBox/" + L.code + "/" + me.uid + "/" + id] = sv(); p["dynastyTradeBox/" + L.code + "/" + to.uid + "/" + id] = sv();
+    if (k.cof) { p[tradePriv(k.cof) + "/st"] = "countered"; p[tradePriv(k.cof) + "/co"] = id; p[tradePriv(k.cof) + "/xa"] = sv(); }
+    setStatus("dy-tr-status", "Sending\u2026");
+    return rdb.ref().update(p).then(function () { TRADELOG.push({ act: k.cof ? "counter" : "propose", id: id, at: Date.now() }); ui.tr = null; flash((k.cof ? "Counter offer" : "Offer") + " sent to " + to.gym + ".", "ok"); })
+      .catch(function () { setStatus("dy-tr-status", "Couldn't send it. A fighter may have moved or locked. Check the trade and try again.", "err"); });
+  }
+  function acceptTrade(id, drops) {
+    var t = TR.items[id]; if (!t) return Promise.reject(new Error("gone"));
+    var pub = { f: t.f, t: t.t, fu: t.fu, tu: t.tu, pa: t.pa, st: "review", aa: sv() };
+    ["m", "cof"].concat(D.TRADE_KEYS.g, D.TRADE_KEYS.r, D.TRADE_KEYS.fd).forEach(function (k) { if (t[k] != null) pub[k] = t[k]; });
+    (drops || []).forEach(function (f, i) { pub[D.TRADE_KEYS.td[i]] = f; });
+    var p = {}; p[tradePriv(id) + "/st"] = "accepted"; p[tradePriv(id) + "/xa"] = sv();
+    p["dynasty/" + L.code + "/trades/" + id] = pub;
+    p["dynasty/" + L.code + "/tx/" + id + "_acc"] = { k: "acc", tr: id, t: t.f, by: me.uid, ts: sv() };
+    return rdb.ref().update(p).then(function () { TRADELOG.push({ act: "accept", id: id, at: Date.now() }); });
+  }
+  function setPrivState(id, st) { var p = {}; p["st"] = st; p["xa"] = sv(); return rdb.ref(tradePriv(id)).update(p); }
+  function vetoTrade(id, why) { var t = (LD().trades || {})[id]; var p = {}; p["trades/" + id + "/st"] = "vetoed"; p["trades/" + id + "/vr"] = why; p["trades/" + id + "/xa"] = sv(); p["tx/" + id + "_veto"] = { k: "veto", tr: id, t: t.f, by: me.uid, ts: sv() }; return LREF().update(p); }
+  /** carry out (or fail) a reviewed trade. Exactly once: the rules accept this update only while trades/{id}/st is still "review". */
+  function processTrade(id) {
+    var t = (LD().trades || {})[id]; if (!t || t.st !== "review") return Promise.resolve(false);
+    var now = serverNow(), pr = D.tradeProblem(t, owners(), gymsData(), LOCKS, now), p = {};
+    if (pr) {
+      p["trades/" + id + "/st"] = "failed"; p["trades/" + id + "/fr"] = tradeProblemText(pr, true).slice(0, 200); p["trades/" + id + "/xa"] = sv();
+      p["tx/" + id + "_fail"] = { k: "fail", tr: id, t: t.f, by: me.uid, ts: sv() };
+    } else {
+      p = D.tradeRosterPatch(t, owners(), gymsData(), sv());
+      p["trades/" + id + "/st"] = "done"; p["trades/" + id + "/xa"] = sv(); p.tradeExec = id;
+      p["tx/" + id + "_done"] = { k: "done", tr: id, t: t.f, by: me.uid, ts: sv() };
+    }
+    return LREF().update(p).then(function () { TRADELOG.push({ act: pr ? "fail" : "process", id: id, at: Date.now(), why: pr ? pr.code : null }); return true; });
+  }
+  /** review window over (or approved early): the commissioner's and the two coaches' pages go first, other coaches back them up */
+  function tradeTick() {
+    if (tradeBusy || meta().status !== "season" || !myMember() || !poolReady) return;
+    var now = serverNow(), m = meta(), list = reviewTrades();
+    for (var i = 0; i < list.length; i++) {
+      var t = list[i]; if (!D.tradeDue(t, now, m)) continue;
+      var first = isCommish() || t.fu === me.uid || t.tu === me.uid;
+      var at = (t.ok ? now - 1 : D.tradeEndsAt(t, m)) + (first ? 300 : 2000 + JITTER);
+      if (now < at || now < (tradeBackoff[t.id] || 0)) continue;
+      tradeBusy = true;
+      (function (id) { processTrade(id).then(function () { delete tradeBackoff["n" + id]; }, function () { var n = tradeBackoff["n" + id] = (tradeBackoff["n" + id] || 0) + 1; tradeBackoff[id] = serverNow() + Math.min(120000, 4000 * Math.pow(2, n - 1)) + JITTER; }).then(function () { tradeBusy = false; }); })(t.id);
+      return;
+    }
+  }
+  function tradeTxHtml(x) {
+    var t = (LD().trades || {})[x.tr] || {}, s = D.tradeSides(t), F = gymByTid(t.f || x.t), T = gymByTid(t.t);
+    var names = function (a) { return a.map(function (f) { return esc(fighter(f).n); }).join(", "); };
+    var lead = x.k === "acc" ? "Trade accepted, in review" : x.k === "done" ? "Trade processed" : x.k === "veto" ? "Trade vetoed" : "Trade didn't go through";
+    var body = '<strong>' + esc(F.gym) + "</strong> gets " + (names(s.get) || "?") + " \u00b7 <strong>" + esc(T.gym) + "</strong> gets " + (names(s.give) || "?");
+    var drops = s.fdrop.concat(s.tdrop);
+    return '<li class="dy-tx-trade dy-tx-' + esc(x.k) + '"><span class="dy-tx-when">' + esc(fmtWhen(x.ts)) + '</span><span class="dy-tx-tk">' + crest(t.f || x.t, 18, true) + (t.t ? crest(t.t, 18, true) : "") + lead + "</span><span>" + body + (x.k === "done" && drops.length ? ' <span class="dy-neg">\u2212 ' + names(drops) + "</span>" : "") + (x.k === "veto" && t.vr ? ' <span class="lg-muted">(' + esc(t.vr) + ")</span>" : "") + (x.k === "fail" && t.fr ? ' <span class="lg-muted">(' + esc(t.fr) + ")</span>" : "") + "</span></li>";
   }
 
   // Draft
@@ -1033,6 +1336,7 @@
     h += '<div class="dy-card"><h3>Settings</h3>';
     if (lobby && isCommish()) h += '<div class="dy-grid2">' + selectHtml("dy-set-clock", "Pick clock", D.CLOCK_CHOICES.map(function (c) { return [c, c + " sec"]; }), m.clock) + '</div><p class="dy-fine">20-round draft, Gyms hold 20 fighters. Max ' + m.maxCoaches + " coaches. Settings lock when the draft starts.</p>";
     else h += '<ul class="dy-mini"><li>Coaches: ' + gl.length + " of " + esc(m.maxCoaches) + "</li><li>Draft: " + roundsOf(m) + " rounds, " + esc(m.clock) + "-second clock</li><li>Roster max: " + D.MAX_ROSTER + " fighters</li><li>Commissioner: " + esc(m.commishName) + "</li></ul>";
+    h += tradeSettingsHtml();
     h += "</div>";
     h += '<div class="dy-card"><h3>Coaches</h3><ul class="dy-coaches">' + gl.map(function (g) {
       var kick = lobby && isCommish() && g.uid && g.uid !== me.uid ? '<button type="button" class="dy-btn dy-btn-ghost" data-act="kick" data-uid="' + esc(g.uid) + '" data-tid="' + g.tid + '">Remove</button>' : "";
@@ -1042,9 +1346,10 @@
     var tx = LD().tx || {};
     var txs = Object.keys(tx).map(function (k) { return tx[k]; }).sort(function (a, b) { return (b.ts || 0) - (a.ts || 0); }).slice(0, 60);
     h += '<div class="dy-card"><h3>Transactions</h3>' + (txs.length ? '<ul class="dy-tx">' + txs.map(function (t) {
+      if (t.k && t.tr) return tradeTxHtml(t);
       var g = gymByTid(t.t);
       return "<li><span class=\"dy-tx-when\">" + esc(fmtWhen(t.ts)) + "</span><span>" + crest(t.t, 18, true) + "<strong>" + esc(g.gym) + "</strong>" + (t.add ? ' <span class="dy-pos">+ ' + esc(fighter(t.add).n) + "</span>" : "") + (t.drop ? ' <span class="dy-neg">\u2212 ' + esc(fighter(t.drop).n) + "</span>" : "") + "</span></li>";
-    }).join("") + "</ul>" : '<p class="lg-muted">No adds or drops yet.</p>') + "</div>";
+    }).join("") + "</ul>" : '<p class="lg-muted">No adds, drops or trades yet.</p>') + "</div>";
     if (SEED.matchups === true) {
       var ledS = (LD().ledger || {})[SEASON.season] || {}, sc2 = (LD().scoredCards || {})[SEASON.season] || {}, sl = [];
       Object.keys(ledS).forEach(function (cid) { var cg = ledS[cid] || {}; Object.keys(cg).forEach(function (tid) { var fg = cg[tid] || {}; Object.keys(fg).forEach(function (fid) { var e = fg[fid]; if (e && e.h2h) sl.push({ cid: cid, tid: tid, fid: fid, e: e }); }); }); });
@@ -1244,9 +1549,9 @@
     if (!ui.tab) ui.tab = (location.hash || "").replace("#", "") || (function () { try { return new URLSearchParams(location.search).get("tab") || ""; } catch (e) { return ""; } })() || defaultTab();
     if (ui.tab === "recap" || ui.tab === "power") { ui.stView = ui.tab; ui.tab = "standings"; if (ui.rcWeek == null) { try { var wq = parseInt(new URLSearchParams(location.search).get("week"), 10); if (wq > 0) ui.rcWeek = wq - 1; } catch (e) {} } }
     if (!TABS.some(function (t) { return t[0] === ui.tab; })) ui.tab = defaultTab();
-    var body = ui.tab === "standings" ? standingsHtml() : ui.tab === "gym" ? myGymHtml() : ui.tab === "fa" ? faHtml() : ui.tab === "draft" ? draftHtml() : ui.tab === "matchups" && SEED.matchups === true ? matchupsHtml() : leagueTabHtml();
+    var body = ui.tab === "standings" ? standingsHtml() : ui.tab === "gym" ? myGymHtml() : ui.tab === "fa" ? faHtml() : ui.tab === "trades" ? tradesHtml() : ui.tab === "draft" ? draftHtml() : ui.tab === "matchups" && SEED.matchups === true ? matchupsHtml() : leagueTabHtml();
     var pre = !me && ui.tab !== "league" && ui.tab !== "gym" ? '<div class="dy-signin-strip">' + accountHtml() + "</div>" : "";
-    return headerHtml() + msgHtml() + schedBannerHtml() + pre + '<div class="dy-panel" id="dy-panel">' + body + "</div>" + tabBarHtml() + swapSheetHtml();
+    return headerHtml() + msgHtml() + schedBannerHtml() + pre + '<div class="dy-panel" id="dy-panel">' + body + "</div>" + tabBarHtml() + swapSheetHtml() + accSheetHtml();
   }
   function focusedInput() { var a = document.activeElement; return a && app.contains(a) && (a.tagName === "INPUT" || a.tagName === "SELECT") && a.type !== "checkbox" ? a : null; }
   // Re-renders replace innerHTML; keep anything a coach has typed (or picked) and the caret.
@@ -1410,6 +1715,7 @@
     });
     if (MODE === "league" && L.data && meta().status === "lobby") autoStartTick();
     if (MODE === "league" && L.data) alertCheck();
+    if (MODE === "league" && L.data && meta().status === "season") tradeTick();
     if (!ds || ds.complete || meta().status !== "drafting" || !myMember() || pending || !poolReady) return;
     var now = serverNow(), mine = ds.onClock === myTid();
     var go = false, bot = bots()[ds.onClock];
@@ -1690,7 +1996,7 @@
   }
 
   // ---------- events
-  function setTab(tab) { ui.tab = tab; ui.confirm = null; ui.swapFor = null; try { var u = new URL(location.href); u.searchParams.delete("tab"); history.replaceState(null, "", u.pathname + u.search + "#" + tab); } catch (e) {} render(); window.scrollTo(0, 0); }
+  function setTab(tab) { ui.tab = tab; ui.confirm = null; ui.swapFor = null; ui.trAcc = null; ui.trVeto = null; try { var u = new URL(location.href); u.searchParams.delete("tab"); history.replaceState(null, "", u.pathname + u.search + "#" + tab); } catch (e) {} render(); window.scrollTo(0, 0); }
   app.addEventListener("click", function (e) {
     var tb = e.target.closest("[data-tab]");
     if (tb) { setTab(tb.getAttribute("data-tab")); return; }
@@ -1758,11 +2064,13 @@
     if (act === "dq-sport") { ui.dqSport = b.getAttribute("data-v"); ui.dqDiv = ""; ui.dqLimit = 20; render(true); return; }
     if (act === "dq-more") { ui.dqLimit += 20; var dqm = $("dy-dq-list"); if (dqm) dqm.innerHTML = dqListHtml(); return; }
     if (act === "q-open") { ui.dqOpen = Q.list.length === 0 || ui.dqOpen; setTab("draft"); setTimeout(function () { var qc = $("dy-queue"); if (qc) qc.scrollIntoView({ behavior: "smooth", block: "start" }); }, 40); return; }
+    if (/^tr-/.test(act) && tradeClick(act, b)) return;
     if (act === "pick-yes") { ui.confirm = null; pending = true; pickFighter(fid, false).then(function () { pending = false; }).catch(function () { pending = false; flash("That pick didn't go through. Try again.", "err"); }); return; }
   });
   function refreshOrRender() { if ($("dy-fa-list") || $("dy-draft-list") || $("dy-dq-list")) { if (ui.tab === "gym") render(); else refreshLists(); } else render(); }
   app.addEventListener("input", function (e) {
     if (lookInput(e)) return;
+    if (e.target.id === "dy-tr-msg" && ui.tr) { ui.tr.msg = e.target.value.slice(0, 140); return; }
     if (e.target.id === "fa-q") { ui.faQ = e.target.value; ui.faLimit = 40; refreshLists(); }
     if (e.target.id === "df-q") { ui.dfQ = e.target.value; ui.dfLimit = 30; refreshLists(); }
     if (e.target.id === "dq-q") { ui.dqQ = e.target.value; ui.dqLimit = 20; var dql = $("dy-dq-list"); if (dql) dql.innerHTML = dqListHtml(); }
@@ -1781,6 +2089,7 @@
       if (alk === "notify" && ap.notify && HAS_NOTIF && Notification.permission === "default") { try { var rq = Notification.requestPermission(function () { render(true); }); if (rq && rq.then) rq.then(function () {}, function () {}); } catch (x) {} }
       syncWake();
     }
+    if (id === "dy-set-trw" && isCommish()) { e.target.blur(); LREF().child("meta/trw").set(Number(e.target.value)).then(function () { flash("Trade review window saved.", "ok"); }).catch(function () { flash("Couldn't change that setting.", "err"); }); }
     if (id === "dy-set-clock" && isCommish()) { e.target.blur(); LREF().child("meta/clock").set(Number(e.target.value)).catch(function () { flash("Couldn't change that setting.", "err"); }); }
   });
   app.addEventListener("keydown", function (e) {
@@ -1796,6 +2105,7 @@
   function afterAuth() {
     if (MODE === "hub") { render(); loadMyLeagues().then(function () { render(); }); return; }
     watchQueue();
+    watchTrades();
     render(true);
   }
   if (MODE === "league") {

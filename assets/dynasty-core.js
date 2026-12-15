@@ -262,6 +262,74 @@
     if (i && !LOOK_ICONS[i]) i = "";
     return { p: p, s: s, sh: sh, m: m, i: i };
   }
+
+  // ---------- Trades between Gyms (Dec 14, 2026). Pure helpers shared by the page (dynasty.js) and dynasty-admin.js.
+  // A trade lists up to 3 fighters per side in fixed keys so the database rules can check every one of them:
+  //   g1..g3 = fighters the proposing Gym (f) sends, r1..r3 = fighters the other Gym (t) sends,
+  //   fd1..fd3 = the proposer's drops, td1..td3 = the other Gym's drops (picked when it accepts).
+  var TRADE_MAX = 3;
+  var TRADE_KEYS = { g: ["g1", "g2", "g3"], r: ["r1", "r2", "r3"], fd: ["fd1", "fd2", "fd3"], td: ["td1", "td2", "td3"] };
+  var TRADE_REVIEW_MIN = 1440; // commissioner review window, minutes (meta/trw overrides: 1..4320)
+  var TRADE_EXPIRE_MIN = 2880; // a proposal expires after 48 hours (meta/tex overrides: 1..10080)
+  function tradeReviewMs(meta) { var v = meta && Number(meta.trw); return (v >= 1 ? v : TRADE_REVIEW_MIN) * 60000; }
+  function tradeExpireMs(meta) { var v = meta && Number(meta.tex); return (v >= 1 ? v : TRADE_EXPIRE_MIN) * 60000; }
+  function tradeList(t, k) { var out = []; (TRADE_KEYS[k] || []).forEach(function (key) { if (t && t[key]) out.push(t[key]); }); return out; }
+  function tradeSides(t) { return { give: tradeList(t, "g"), get: tradeList(t, "r"), fdrop: tradeList(t, "fd"), tdrop: tradeList(t, "td") }; }
+  /** write lists into the fixed keys ({g1:.., r1:.., ...}) */
+  function tradeFields(give, get, fdrop, tdrop) {
+    var o = {};
+    [["g", give], ["r", get], ["fd", fdrop], ["td", tdrop]].forEach(function (x) { (x[1] || []).slice(0, TRADE_MAX).forEach(function (fid, i) { o[TRADE_KEYS[x[0]][i]] = fid; }); });
+    return o;
+  }
+  /** roster size of each Gym after the trade (before free slots are checked) */
+  function tradeCounts(t, gyms) {
+    var s = tradeSides(t);
+    return { from: rosterCount(gyms && gyms[t.f]) - s.give.length + s.get.length - s.fdrop.length, to: rosterCount(gyms && gyms[t.t]) - s.get.length + s.give.length - s.tdrop.length };
+  }
+  /** how many fighters a Gym must drop to take this trade (0 if it fits in MAX_ROSTER) */
+  function tradeDropsNeeded(count, give, get) { return Math.max(0, count - give + get - MAX_ROSTER); }
+  /** why a trade can't go through right now, or null. inPool(fid) optional. Checked when it's proposed, accepted and processed. */
+  function tradeProblem(t, owners, gyms, locks, now, inPool) {
+    var s = tradeSides(t), own = owners || {};
+    var checks = [[s.give, t.f, "give"], [s.get, t.t, "get"], [s.fdrop, t.f, "fdrop"], [s.tdrop, t.t, "tdrop"]];
+    for (var i = 0; i < checks.length; i++) {
+      for (var j = 0; j < checks[i][0].length; j++) {
+        var fid = checks[i][0][j], o = own[fid];
+        if (!o || o.t !== checks[i][1]) return { code: "gone", fid: fid, tid: checks[i][1], side: checks[i][2] };
+        if (isLocked(locks, fid, now)) return { code: "locked", fid: fid, tid: checks[i][1], side: checks[i][2] };
+        if (inPool && (checks[i][2] === "give" || checks[i][2] === "get") && !inPool(fid)) return { code: "pool", fid: fid, tid: checks[i][1], side: checks[i][2] };
+      }
+    }
+    var c = tradeCounts(t, gyms);
+    if (c.from > MAX_ROSTER) return { code: "full", tid: t.f, over: c.from - MAX_ROSTER };
+    if (c.to > MAX_ROSTER) return { code: "full", tid: t.t, over: c.to - MAX_ROSTER };
+    return null;
+  }
+  /** the roster writes (relative to dynasty/{CODE}) that carry out a trade: fighters change Gyms (taking the slots the outgoing
+   *  fighters and drops leave, then empty ones), drops are released, and emptied slots are cleared. ts = the server timestamp value. */
+  function tradeRosterPatch(t, owners, gyms, ts) {
+    var s = tradeSides(t), p = {}, own = owners || {};
+    function side(tid, outgoing, drops, incoming) {
+      var g = Object.assign({}, (gyms && gyms[tid]) || {}), freed = [];
+      outgoing.concat(drops).forEach(function (fid) { var o = own[fid]; if (o && o.t === tid && o.s) { freed.push(o.s); delete g[o.s]; } });
+      drops.forEach(function (fid) { p["owners/" + fid] = null; });
+      var avail = freed.slice();
+      for (var n = 1; n <= MAX_ROSTER; n++) { var sl = slotId(n); if (!g[sl] && avail.indexOf(sl) === -1) avail.push(sl); }
+      var used = {};
+      incoming.forEach(function (fid, i) { var sl = avail[i]; if (!sl) throw new Error("full"); used[sl] = true; p["owners/" + fid] = { t: tid, s: sl, at: ts }; p["gyms/" + tid + "/" + sl] = fid; });
+      freed.forEach(function (sl) { if (!used[sl]) p["gyms/" + tid + "/" + sl] = null; });
+    }
+    side(t.t, s.get, s.tdrop, s.give);
+    side(t.f, s.give, s.fdrop, s.get);
+    return p;
+  }
+  /** a trade's state as the page shows it: pending | expired | accepted | declined | cancelled | countered | review | done | vetoed | failed */
+  // a proposal expires tex minutes after it was sent (pa); a review ends trw minutes after it was accepted (aa). Not stored: the
+  // rules compute both from the server timestamps and the league's current settings.
+  function tradeExpiresAt(t, meta) { return (Number(t && t.pa) || 0) + tradeExpireMs(meta); }
+  function tradeEndsAt(t, meta) { return (Number(t && t.aa) || 0) + tradeReviewMs(meta); }
+  function tradeState(t, now, meta) { if (!t) return null; if (t.st === "pending" && now > tradeExpiresAt(t, meta)) return "expired"; return t.st || "pending"; }
+  function tradeDue(t, now, meta) { return !!(t && t.st === "review" && (t.ok === true || now >= tradeEndsAt(t, meta))); }
   var SHAPE_PATHS = {
     shield: "M50 4 92 15v33c0 26-18 42-42 49C26 90 8 74 8 48V15z",
     belt: "M3 32h11l9-17h54l9 17h11v36H86l-9 17H23l-9-17H3z",
@@ -295,5 +363,6 @@
   return { LOOK_PALETTE: LOOK_PALETTE, LOOK_SHAPES: LOOK_SHAPES, LOOK_ICONS: LOOK_ICONS, LOOK_ICON_IDS: LOOK_ICON_IDS, MONO_BLOCK: MONO_BLOCK, contrast: contrast, textOn: textOn, inkOn: inkOn, monoOk: monoOk, autoMonogram: autoMonogram, defaultLook: defaultLook, normLook: normLook, crestSvg: crestSvg, iconSvg: iconSvg, shapeSvg: shapeSvg,
     QUEUE_MAX: QUEUE_MAX, queueList: queueList, queueSkip: queueSkip, queuePick: queuePick, autoPickFor: autoPickFor, turnAlertKind: turnAlertKind, draftIcs: draftIcs, googleCalUrl: googleCalUrl, draftLengthMs: draftLengthMs, coachOrder: coachOrder, draftStartPlan: draftStartPlan, draftDue: draftDue, h2hBouts: h2hBouts, applyH2H: applyH2H, MAX_ROSTER: MAX_ROSTER, DRAFT_ROUNDS: DRAFT_ROUNDS, CLOCK_CHOICES: CLOCK_CHOICES, MAX_COACHES: MAX_COACHES, POINTS: POINTS, RULES: RULES,
     pointsFor: pointsFor, pad2: pad2, seatId: seatId, slotId: slotId, snakeTurns: snakeTurns, firstOpenSlot: firstOpenSlot, rosterCount: rosterCount, isLocked: isLocked, bestAvailable: bestAvailable,
+    TRADE_MAX: TRADE_MAX, TRADE_KEYS: TRADE_KEYS, TRADE_REVIEW_MIN: TRADE_REVIEW_MIN, TRADE_EXPIRE_MIN: TRADE_EXPIRE_MIN, tradeReviewMs: tradeReviewMs, tradeExpireMs: tradeExpireMs, tradeList: tradeList, tradeSides: tradeSides, tradeFields: tradeFields, tradeCounts: tradeCounts, tradeDropsNeeded: tradeDropsNeeded, tradeProblem: tradeProblem, tradeRosterPatch: tradeRosterPatch, tradeState: tradeState, tradeDue: tradeDue, tradeExpiresAt: tradeExpiresAt, tradeEndsAt: tradeEndsAt,
     AI_GYMS: AI_GYMS, AI_STYLES: AI_STYLES, AI_STYLE_BLURB: AI_STYLE_BLURB, makeAiGyms: makeAiGyms, aiPick: aiPick };
 });
