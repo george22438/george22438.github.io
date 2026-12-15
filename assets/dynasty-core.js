@@ -77,6 +77,38 @@
     var top = list.slice(0, 3), r = rand();
     return top[top.length === 1 || r < 0.6 ? 0 : top.length === 2 || r < 0.85 ? 1 : 2];
   }
+
+  // ---------- pre-draft rankings queue (Dec 14, 2026). Each coach's private ranked list (dynastyQueue/{CODE}/{uid}/q).
+  var QUEUE_MAX = 100;
+  /** queue -> plain array of fighter ids (RTDB may hand back an object keyed 0..n) */
+  function queueList(q) {
+    if (!q) return [];
+    var arr = Array.isArray(q) ? q : Object.keys(q).sort(function (a, b) { return Number(a) - Number(b); }).map(function (k) { return q[k]; });
+    var seen = {}, out = [];
+    for (var i = 0; i < arr.length; i++) { var f = arr[i]; if (typeof f === "string" && f && !seen[f]) { seen[f] = 1; out.push(f); } }
+    return out;
+  }
+  /** why a queued fighter can't be drafted right now: "taken" | "locked" | "gone" (not in the pool) | "blocked" | null (draftable) */
+  function queueSkip(fid, poolBy, owners, locks, now) {
+    if (owners && owners[fid]) return "taken";
+    var f = poolBy ? poolBy[fid] : null;
+    if (poolBy && !f) return "gone";
+    if (f && /jake[\s_-]*paul/i.test(f.n || "")) return "blocked";
+    if (isLocked(locks, fid, now)) return "locked";
+    return null;
+  }
+  /** highest fighter in the coach's queue that can still be drafted for that gym (open roster slot, in the pool, not taken, not locked); null = fall back */
+  function queuePick(queue, poolBy, owners, locks, now, gym) {
+    if (gym !== undefined && !firstOpenSlot(gym)) return null; // a full Gym (20) can't add anyone
+    var q = queueList(queue);
+    for (var i = 0; i < q.length; i++) if (!queueSkip(q[i], poolBy, owners, locks, now)) return poolBy ? poolBy[q[i]] : { id: q[i] };
+    return null;
+  }
+  /** what an auto-pick drafts for a coach: top of the queue, else best available (the old logic) */
+  function autoPickFor(queue, pool, poolBy, owners, locks, now, gym) {
+    var f = queuePick(queue, poolBy, owners, locks, now, gym);
+    return f ? { f: f, from: "queue" } : (function () { var b = bestAvailable(pool, owners, locks, now); return b ? { f: b, from: "best" } : null; })();
+  }
   // ---- Matchups (Dec 14, 2026): head-to-head = both fighters of a bout rostered by two DIFFERENT gyms.
   // Then any negative points either fighter earns in that bout are doubled (2x penalty); positive points unchanged.
   // snap: {fighterId: gymId} ownership at the card lock. Returns {boutId: true}.
@@ -171,7 +203,7 @@
     return "https://calendar.google.com/calendar/render?action=TEMPLATE&text=" + encodeURIComponent(title) + "&dates=" + icsUtc(o.at) + "/" + icsUtc(o.at + draftLengthMs(o.gyms, o.clock)) +
       "&details=" + encodeURIComponent(details) + "&location=" + encodeURIComponent(o.url) + "&ctz=America%2FLos_Angeles";
   }
-  return { turnAlertKind: turnAlertKind, draftIcs: draftIcs, googleCalUrl: googleCalUrl, draftLengthMs: draftLengthMs, coachOrder: coachOrder, draftStartPlan: draftStartPlan, draftDue: draftDue, h2hBouts: h2hBouts, applyH2H: applyH2H, MAX_ROSTER: MAX_ROSTER, DRAFT_ROUNDS: DRAFT_ROUNDS, CLOCK_CHOICES: CLOCK_CHOICES, MAX_COACHES: MAX_COACHES, POINTS: POINTS, RULES: RULES,
+  return { QUEUE_MAX: QUEUE_MAX, queueList: queueList, queueSkip: queueSkip, queuePick: queuePick, autoPickFor: autoPickFor, turnAlertKind: turnAlertKind, draftIcs: draftIcs, googleCalUrl: googleCalUrl, draftLengthMs: draftLengthMs, coachOrder: coachOrder, draftStartPlan: draftStartPlan, draftDue: draftDue, h2hBouts: h2hBouts, applyH2H: applyH2H, MAX_ROSTER: MAX_ROSTER, DRAFT_ROUNDS: DRAFT_ROUNDS, CLOCK_CHOICES: CLOCK_CHOICES, MAX_COACHES: MAX_COACHES, POINTS: POINTS, RULES: RULES,
     pointsFor: pointsFor, pad2: pad2, seatId: seatId, slotId: slotId, snakeTurns: snakeTurns, firstOpenSlot: firstOpenSlot, rosterCount: rosterCount, isLocked: isLocked, bestAvailable: bestAvailable,
     AI_GYMS: AI_GYMS, AI_STYLES: AI_STYLES, AI_STYLE_BLURB: AI_STYLE_BLURB, makeAiGyms: makeAiGyms, aiPick: aiPick };
 });

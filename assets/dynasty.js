@@ -31,8 +31,10 @@
   var LOCKS = {};
   var L = { code: null, data: null, loaded: false };
   var myLeagues = null;
-  var ui = { tab: null, faQ: "", faSport: "all", faDiv: "", faLimit: 40, dfQ: "", dfSport: "all", dfLimit: 30, confirm: null, swapFor: null, gymSport: "all", openGym: null, editGym: false, openRound: 1, msg: null };
+  var ui = { tab: null, faQ: "", faSport: "all", faDiv: "", faLimit: 40, dfQ: "", dfSport: "all", dfLimit: 30, dqQ: "", dqSport: "all", dqDiv: "", dqLimit: 20, dqOpen: false, qAll: false, confirm: null, swapFor: null, gymSport: "all", openGym: null, editGym: false, openRound: 1, msg: null };
   var pending = false, autoBackoff = 0;
+  var Q = { list: [], loaded: false, ref: null, uid: null }; // my private pre-draft queue (dynastyQueue/{CODE}/{uid})
+  var AUTOLOG = window.TGRDyAutoLog = []; // auto-picks this page made (for tests and support)
   var FORM_KEEP = {};
 
   // ---------- helpers
@@ -312,7 +314,7 @@
       if (!m) return clearMyDynastySlots(code);
       if (m.commish !== me.uid) { var e = new Error("commish"); e.userMsg = "Only the commissioner can delete this league."; throw e; }
       // Other members' slots are freed the next time they open the Dynasty page (a slot whose league is gone is removed).
-      var p = {}; p["dynasty/" + code] = null; p["dynastyIndex/" + code] = null;
+      var p = {}; p["dynasty/" + code] = null; p["dynastyIndex/" + code] = null; p["dynastyQueue/" + code] = null; // every coach's queue goes with the league
       return rdb.ref().update(p).then(function () { return clearMyDynastySlots(code); });
     });
   }
@@ -325,6 +327,7 @@
       p["dynasty/" + code + "/members/" + me.uid] = null;
       p["dynasty/" + code + "/seats/" + mm.seat] = null;
       p["userDynasty/" + me.uid + "/" + mm.slot] = null;
+      p["dynastyQueue/" + code + "/" + me.uid] = null;
       return rdb.ref().update(p);
     });
   }
@@ -669,7 +672,7 @@
       (warm ? '<div class="dy-fine">Draft warm-up: the first clock includes a 1-minute head start.</div>' : "") +
       (mt && !mine && next > 0 ? '<div class="dy-fine">You pick in ' + plural(next, "pick") + ".</div>" : "") +
       (mt && !alertPrefs().on ? '<button type="button" class="lg-link dy-al-quick" data-act="al-enable">Enable draft alerts (sound, buzz, notification)</button>' : "") +
-      (mt && !ds.dm.noClock ? '<label class="dy-auto"><input type="checkbox" id="dy-automine"' + (autoMine() ? " checked" : "") + " /> Auto-draft my picks (best available)</label>" : "") + "</div>";
+      (mt && !ds.dm.noClock ? '<label class="dy-auto"><input type="checkbox" id="dy-automine"' + (autoMine() ? " checked" : "") + " /> Auto-draft my picks (my queue first, then best available)</label>" : "") + "</div>";
   }
   function draftListHtml() {
     var ds = draftState(); if (!ds) return "";
@@ -677,7 +680,9 @@
     var rows = filterPool(ui.dfQ, ui.dfSport, "", function (f) { var li = lockInfo(f.id); return !(li && li.locked); });
     var shown = rows.slice(0, ui.dfLimit).map(function (f) {
       var right = "";
-      if (mine) right = ui.confirm === "pick:" + f.id ? '<div class="dy-confirm"><button type="button" class="dy-btn dy-btn-red" id="dy-confirm-yes" data-act="pick-yes" data-fid="' + esc(f.id) + '">Confirm</button><button type="button" class="dy-btn dy-btn-ghost" data-act="cancel" aria-label="Cancel">\u2715</button></div>' : '<button type="button" class="dy-btn dy-draft-btn" data-act="pick" data-fid="' + esc(f.id) + '">Draft</button>';
+      var qb = myMember() ? qToggleHtml(f.id, mine) : "";
+      if (!mine) right = qb;
+      if (mine) right = ui.confirm === "pick:" + f.id ? '<div class="dy-confirm"><button type="button" class="dy-btn dy-btn-red" id="dy-confirm-yes" data-act="pick-yes" data-fid="' + esc(f.id) + '">Confirm</button><button type="button" class="dy-btn dy-btn-ghost" data-act="cancel" aria-label="Cancel">\u2715</button></div>' : '<div class="dy-fbtns">' + qb + '<button type="button" class="dy-btn dy-draft-btn" data-act="pick" data-fid="' + esc(f.id) + '">Draft</button></div>';
       return fighterRowHtml(f, { right: right });
     }).join("");
     return '<p class="dy-count">Best available \u00b7 ' + plural(rows.length, "fighter") + "</p><ul class=\"dy-flist\">" + (shown || '<li class="dy-empty">No fighters match.</li>') + "</ul>" +
@@ -705,7 +710,7 @@
     var m = meta(), gl = gymList();
     if (m.status === "lobby") {
       var ai = aiTarget(), humans = gl.length, total = humans + ai, maxAi = Math.max(0, (Number(m.maxCoaches) || 2) - humans), solo = humans === 1 && ai > 0;
-      var h = '<div class="dy-card"><h2 class="dy-h2">Live snake draft</h2><p>' + roundsOf(m) + " rounds, every Gym ends with " + D.MAX_ROSTER + " fighters \u00b7 " + (solo ? "no pick clock (just you vs A.I.)" : esc(m.clock) + "-second pick clock") + " \u00b7 order snakes each round." + (solo ? "" : " When the clock runs out, the best available fighter is picked automatically.") + "</p>" +
+      var h = '<div class="dy-card"><h2 class="dy-h2">Live snake draft</h2><p>' + roundsOf(m) + " rounds, every Gym ends with " + D.MAX_ROSTER + " fighters \u00b7 " + (solo ? "no pick clock (just you vs A.I.)" : esc(m.clock) + "-second pick clock") + " \u00b7 order snakes each round." + (solo ? "" : " When the clock runs out, the top fighter in your queue is picked for you (best available if your queue is empty).") + "</p>" +
         '<h3>Draft order</h3><ol class="dy-order">' + gl.map(function (g) { return "<li><strong>" + esc(g.gym) + "</strong> <span class=\"lg-muted\">" + esc(g.name) + "</span></li>"; }).join("") +
         (ai ? '<li class="dy-order-ai"><strong>+ ' + plural(ai, "A.I. Gym") + '</strong> <span class="lg-muted">named and placed at random when the draft starts</span></li>' : "") + "</ol>";
       if (isCommish()) {
@@ -716,15 +721,140 @@
           (total < 2 ? '<p class="dy-fine">You need at least 2 Gyms. Add A.I. Gyms above or share the invite link from the League tab.</p>' : sched ? '<p class="dy-fine">Scheduled for ' + esc(fmtPT(Number(m.draftAt))) + '. It starts by itself then; "Start draft now" is a backup. Everyone gets a 1-minute head start.</p>' : solo ? '<p class="dy-fine">Nothing starts until you press Start. There\'s no pick clock when it\'s just you.</p>' : '<p class="dy-fine">Everyone gets a 1-minute head start after you press Start.</p>');
       } else h += (ai ? '<p class="dy-fine">The commissioner is adding ' + plural(ai, "A.I. Gym") + ".</p>" : "") + (Number(m.draftAt) > 0 ? '<p class="dy-note">The draft starts automatically ' + esc(fmtPT(Number(m.draftAt))) + (viewerIsPT(Number(m.draftAt)) ? "" : " (" + esc(fmtLocal(Number(m.draftAt))) + " your time)") + '. Have this page open a few minutes early.</p>' : '<p class="dy-note">Waiting for the commissioner to start the draft.</p>');
       h += '<p class="lg-status" id="dy-start-status" role="status"></p></div>';
+      h += queueCardHtml(false);
       h += remindersCardHtml() + alertsCardHtml(false);
       if (isCommish()) h += schedEditorHtml();
       return h;
     }
     var ds = draftState(); if (!ds) return '<p class="lg-muted">Loading draft\u2026</p>';
     if (ds.complete) return '<div class="dy-card"><h2 class="dy-h2">Draft complete</h2><p class="dy-fine">' + ds.log.length + " picks. Free agency is open: drop and add from the Free Agents tab.</p></div>" + boardHtml(ds);
-    return clockHtml() + filterBarHtml("df", ui.dfQ, ui.dfSport, "").replace(/<select[\s\S]*<\/select>/, "") + '<div id="dy-draft-list">' + draftListHtml() + '</div><div class="dy-card"><h3>Latest picks</h3>' + pickFeedHtml(ds, 8) + "</div>" + alertsCardHtml(true);
+    return clockHtml() + queueCardHtml(true) + filterBarHtml("df", ui.dfQ, ui.dfSport, "").replace(/<select[\s\S]*<\/select>/, "") + '<div id="dy-draft-list">' + draftListHtml() + '</div><div class="dy-card"><h3>Latest picks</h3>' + pickFeedHtml(ds, 8) + "</div>" + alertsCardHtml(true);
   }
   function autoMine() { try { return localStorage.getItem("tgrDynAuto:" + L.code) === "1"; } catch (e) { return false; } }
+
+  // ---------- pre-draft rankings queue (Dec 14, 2026)
+  // Private per coach: dynastyQueue/{CODE}/{uid} = {q: [fid, ...], at}. Only that coach can read or write it; the rules
+  // let the league's other coaches read it only while that coach is on the clock and the clock has run out, so a backup
+  // page can make the queue auto-pick when the coach's own page is closed.
+  function watchQueue() {
+    var uid = me && me.uid ? me.uid : null;
+    if (!rdb || Q.uid === uid) return;
+    if (Q.ref) Q.ref.off();
+    Q.ref = null; Q.list = []; Q.loaded = false; Q.uid = uid;
+    if (!uid || !CODE_RE.test(L.code || "")) return;
+    Q.ref = rdb.ref("dynastyQueue/" + L.code + "/" + uid);
+    Q.ref.on("value", function (snap) { var v = snap.val(); Q.list = D.queueList(v && v.q); Q.loaded = true; render(); refreshAlertQueue(); }, function () { Q.loaded = true; });
+  }
+  function saveQueue(list) {
+    if (!Q.ref || !myMember()) { flash("Join this league to build a draft queue.", "err"); return Promise.resolve(); }
+    list = D.queueList(list).slice(0, D.QUEUE_MAX);
+    Q.list = list; render(true); refreshAlertQueue();
+    return Q.ref.set(list.length ? { q: list, at: sv() } : null).catch(function () { flash("Couldn't save your queue. Check your connection.", "err"); });
+  }
+  function qHas(fid) { return Q.list.indexOf(fid) !== -1; }
+  function qAdd(fid) {
+    if (!fid || qHas(fid)) return;
+    if (Q.list.length >= D.QUEUE_MAX) return flash("Your queue holds up to " + D.QUEUE_MAX + " fighters. Remove one first.", "err");
+    saveQueue(Q.list.concat([fid]));
+    toast(fighter(fid).n + " added to your queue (#" + (Q.list.length) + ").");
+  }
+  function qRemove(fid) { saveQueue(Q.list.filter(function (x) { return x !== fid; })); }
+  function qMoveTo(from, to) {
+    if (from < 0 || to < 0 || from >= Q.list.length || to >= Q.list.length || from === to) return;
+    var l = Q.list.slice(), x = l.splice(from, 1)[0]; l.splice(to, 0, x); saveQueue(l);
+  }
+  function qMove(fid, d) { var i = Q.list.indexOf(fid); qMoveTo(i, i + d); }
+  function myGymNow() { var t = myTid(); return t ? gymsData()[t] || {} : {}; }
+  /** my queue with each fighter's state: skip = "taken" | "locked" | "gone" | "blocked" | null */
+  function qList() {
+    var now = serverNow(), own = owners();
+    return Q.list.map(function (fid) { return { f: fighter(fid), skip: D.queueSkip(fid, POOL_BY, own, LOCKS, now), owner: own[fid] ? own[fid].t : null }; });
+  }
+  /** the fighter an auto-pick would take for me right now (null = empty queue -> best available) */
+  function qTop() { return D.queuePick(Q.list, POOL_BY, owners(), LOCKS, serverNow(), myGymNow()); }
+  function qToggleHtml(fid, small) {
+    var on = qHas(fid);
+    if (small) return '<button type="button" class="dy-qtog' + (on ? " on" : "") + '" data-act="' + (on ? "q-del" : "q-add") + '" data-fid="' + esc(fid) + '" aria-pressed="' + on + '" aria-label="' + (on ? "Remove from my queue" : "Add to my queue") + '">' + (on ? "\u2605" : "\u2606") + "</button>";
+    return '<button type="button" class="dy-btn dy-qadd' + (on ? " on dy-btn-ghost" : "") + '" data-act="' + (on ? "q-del" : "q-add") + '" data-fid="' + esc(fid) + '" aria-pressed="' + on + '">' + (on ? "\u2713 Queued" : "+ Queue") + "</button>";
+  }
+  function qRowHtml(x, i, n, rank, isTop) {
+    var f = x.f, li = lockInfo(f.id), dead = x.skip === "taken" || x.skip === "gone" || x.skip === "blocked";
+    var why = x.skip === "taken" ? "Drafted by " + esc(gymByTid(x.owner).gym) : x.skip === "locked" ? "\uD83D\uDD12 Locked for a fight: skipped" : x.skip === "gone" ? "Not in the fighter pool anymore" : x.skip === "blocked" ? "Can't be drafted" : "";
+    var chips = sportChip(f.s) + (f.d ? '<span class="dy-chip">' + esc(f.d) + "</span>" : "") + (f.rk ? '<span class="dy-chip dy-chip-rk">' + esc(f.rk) + "</span>" : "") + (!x.skip && li && !li.locked ? '<span class="dy-chip dy-chip-soon">Fights ' + esc(fmtDate(li.at)) + "</span>" : "");
+    return '<li class="dy-qrow' + (x.skip ? " skip" : "") + (dead ? " dead" : "") + (isTop ? " top" : "") + '" data-fid="' + esc(f.id) + '" data-i="' + i + '">' +
+      '<span class="dy-qgrip" data-qgrip aria-hidden="true" title="Drag to reorder"><i></i><i></i><i></i></span>' +
+      '<span class="dy-qn">' + (x.skip ? "\u2013" : rank) + "</span>" +
+      '<div class="dy-fmain"><span class="dy-fname">' + esc(f.n) + (isTop ? ' <span class="dy-qnext">Next up</span>' : "") + "</span>" +
+      '<span class="dy-fmeta">' + (f.r ? '<span class="dy-rec">' + esc(f.r) + "</span>" : "") + chips + "</span>" + (why ? '<span class="dy-fsub">' + why + "</span>" : "") + "</div>" +
+      '<div class="dy-qbtns">' + (dead ? "" : '<button type="button" class="dy-qb" data-act="q-up" data-fid="' + esc(f.id) + '" aria-label="Move ' + esc(f.n) + ' up"' + (i === 0 ? " disabled" : "") + '>\u25B2</button><button type="button" class="dy-qb" data-act="q-down" data-fid="' + esc(f.id) + '" aria-label="Move ' + esc(f.n) + ' down"' + (i === n - 1 ? " disabled" : "") + ">\u25BC</button>") +
+      '<button type="button" class="dy-qb dy-qx" data-act="q-del" data-fid="' + esc(f.id) + '" aria-label="Remove ' + esc(f.n) + ' from my queue">\u2715</button></div></li>';
+  }
+  function dqListHtml() {
+    var rows = filterPool(ui.dqQ, ui.dqSport, ui.dqDiv, function (f) { return !/jake[\s_-]*paul/i.test(f.n || ""); });
+    var shown = rows.slice(0, ui.dqLimit).map(function (f) { return fighterRowHtml(f, { cls: qHas(f.id) ? "inq" : "", right: qToggleHtml(f.id, false) }); }).join("");
+    return '<p class="dy-count">' + plural(rows.length, "fighter") + ' on the board</p><ul class="dy-flist">' + (shown || '<li class="dy-empty">No fighters match.</li>') + "</ul>" +
+      (rows.length > ui.dqLimit ? '<button type="button" class="lg-btn lg-btn-ghost dy-more" data-act="dq-more">Show more</button>' : "");
+  }
+  function queueCardHtml(compact) {
+    if (!myMember()) return "";
+    var all = qList(), top = qTop(), live = all.filter(function (x) { return !x.skip; }).length, gone = all.filter(function (x) { return x.skip === "taken" || x.skip === "gone"; }).length;
+    // during the draft (compact) drafted fighters drop out of the short list; "Show all" brings them back greyed out
+    var hideDead = compact && !ui.qAll, limit = compact && !ui.qAll ? 5 : all.length, rank = 0, shown = 0, rows = "";
+    all.forEach(function (x, i) { if (!x.skip) rank++; var dead = x.skip === "taken" || x.skip === "gone" || x.skip === "blocked"; if (hideDead && dead) return; if (shown < limit) { shown++; rows += qRowHtml(x, i, all.length, rank, !!(top && top.id === x.f.id)); } });
+    var hiddenN = all.length - shown;
+    var h = '<div class="dy-card dy-q" id="dy-queue" data-compact="' + (compact ? 1 : 0) + '">' +
+      '<div class="dy-q-head"><h2 class="dy-h2">My draft queue</h2><span class="dy-chip dy-chip-priv" title="Only you can see your queue">\uD83D\uDD12 Private</span></div>' +
+      '<p class="dy-fine">' + (all.length ? plural(live, "fighter") + " ready" + (gone ? " \u00b7 " + gone + " already drafted" : "") + ". " : "") +
+      "Rank who you want. If your clock runs out (or Auto-draft is on), we draft your highest fighter still on the board. Empty queue = best available.</p>";
+    if (all.length) {
+      h += '<ol class="dy-qlist" id="dy-qlist">' + (rows || '<li class="dy-q-empty">Everyone in your queue is gone. Add more fighters below.</li>') + "</ol>";
+      if (hiddenN > 0) h += '<button type="button" class="lg-link dy-qall" data-act="q-all">Show all ' + all.length + (gone ? " (incl. drafted)" : "") + "</button>";
+      else if (compact && ui.qAll && (all.length > 5 || gone)) h += '<button type="button" class="lg-link dy-qall" data-act="q-all">Show less</button>';
+      h += '<div class="dy-q-tools">' + (gone ? '<button type="button" class="lg-link" data-act="q-clean">Remove drafted (' + gone + ")</button>" : "") + '<button type="button" class="lg-link dy-q-clear" data-act="q-clear">Clear queue</button></div>';
+    } else h += '<p class="dy-q-empty">Your queue is empty. Add fighters below' + (compact ? " or tap \u2606 next to anyone on the board." : ".") + "</p>";
+    h += '<button type="button" class="lg-btn' + (ui.dqOpen ? " lg-btn-ghost" : "") + ' dy-q-addbtn" data-act="dq-toggle" aria-expanded="' + ui.dqOpen + '">' + (ui.dqOpen ? "Done adding" : "+ Add fighters to my queue") + "</button>";
+    if (ui.dqOpen) h += '<div class="dy-q-add" id="dy-queue-add">' + filterBarHtml("dq", ui.dqQ, ui.dqSport, ui.dqDiv) + '<div id="dy-dq-list">' + dqListHtml() + "</div></div>";
+    return h + "</div>";
+  }
+  function queueTeaserHtml() {
+    var n = Q.list.length, top = qTop();
+    return '<div class="dy-card dy-q-teaser"><div class="dy-q-head"><h2 class="dy-h2">My draft queue</h2><span class="dy-chip dy-chip-priv">\uD83D\uDD12 Private</span></div>' +
+      '<p class="dy-fine">' + (n ? plural(n, "fighter") + " ranked" + (top ? ". #1: <strong>" + esc(top.n) + "</strong>" : "") + "." : "Line up the fighters you want before the draft. If your clock runs out, we pick from your queue instead of the best available.") + "</p>" +
+      '<button type="button" class="lg-btn dy-btn-big" data-act="q-open">' + (n ? "Edit my queue" : "Build my queue") + "</button></div>";
+  }
+  // drag to reorder (touch, pen and mouse) on the grip; the up/down buttons do the same thing
+  var QDRAG = null;
+  app.addEventListener("pointerdown", function (e) {
+    var g = e.target.closest && e.target.closest("[data-qgrip]"); if (!g) return;
+    var row = g.closest(".dy-qrow"), list = row && row.parentNode; if (!row || row.classList.contains("dead")) return;
+    e.preventDefault();
+    var r = row.getBoundingClientRect();
+    QDRAG = { row: row, list: list, from: Number(row.getAttribute("data-i")), y0: e.clientY, h: r.height + 6, id: e.pointerId, to: Number(row.getAttribute("data-i")) };
+    try { g.setPointerCapture(e.pointerId); } catch (x) {}
+    row.classList.add("drag"); list.classList.add("dragging");
+  });
+  app.addEventListener("pointermove", function (e) {
+    if (!QDRAG || e.pointerId !== QDRAG.id) return;
+    e.preventDefault();
+    var dy = e.clientY - QDRAG.y0, rows = Array.prototype.slice.call(QDRAG.list.children), n = rows.length;
+    var to = Math.max(0, Math.min(n - 1, QDRAG.from + Math.round(dy / QDRAG.h)));
+    QDRAG.to = to; QDRAG.row.style.transform = "translateY(" + dy + "px)";
+    rows.forEach(function (el, i) {
+      if (el === QDRAG.row) return;
+      var shift = QDRAG.from < to && i > QDRAG.from && i <= to ? -QDRAG.h : QDRAG.from > to && i < QDRAG.from && i >= to ? QDRAG.h : 0;
+      el.style.transform = shift ? "translateY(" + shift + "px)" : "";
+    });
+    var vh = window.innerHeight; if (e.clientY > vh - 60) window.scrollBy(0, 8); else if (e.clientY < 120) window.scrollBy(0, -8);
+  }, { passive: false });
+  function endQDrag(e) {
+    if (!QDRAG || (e && e.pointerId !== QDRAG.id)) return;
+    var d = QDRAG; QDRAG = null;
+    Array.prototype.forEach.call(d.list.children, function (el) { el.style.transform = ""; });
+    d.row.classList.remove("drag"); d.list.classList.remove("dragging");
+    if (d.to !== d.from) qMoveTo(d.from, d.to);
+  }
+  app.addEventListener("pointerup", endQDrag);
+  app.addEventListener("pointercancel", endQDrag);
 
   // League tab
   function leagueTabHtml() {
@@ -732,6 +862,7 @@
     var h = "";
     if (!myMember()) h += joinHtml();
     h += '<div class="dy-card dy-invite"><h2 class="dy-h2">Invite friends</h2><p class="dy-fine">Send this link. Friends sign in with their Pick\'em username and claim a Gym' + (lobby ? "" : " (joining is closed once the draft starts)") + '.</p><div class="dy-code">' + esc(L.code) + '</div><input class="dy-link" id="dy-link" readonly value="' + esc(absLeagueUrl(L.code)) + '" aria-label="Invite link" /><div class="dy-row2"><button type="button" class="lg-btn" data-act="copy">Copy link</button>' + (navigator.share ? '<button type="button" class="lg-btn lg-btn-ghost" data-act="share">Share</button>' : "") + '</div><p class="lg-status" id="dy-copy-status" role="status"></p></div>';
+    if (lobby && myMember()) h += queueTeaserHtml();
     h += '<div class="dy-card"><h3>Settings</h3>';
     if (lobby && isCommish()) h += '<div class="dy-grid2">' + selectHtml("dy-set-clock", "Pick clock", D.CLOCK_CHOICES.map(function (c) { return [c, c + " sec"]; }), m.clock) + '</div><p class="dy-fine">20-round draft, Gyms hold 20 fighters. Max ' + m.maxCoaches + " coaches. Settings lock when the draft starts.</p>";
     else h += '<ul class="dy-mini"><li>Coaches: ' + gl.length + " of " + esc(m.maxCoaches) + "</li><li>Draft: " + roundsOf(m) + " rounds, " + esc(m.clock) + "-second clock</li><li>Roster max: " + D.MAX_ROSTER + " fighters</li><li>Commissioner: " + esc(m.commishName) + "</li></ul>";
@@ -860,7 +991,7 @@
   function render(force) {
     if (MODE === "hub") { keepInputs(function () { app.innerHTML = hubHtml(); }); return; }
     var f = focusedInput();
-    if (f && (f.id === "fa-q" || f.id === "df-q")) { refreshLists(); return; }
+    if (f && (f.id === "fa-q" || f.id === "df-q" || f.id === "dq-q")) { refreshLists(); return; }
     if (f && L.loaded && !force) { render._dirty = true; return; }
     keepInputs(function () { app.innerHTML = leagueHtml(); });
     document.body.classList.toggle("dy-has-tabs", !!(L.data && L.data.meta));
@@ -877,6 +1008,8 @@
   function refreshLists() {
     var a = $("dy-fa-list"); if (a) a.innerHTML = faListHtml();
     var b = $("dy-draft-list"); if (b) b.innerHTML = draftListHtml();
+    var dq = $("dy-dq-list"); if (dq) dq.innerHTML = dqListHtml();
+    var ql = $("dy-queue"); if (ql) { var tq = document.createElement("div"); tq.innerHTML = queueCardHtml(ql.getAttribute("data-compact") === "1"); var nq = tq.firstChild; var keepF = $("dy-queue-add"); if (nq && keepF) { var slot = nq.querySelector("#dy-queue-add"); if (slot) slot.replaceWith(keepF); } if (nq) ql.replaceWith(nq); }
     var c = $("dy-clock"); if (c) { var tmp = document.createElement("div"); tmp.innerHTML = clockHtml(); if (tmp.firstChild) c.replaceWith(tmp.firstChild); }
   }
 
@@ -940,6 +1073,7 @@
     p["dynasty/" + L.code + "/members/" + me.uid] = null;
     p["dynasty/" + L.code + "/seats/" + mm.seat] = null;
     p["userDynasty/" + me.uid + "/" + mm.slot] = null;
+    p["dynastyQueue/" + L.code + "/" + me.uid] = null;
     rdb.ref().update(p).then(function () { location.href = "/dynasty/"; }).catch(function () { flash("Couldn't leave right now.", "err"); });
   }
   /** rounds to show: lobby leagues always start a 20-round draft; a draft already underway keeps what it was started with */
@@ -1012,15 +1146,31 @@
       pickFighter(fb.id, false).catch(function () { autoBackoff = serverNow() + 1500; }).then(function () { pending = false; });
       return;
     }
-    if (mine && autoMine() && !ds.dm.noClock) { if (lastMineIdx !== ds.idx) { lastMineIdx = ds.idx; mineAt = now + 1500; } go = now >= mineAt; }
-    else if (!ds.dm.noClock && now > ds.dm.deadline + 1000 + JITTER && now > autoBackoff) go = true;
+    // Queue (Dec 14, 2026): the coach's own page auto-picks first (right at 0:00) from the private queue it already has.
+    // Other coaches' pages back it up a little later; the rules let them read the queue only now (on the clock + clock ran out).
+    if (mine && autoMine() && !ds.dm.noClock) { if (lastMineIdx !== ds.idx) { lastMineIdx = ds.idx; mineAt = now + 1500; } go = now >= mineAt && (Q.loaded || now > mineAt + 3000); }
+    else if (mine && !ds.dm.noClock && now > ds.dm.deadline + 250 && now > autoBackoff) go = true;
+    else if (!mine && !ds.dm.noClock && now > ds.dm.deadline + 1800 + JITTER && now > autoBackoff) go = true;
     if (!go) return;
-    var f = D.bestAvailable(POOL, owners(), LOCKS, now);
-    if (!f) return;
+    var idx0 = ds.idx, onT = ds.onClock;
+    var doPick = function (queue, who) {
+      var d2 = draftState(); if (!d2 || d2.complete || d2.idx !== idx0) return null;
+      var pk = D.autoPickFor(queue, POOL, POOL_BY, owners(), LOCKS, serverNow(), gymsData()[onT] || {});
+      if (!pk) return null;
+      return pickFighter(pk.f.id, true).then(function () { AUTOLOG.push({ idx: idx0, t: onT, f: pk.f.id, from: pk.from, by: who, queued: D.queueList(queue).length }); });
+    };
     pending = true;
-    pickFighter(f.id, true).catch(function () { autoBackoff = serverNow() + 3000; }).then(function () { pending = false; });
+    var job = mine ? Promise.resolve(doPick(Q.list, "self")) : readQueueOf(seats()[onT]).then(function (q) { return doPick(q, "backup"); });
+    job.catch(function () { autoBackoff = serverNow() + 3000; }).then(function () { pending = false; });
   }
 
+
+  /** another coach's queue; readable only while he's on the clock and his clock has run out (rules). Any error -> empty (best available). */
+  function readQueueOf(uid) {
+    if (!uid) return Promise.resolve(null);
+    var read = rdb.ref("dynastyQueue/" + L.code + "/" + uid).once("value").then(function (snap) { var v = snap.val(); return v && v.q ? v.q : null; }, function () { return null; });
+    return Promise.race([read, new Promise(function (res) { setTimeout(function () { res(null); }, 4000); })]);
+  }
 
   // ---------- draft reminders + on-the-clock alerts (Dec 14, 2026)
   // No server: reminders come from the coach's own calendar (.ics with 24h + 1h alarms, or a Google Calendar link);
@@ -1095,6 +1245,13 @@
         var a = b.getAttribute("data-alert");
         if (a === "go") { hideAlert(); dismissedIdx = shownIdx; if (ui.tab !== "draft") setTab("draft"); setTimeout(function () { var l = $("dy-draft-list"); if (l) l.scrollIntoView({ behavior: "smooth", block: "start" }); }, 40); }
         if (a === "close") { hideAlert(); dismissedIdx = shownIdx; }
+        if (a === "qpick") {
+          var qf = b.getAttribute("data-fid"), d3 = draftState();
+          if (!qf || !d3 || d3.onClock !== myTid() || pending) return;
+          b.disabled = true; pending = true;
+          pickFighter(qf, false).then(function () { pending = false; hideAlert(); dismissedIdx = shownIdx; flash(fighter(qf).n + " is in your Gym.", "ok"); })
+            .catch(function () { pending = false; b.disabled = false; flash("That pick didn't go through. Try again.", "err"); });
+        }
       });
     }
     return el;
@@ -1105,9 +1262,25 @@
     el.innerHTML = '<div class="dy-alert-card"><span class="dy-alert-k">' + esc(meta().name || "Dynasty") + ' draft</span><h2 class="dy-alert-h" id="dy-alert-h">Your pick!</h2>' +
       '<p class="dy-alert-sub">Round ' + ds.round + " \u00b7 Pick " + (ds.idx + 1) + " of " + ds.total + "</p>" +
       (ds.dm.noClock ? "" : '<p class="dy-alert-timer" id="dy-alert-timer">' + dur(Math.max(0, ds.dm.deadline - serverNow())) + "</p>") +
-      (ds.dm.noClock ? "" : '<p class="dy-alert-fine">When the clock hits 0:00, the best available fighter is picked for your Gym.</p>') +
-      '<div class="dy-alert-row"><button type="button" class="dy-btn dy-btn-red dy-alert-go" data-alert="go">Make my pick</button><button type="button" class="dy-btn dy-btn-ghost dy-alert-x" data-alert="close">Dismiss</button></div></div>';
+      alertQueueHtml(ds) + "</div>";
     el.hidden = false; document.body.classList.add("dy-alert-open");
+  }
+  function alertQueueHtml(ds) {
+    var top = qTop(), fine = ds.dm.noClock ? "" : '<p class="dy-alert-fine">When the clock hits 0:00, ' + (top ? "the top fighter in your queue is drafted" : "the best available fighter is picked") + " for your Gym.</p>";
+    if (!top) return fine + '<div class="dy-alert-row"><button type="button" class="dy-btn dy-btn-red dy-alert-go" data-alert="go">Make my pick</button><button type="button" class="dy-btn dy-btn-ghost dy-alert-x" data-alert="close">Dismiss</button></div>';
+    return '<div class="dy-alert-q" data-top="' + esc(top.id) + '"><span class="dy-alert-qk">Top of your queue</span><strong class="dy-alert-qn">' + esc(top.n) + '</strong><span class="dy-fmeta">' + (top.r ? '<span class="dy-rec">' + esc(top.r) + "</span>" : "") + sportChip(top.s) + (top.d ? '<span class="dy-chip">' + esc(top.d) + "</span>" : "") + "</span></div>" +
+      '<button type="button" class="dy-btn dy-alert-qgo" data-alert="qpick" data-fid="' + esc(top.id) + '">Draft ' + esc(top.n) + "</button>" + fine +
+      '<div class="dy-alert-row"><button type="button" class="dy-btn dy-btn-ghost dy-alert-go2" data-alert="go">Pick someone else</button><button type="button" class="dy-btn dy-btn-ghost dy-alert-x" data-alert="close">Dismiss</button></div>';
+  }
+  /** keep the YOUR PICK sheet's queue button in sync if the queue (or the board) changes while it's open */
+  function refreshAlertQueue() {
+    var el = $("dy-alert"); if (!el || el.hidden) return;
+    var ds = draftState(); if (!ds || ds.complete || ds.onClock !== myTid() || shownIdx !== ds.idx) return;
+    var q = el.querySelector(".dy-alert-q"), top = qTop(), cur = q ? q.getAttribute("data-top") : "";
+    if ((top ? top.id : "") === cur) return;
+    var card = el.querySelector(".dy-alert-card"); if (!card) return;
+    Array.prototype.forEach.call(card.querySelectorAll(".dy-alert-q, .dy-alert-qgo, .dy-alert-fine, .dy-alert-row"), function (n) { n.remove(); });
+    card.insertAdjacentHTML("beforeend", alertQueueHtml(ds));
   }
   function hideAlert() { var el = $("dy-alert"); if (el && !el.hidden) { el.hidden = true; document.body.classList.remove("dy-alert-open"); } }
   function toast(text, kind) {
@@ -1127,7 +1300,7 @@
       showNotifIf(p, kind, "You're up next \u00b7 " + name, "One pick until you're on the clock.", hidden, rec);
     } else if (kind === "warn") {
       toast("15 seconds left. Pick now or we pick for your Gym.", "warn");
-      showNotifIf(p, kind, "15 seconds left \u00b7 " + name, "Pick now or the best available fighter is picked for your Gym.", hidden, rec);
+      showNotifIf(p, kind, "15 seconds left \u00b7 " + name, "Pick now or " + (qTop() ? "the top fighter in your queue" : "the best available fighter") + " is picked for your Gym.", hidden, rec);
     }
     if (p.on && p.sound) rec.sound = playTone(kind);
     if ((p.on && p.vibe) || (!p.on && kind === "turn")) rec.vibe = !!buzz(kind);
@@ -1247,7 +1420,7 @@
     if (!b) return;
     // A tapped button should behave like it took focus (Enter-key and scripted clicks leave the input focused,
     // which would otherwise hold back re-renders).
-    var fi = focusedInput(); if (fi && fi.id !== "fa-q" && fi.id !== "df-q") fi.blur();
+    var fi = focusedInput(); if (fi && fi.id !== "fa-q" && fi.id !== "df-q" && fi.id !== "dq-q") fi.blur();
     var act = b.getAttribute("data-act"), fid = b.getAttribute("data-fid");
     if (accountAction(act)) return;
     if (act === "dy-manage") return openDynastyManage(b);
@@ -1289,16 +1462,30 @@
     if (act === "swap") { ui.swapFor = fid; var sf = focusedInput(); if (sf) sf.blur(); render(true); return; } // a focused search box would otherwise swallow the sheet (phones keep it focused on a button tap)
     if (act === "swap-close") { ui.swapFor = null; render(); return; }
     if (act === "swap-yes") { var add = ui.swapFor; ui.swapFor = null; addFighter(add, fid).then(function () { flash("Swapped: + " + fighter(add).n + ", \u2212 " + fighter(fid).n + ".", "ok"); }).catch(function () { flash("Couldn't make that swap. Someone may be locked or already taken.", "err"); }); return; }
+    if (act === "q-add") { qAdd(fid); return; }
+    if (act === "q-del") { qRemove(fid); return; }
+    if (act === "q-up") { qMove(fid, -1); return; }
+    if (act === "q-down") { qMove(fid, 1); return; }
+    if (act === "q-top") { qMoveTo(Q.list.indexOf(fid), 0); return; }
+    if (act === "q-clean") { var gone = qList().filter(function (x) { return x.skip === "taken" || x.skip === "gone"; }).map(function (x) { return x.f.id; }); saveQueue(Q.list.filter(function (id) { return gone.indexOf(id) === -1; })); return; }
+    if (act === "q-clear") { if (confirm("Clear your whole draft queue?")) saveQueue([]); return; }
+    if (act === "q-all") { ui.qAll = !ui.qAll; render(true); return; }
+    if (act === "dq-toggle") { ui.dqOpen = !ui.dqOpen; render(true); if (ui.dqOpen) setTimeout(function () { var a = $("dy-queue-add"); if (a) a.scrollIntoView({ behavior: "smooth", block: "start" }); }, 30); return; }
+    if (act === "dq-sport") { ui.dqSport = b.getAttribute("data-v"); ui.dqDiv = ""; ui.dqLimit = 20; render(true); return; }
+    if (act === "dq-more") { ui.dqLimit += 20; var dqm = $("dy-dq-list"); if (dqm) dqm.innerHTML = dqListHtml(); return; }
+    if (act === "q-open") { ui.dqOpen = Q.list.length === 0 || ui.dqOpen; setTab("draft"); setTimeout(function () { var qc = $("dy-queue"); if (qc) qc.scrollIntoView({ behavior: "smooth", block: "start" }); }, 40); return; }
     if (act === "pick-yes") { ui.confirm = null; pending = true; pickFighter(fid, false).then(function () { pending = false; }).catch(function () { pending = false; flash("That pick didn't go through. Try again.", "err"); }); return; }
   });
-  function refreshOrRender() { if ($("dy-fa-list") || $("dy-draft-list")) { if (ui.tab === "gym") render(); else refreshLists(); } else render(); }
+  function refreshOrRender() { if ($("dy-fa-list") || $("dy-draft-list") || $("dy-dq-list")) { if (ui.tab === "gym") render(); else refreshLists(); } else render(); }
   app.addEventListener("input", function (e) {
     if (e.target.id === "fa-q") { ui.faQ = e.target.value; ui.faLimit = 40; refreshLists(); }
     if (e.target.id === "df-q") { ui.dfQ = e.target.value; ui.dfLimit = 30; refreshLists(); }
+    if (e.target.id === "dq-q") { ui.dqQ = e.target.value; ui.dqLimit = 20; var dql = $("dy-dq-list"); if (dql) dql.innerHTML = dqListHtml(); }
   });
   app.addEventListener("change", function (e) {
     var id = e.target.id;
     if (id === "fa-div") { ui.faDiv = e.target.value; ui.faLimit = 40; e.target.blur(); render(); }
+    if (id === "dq-div") { ui.dqDiv = e.target.value; ui.dqLimit = 20; e.target.blur(); render(true); }
     if (id === "dy-automine") { try { localStorage.setItem("tgrDynAuto:" + L.code, e.target.checked ? "1" : "0"); } catch (x) {} alertCheck(); }
     var alk = e.target.getAttribute && e.target.getAttribute("data-al");
     if (alk) {
@@ -1322,6 +1509,7 @@
   // ---------- boot
   function afterAuth() {
     if (MODE === "hub") { render(); loadMyLeagues().then(function () { render(); }); return; }
+    watchQueue();
     render(true);
   }
   if (MODE === "league") {
