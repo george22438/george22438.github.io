@@ -5447,3 +5447,18 @@ a.dy-mu-lbllink:hover { background: rgba(212, 160, 23, 0.4); }
 .pf-pub-badges li { background: rgba(250, 204, 21, 0.14); border: 1px solid rgba(250, 204, 21, 0.4); border-radius: 999px; padding: 0.2rem 0.6rem; font-size: 0.82rem; }
 .pf-pub-links { display: flex; flex-wrap: wrap; gap: 0.5rem; margin: 0.9rem 0 0; }
 .pf-pub-links .lg-btn { min-height: 44px; }
+
+/* Dynasty: scheduled draft banner + editor (Dec 14, 2026) */
+.dy-sched { display: grid; gap: 0.2rem; justify-items: start; background: linear-gradient(135deg, #2a0705, #141416 70%); border: 1px solid rgba(225, 6, 0, 0.55); border-radius: 14px; padding: 0.9rem 1rem; margin: 0 0 0.85rem; }
+.dy-sched-k { font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.08em; color: #fca5a5; font-weight: 700; }
+.dy-sched-cd { font-family: "Bebas Neue", Impact, sans-serif; font-size: clamp(2.1rem, 11vw, 3rem); line-height: 1; letter-spacing: 0.03em; font-variant-numeric: tabular-nums; color: #fff; }
+.dy-sched-when { font-size: 1rem; font-weight: 700; color: var(--text); }
+.dy-sched-local { font-size: 0.85rem; color: var(--text); opacity: 0.85; }
+.dy-sched-s { font-size: 0.82rem; color: var(--muted); }
+.dy-sched-set { margin-top: 0.25rem; min-height: 44px; padding: 0; font-size: 0.9rem; }
+.dy-sched-none { border-style: dashed; background: var(--card); }
+.dy-sched-due .dy-sched-cd { color: #fde047; animation: dy-sched-pulse 1.2s ease-in-out infinite; }
+@keyframes dy-sched-pulse { 50% { opacity: 0.55; } }
+@media (prefers-reduced-motion: reduce) { .dy-sched-due .dy-sched-cd { animation: none; } }
+.dy-sched-edit input[type="date"], .dy-sched-edit input[type="time"] { -webkit-appearance: none; appearance: none; color-scheme: dark; }
+@media (min-width: 720px) { .dy-sched { grid-template-columns: auto 1fr; column-gap: 1.25rem; align-items: center; } .dy-sched-k, .dy-sched-s, .dy-sched-set { grid-column: 1 / -1; } .dy-sched-cd { grid-row: 2 / span 2; } }

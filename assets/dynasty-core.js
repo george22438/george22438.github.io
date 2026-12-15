@@ -91,7 +91,29 @@
     return out;
   }
   function applyH2H(points, isH2H) { return isH2H && points < 0 ? points * 2 : points; }
-  return { h2hBouts: h2hBouts, applyH2H: applyH2H, MAX_ROSTER: MAX_ROSTER, DRAFT_ROUNDS: DRAFT_ROUNDS, CLOCK_CHOICES: CLOCK_CHOICES, MAX_COACHES: MAX_COACHES, POINTS: POINTS, RULES: RULES,
+  // ---- Draft start (shared by the Start button, the scheduled auto-start and dynasty-admin.js start, Dec 14, 2026)
+  /** coaches' seats in draft order: the commissioner's saved order first, then any other seat by seat id */
+  function coachOrder(members, savedOrder) {
+    var bySeat = {}, out = [];
+    Object.keys(members || {}).forEach(function (uid) { var m = members[uid]; if (m && m.seat) bySeat[m.seat] = true; });
+    (savedOrder || []).forEach(function (t) { if (bySeat[t]) { out.push(t); delete bySeat[t]; } });
+    Object.keys(bySeat).sort().forEach(function (t) { out.push(t); });
+    return out;
+  }
+  /** o = {order: coach seats in order, maxCoaches, taken: {seat: uid}, ai: A.I. gyms wanted, clock, rand}
+   *  -> {order, turns, total, rounds, clock, bots|null, solo}. A.I. gyms take the lowest open seats and drop into random spots. */
+  function draftStartPlan(o) {
+    var rand = o.rand || Math.random, order = (o.order || []).slice(), taken = o.taken || {}, ai = Math.max(0, Number(o.ai) || 0), botSeats = [];
+    for (var i = 1; i <= (Number(o.maxCoaches) || 2) && botSeats.length < ai; i++) { var sid = seatId(i); if (!taken[sid]) botSeats.push(sid); }
+    var bots = botSeats.length ? makeAiGyms(botSeats, rand) : null;
+    var humans = order.length;
+    botSeats.forEach(function (sid) { order.splice(Math.floor(rand() * (order.length + 1)), 0, sid); });
+    var turns = snakeTurns(order, DRAFT_ROUNDS);
+    return { order: order, turns: turns, total: turns.length, rounds: DRAFT_ROUNDS, clock: Number(o.clock) || 120, bots: bots, solo: humans === 1 && botSeats.length > 0 };
+  }
+  /** a scheduled draft is due (ms epoch in meta.draftAt) */
+  function draftDue(meta, now) { var at = meta && Number(meta.draftAt); return !!(meta && meta.status === "lobby" && at > 0 && now >= at); }
+  return { coachOrder: coachOrder, draftStartPlan: draftStartPlan, draftDue: draftDue, h2hBouts: h2hBouts, applyH2H: applyH2H, MAX_ROSTER: MAX_ROSTER, DRAFT_ROUNDS: DRAFT_ROUNDS, CLOCK_CHOICES: CLOCK_CHOICES, MAX_COACHES: MAX_COACHES, POINTS: POINTS, RULES: RULES,
     pointsFor: pointsFor, pad2: pad2, seatId: seatId, slotId: slotId, snakeTurns: snakeTurns, firstOpenSlot: firstOpenSlot, rosterCount: rosterCount, isLocked: isLocked, bestAvailable: bestAvailable,
     AI_GYMS: AI_GYMS, AI_STYLES: AI_STYLES, AI_STYLE_BLURB: AI_STYLE_BLURB, makeAiGyms: makeAiGyms, aiPick: aiPick };
 });

@@ -55,6 +55,35 @@
   function absLeagueUrl(code) { return location.origin + leagueUrl(code); }
   function fmtDate(ms) { try { return new Date(ms).toLocaleDateString(undefined, { month: "short", day: "numeric" }); } catch (e) { return ""; } }
   function fmtWhen(ms) { try { return new Date(ms).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }); } catch (e) { return ""; } }
+  // ---------- draft schedule (Dec 14, 2026): meta/draftAt = ms epoch; entered and shown in Pacific time
+  var PT_TZ = "America/Los_Angeles";
+  function pad2(n) { return (n < 10 ? "0" : "") + n; }
+  function tzParts(ms, tz) {
+    var o = {};
+    new Intl.DateTimeFormat("en-US", { timeZone: tz, hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit" }).formatToParts(new Date(ms)).forEach(function (p) { o[p.type] = p.value; });
+    return o;
+  }
+  function ptOffsetMs(ms) { var p = tzParts(ms, PT_TZ); return Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour % 24, +p.minute, +p.second) - Math.floor(ms / 1000) * 1000; }
+  /** "2027-01-01" + "21:00" in Pacific time -> ms epoch (handles PST/PDT) */
+  function ptToMs(dateStr, timeStr) {
+    var d = String(dateStr || "").split("-").map(Number), t = String(timeStr || "").split(":").map(Number);
+    if (d.length !== 3 || t.length < 2 || d.some(isNaN) || t.some(isNaN)) return NaN;
+    var wall = Date.UTC(d[0], d[1] - 1, d[2], t[0], t[1]);
+    return wall - ptOffsetMs(wall - ptOffsetMs(wall));
+  }
+  function ptDateVal(ms) { var p = tzParts(ms, PT_TZ); return p.year + "-" + p.month + "-" + p.day; }
+  function ptTimeVal(ms) { var p = tzParts(ms, PT_TZ); return pad2(+p.hour % 24) + ":" + p.minute; }
+  function fmtPT(ms) { try { return new Date(ms).toLocaleString("en-US", { timeZone: PT_TZ, weekday: "short", month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" }) + " PT"; } catch (e) { return ""; } }
+  function fmtLocal(ms) { try { return new Date(ms).toLocaleString(undefined, { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZoneName: "short" }); } catch (e) { return ""; } }
+  function viewerIsPT(ms) { return ptOffsetMs(ms) === -new Date(ms).getTimezoneOffset() * 60000; }
+  /** "17d 04h 12m" / "4h 12m 05s" / "12m 05s" */
+  function cdText(ms) {
+    if (ms <= 0) return "";
+    var s = Math.floor(ms / 1000), d = Math.floor(s / 86400), h = Math.floor((s % 86400) / 3600), m = Math.floor((s % 3600) / 60), sec = s % 60;
+    if (d > 0) return d + "d " + pad2(h) + "h " + pad2(m) + "m";
+    if (h > 0) return h + "h " + pad2(m) + "m " + pad2(sec) + "s";
+    return m + "m " + pad2(sec) + "s";
+  }
   function list(v) { if (!v) return []; return Array.isArray(v) ? v.filter(function (x) { return x != null; }) : Object.keys(v).sort(function (a, b) { return Number(a) - Number(b); }).map(function (k) { return v[k]; }).filter(function (x) { return x != null; }); }
   function plural(n, w) { return n + " " + w + (n === 1 ? "" : "s"); }
   function signed(n) { n = Number(n) || 0; return (n > 0 ? "+" : n < 0 ? "\u2212" : "") + Math.abs(n); }
@@ -491,6 +520,40 @@
     return '<header class="dy-head"><div class="dy-head-row"><h1 class="dy-title">' + esc(m.name) + '</h1><span class="dy-chip dy-chip-st dy-st-' + esc(m.status) + '">' + esc(statusLabel(m.status)) + "</span></div>" +
       '<p class="dy-head-sub">' + plural(gymList().length, "Gym") + " \u00b7 " + roundsOf(m) + "-round draft \u00b7 Season " + esc(m.season || SEASON.season) + (myMember() ? " \u00b7 You: <strong>" + esc(myMember().gym) + "</strong>" : "") + "</p></header>";
   }
+  function schedBannerHtml() {
+    var m = meta(); if (m.status !== "lobby") return "";
+    var at = Number(m.draftAt) || 0;
+    if (!at) return isCommish() ? '<div class="dy-sched dy-sched-none"><span class="dy-sched-k">Draft time not set</span><button type="button" class="lg-link dy-sched-set" data-act="sched-open">Set the draft date and time →</button></div>' : "";
+    var left = at - serverNow(), due = left <= 0, enough = gymList().length + aiTarget() >= 2;
+    var sub = due ? (enough ? "Starting as soon as a coach has this page open." : "Waiting for at least 2 Gyms to join.") : "Starts automatically. No one has to press Start.";
+    return '<div class="dy-sched' + (due ? " dy-sched-due" : "") + '" id="dy-sched" role="timer" aria-live="off"><span class="dy-sched-k" id="dy-sched-k">' + (due ? "Draft time" : "Draft starts in") + '</span>' +
+      '<strong class="dy-sched-cd" data-dcd="' + at + '">' + (due ? "Draft starting…" : cdText(left)) + "</strong>" +
+      '<span class="dy-sched-when">' + esc(fmtPT(at)) + "</span>" +
+      (viewerIsPT(at) ? "" : '<span class="dy-sched-local">Your time: ' + esc(fmtLocal(at)) + "</span>") +
+      '<span class="dy-sched-s" id="dy-sched-s">' + sub + "</span>" +
+      (isCommish() ? '<button type="button" class="lg-link dy-sched-set" data-act="sched-open">Change draft time</button>' : "") + "</div>";
+  }
+  function schedEditorHtml() {
+    var m = meta(), at = Number(m.draftAt) || 0;
+    return '<div class="dy-card dy-sched-edit" id="dy-sched-edit"><h3>Draft date and time</h3><p class="dy-fine">Pacific time (PT). Everyone sees it in their own time too. At that moment the draft starts by itself, exactly like pressing Start.</p>' +
+      '<div class="dy-grid2"><label class="dy-field"><span>Date (PT)</span><input id="dy-sched-date" type="date" value="' + (at ? ptDateVal(at) : "") + '" /></label>' +
+      '<label class="dy-field"><span>Time (PT)</span><input id="dy-sched-time" type="time" step="60" value="' + (at ? ptTimeVal(at) : "21:00") + '" /></label></div>' +
+      '<div class="dy-row2"><button type="button" class="lg-btn" data-act="sched-save">' + (at ? "Update draft time" : "Schedule draft") + "</button>" + (at ? '<button type="button" class="lg-btn lg-btn-ghost" data-act="sched-clear">Clear</button>' : "") + "</div>" +
+      '<p class="lg-status" id="dy-sched-status" role="status"></p></div>';
+  }
+  function saveSchedule() {
+    var dv = ($("dy-sched-date") || {}).value, tv = ($("dy-sched-time") || {}).value;
+    if (!dv || !tv) return setStatus("dy-sched-status", "Pick a date and a time.", "err");
+    var ms = ptToMs(dv, tv);
+    if (!(ms > 0)) return setStatus("dy-sched-status", "That date or time doesn't look right.", "err");
+    if (ms <= serverNow() + 60000) return setStatus("dy-sched-status", "Pick a time at least a minute from now.", "err");
+    if (ms > serverNow() + 365 * 86400000) return setStatus("dy-sched-status", "Pick a time within the next year.", "err");
+    setStatus("dy-sched-status", "Saving…");
+    LREF().child("meta/draftAt").set(ms).then(function () { flash("Draft scheduled for " + fmtPT(ms) + ".", "ok"); }).catch(function () { setStatus("dy-sched-status", "Couldn't save the draft time. The draft may have started.", "err"); });
+  }
+  function clearSchedule() {
+    LREF().child("meta/draftAt").remove().then(function () { flash("Draft time cleared. Start the draft by hand when you're ready.", "ok"); }).catch(function () { setStatus("dy-sched-status", "Couldn't clear the draft time.", "err"); });
+  }
   function msgHtml() { return ui.msg ? '<p class="dy-msg dy-msg-' + (ui.msg.kind || "ok") + '" role="status">' + esc(ui.msg.text) + "</p>" : ""; }
   function flash(text, kind) { ui.msg = { text: text, kind: kind }; render(); clearTimeout(flash._t); flash._t = setTimeout(function () { ui.msg = null; render(); }, 4000); }
 
@@ -646,10 +709,13 @@
       if (isCommish()) {
         h += '<div class="dy-aistep"><div><strong>A.I. Gyms</strong><span class="dy-fine">Fill open seats (' + maxAi + " open). A.I. Gyms draft best available and hold their roster.</span></div>" +
           '<div class="dy-stepper" role="group" aria-label="A.I. Gyms"><button type="button" class="dy-step" data-act="ai-dec" aria-label="Fewer A.I. Gyms"' + (ai <= 0 ? " disabled" : "") + '>\u2212</button><span class="dy-step-n" id="dy-ai-count">' + ai + '</span><button type="button" class="dy-step" data-act="ai-inc" aria-label="More A.I. Gyms"' + (ai >= maxAi ? " disabled" : "") + ">+</button></div></div>";
-        h += '<div class="dy-row2"><button type="button" class="lg-btn lg-btn-ghost" data-act="shuffle">Shuffle order</button><button type="button" class="lg-btn dy-btn-big" data-act="start"' + (total < 2 ? " disabled" : "") + ">Start draft" + (ai ? " vs " + ai + " A.I." : "") + "</button></div>" +
-          (total < 2 ? '<p class="dy-fine">You need at least 2 Gyms. Add A.I. Gyms above or share the invite link from the League tab.</p>' : solo ? '<p class="dy-fine">Nothing starts until you press Start. There\'s no pick clock when it\'s just you.</p>' : '<p class="dy-fine">Everyone gets a 1-minute head start after you press Start.</p>');
-      } else h += (ai ? '<p class="dy-fine">The commissioner is adding ' + plural(ai, "A.I. Gym") + ".</p>" : "") + '<p class="dy-note">Waiting for the commissioner to start the draft.</p>';
-      return h + '<p class="lg-status" id="dy-start-status" role="status"></p></div>';
+        var sched = Number(m.draftAt) > 0;
+        h += '<div class="dy-row2"><button type="button" class="lg-btn lg-btn-ghost" data-act="shuffle">Shuffle order</button><button type="button" class="lg-btn dy-btn-big" data-act="start"' + (total < 2 ? " disabled" : "") + ">" + (sched ? "Start draft now" : "Start draft") + (ai ? " vs " + ai + " A.I." : "") + "</button></div>" +
+          (total < 2 ? '<p class="dy-fine">You need at least 2 Gyms. Add A.I. Gyms above or share the invite link from the League tab.</p>' : sched ? '<p class="dy-fine">Scheduled for ' + esc(fmtPT(Number(m.draftAt))) + '. It starts by itself then; "Start draft now" is a backup. Everyone gets a 1-minute head start.</p>' : solo ? '<p class="dy-fine">Nothing starts until you press Start. There\'s no pick clock when it\'s just you.</p>' : '<p class="dy-fine">Everyone gets a 1-minute head start after you press Start.</p>');
+      } else h += (ai ? '<p class="dy-fine">The commissioner is adding ' + plural(ai, "A.I. Gym") + ".</p>" : "") + (Number(m.draftAt) > 0 ? '<p class="dy-note">The draft starts automatically ' + esc(fmtPT(Number(m.draftAt))) + (viewerIsPT(Number(m.draftAt)) ? "" : " (" + esc(fmtLocal(Number(m.draftAt))) + " your time)") + '. Have this page open a few minutes early.</p>' : '<p class="dy-note">Waiting for the commissioner to start the draft.</p>');
+      h += '<p class="lg-status" id="dy-start-status" role="status"></p></div>';
+      if (isCommish()) h += schedEditorHtml();
+      return h;
     }
     var ds = draftState(); if (!ds) return '<p class="lg-muted">Loading draft\u2026</p>';
     if (ds.complete) return '<div class="dy-card"><h2 class="dy-h2">Draft complete</h2><p class="dy-fine">' + ds.log.length + " picks. Free agency is open: drop and add from the Free Agents tab.</p></div>" + boardHtml(ds);
@@ -770,7 +836,7 @@
     if (!TABS.some(function (t) { return t[0] === ui.tab; })) ui.tab = defaultTab();
     var body = ui.tab === "standings" ? standingsHtml() : ui.tab === "gym" ? myGymHtml() : ui.tab === "fa" ? faHtml() : ui.tab === "draft" ? draftHtml() : ui.tab === "matchups" && SEED.matchups === true ? matchupsHtml() : leagueTabHtml();
     var pre = !me && ui.tab !== "league" && ui.tab !== "gym" ? '<div class="dy-signin-strip">' + accountHtml() + "</div>" : "";
-    return headerHtml() + msgHtml() + pre + '<div class="dy-panel" id="dy-panel">' + body + "</div>" + tabBarHtml() + swapSheetHtml();
+    return headerHtml() + msgHtml() + schedBannerHtml() + pre + '<div class="dy-panel" id="dy-panel">' + body + "</div>" + tabBarHtml() + swapSheetHtml();
   }
   function focusedInput() { var a = document.activeElement; return a && app.contains(a) && (a.tagName === "INPUT" || a.tagName === "SELECT") && a.type !== "checkbox" ? a : null; }
   // Re-renders replace innerHTML; keep anything a coach has typed (or picked) and the caret.
@@ -876,22 +942,34 @@
   /** rounds to show: lobby leagues always start a 20-round draft; a draft already underway keeps what it was started with */
   function roundsOf(m) { return m.status === "lobby" ? D.DRAFT_ROUNDS : esc(Number(m.rounds) || D.DRAFT_ROUNDS); }
   function rnd() { var a = new Uint32Array(1); crypto.getRandomValues(a); return a[0] / 4294967296; }
-  function startDraft() {
+  var startBusy = false, autoStartBackoff = 0;
+  /** manual (Start button) or auto (scheduled time reached; any coach's page, rules allow it only once meta/draftAt has passed) */
+  function startDraft(auto) {
     var gl = gymList(), m = meta(), ai = aiTarget();
-    if (gl.length + ai < 2) return;
-    var order = gl.map(function (g) { return g.tid; }), rounds = D.DRAFT_ROUNDS, clock = Number(m.clock) || 120; // always 20 rounds, whatever an older league had saved
-    var botSeats = [], taken = seats();
-    for (var i = 1; i <= (Number(m.maxCoaches) || 2) && botSeats.length < ai; i++) { var sid = D.seatId(i); if (!taken[sid]) botSeats.push(sid); }
-    var newBots = botSeats.length ? D.makeAiGyms(botSeats, rnd) : null;
-    // coaches keep their relative order; each A.I. gym drops into a random spot
-    botSeats.forEach(function (sid) { order.splice(Math.floor(rnd() * (order.length + 1)), 0, sid); });
-    var turns = D.snakeTurns(order, rounds), solo = gl.length === 1 && botSeats.length > 0;
-    var dm = { status: "drafting", order: order, turns: turns, pickIndex: 0, total: turns.length, rounds: rounds, clock: clock, deadline: serverNow() + WARMUP_MS + clock * 1000, startedAt: sv() };
-    if (solo) dm.noClock = true;
-    var p = { draft: { meta: dm }, "meta/status": "drafting", "meta/rounds": rounds };
-    if (newBots) p.bots = newBots;
-    setStatus("dy-start-status", "Starting\u2026");
-    LREF().update(p).then(function () { ui.tab = "draft"; render(); }).catch(function () { setStatus("dy-start-status", "Couldn't start the draft. Try again.", "err"); });
+    if (gl.length + ai < 2 || startBusy || m.status !== "lobby" || draft()) return Promise.resolve(false);
+    var plan = D.draftStartPlan({ order: gl.map(function (g) { return g.tid; }), maxCoaches: m.maxCoaches, taken: seats(), ai: ai, clock: m.clock, rand: rnd }); // always 20 rounds, whatever an older league had saved
+    var dm = { status: "drafting", order: plan.order, turns: plan.turns, pickIndex: 0, total: plan.total, rounds: plan.rounds, clock: plan.clock, deadline: serverNow() + WARMUP_MS + plan.clock * 1000, startedAt: sv() };
+    if (plan.solo) dm.noClock = true;
+    var p = { draft: { meta: dm }, "meta/status": "drafting" };
+    if (Number(m.rounds) !== plan.rounds || isCommish()) p["meta/rounds"] = plan.rounds;
+    if (plan.bots) p.bots = plan.bots;
+    startBusy = true;
+    if (!auto) setStatus("dy-start-status", "Starting\u2026");
+    return LREF().update(p).then(function () { startBusy = false; ui.tab = "draft"; render(); return true; }).catch(function () {
+      startBusy = false;
+      if (auto) autoStartBackoff = serverNow() + 4000 + JITTER; else setStatus("dy-start-status", "Couldn't start the draft. Try again.", "err");
+      return false;
+    });
+  }
+  /** scheduled draft: the commissioner's page fires right at the time, other coaches' pages back it up a few seconds later.
+   *  The database rules make the start happen exactly once (the draft node can only be created while it doesn't exist). */
+  function autoStartTick() {
+    var m = meta();
+    if (!myMember() || startBusy || !D.draftDue(m, serverNow() - 300)) return;
+    if (gymList().length + aiTarget() < 2) return;
+    var now = serverNow(), at = Number(m.draftAt), wait = isCommish() ? 300 : 1800 + JITTER;
+    if (now < at + wait || now < autoStartBackoff) return;
+    startDraft(true);
   }
   function shuffleOrder() {
     var o = gymList().map(function (g) { return g.tid; });
@@ -910,6 +988,12 @@
     var t = $("dy-timer"), ds = MODE === "league" && L.data ? draftState() : null;
     if (t && ds) { var left = ds.dm.deadline - serverNow(); t.textContent = left > 0 ? dur(left) : "0:00"; t.classList.toggle("low", left < 10000); }
     Array.prototype.forEach.call(document.querySelectorAll("[data-cd]"), function (el) { el.textContent = dur(Number(el.getAttribute("data-cd")) - serverNow()); });
+    Array.prototype.forEach.call(document.querySelectorAll("[data-dcd]"), function (el) {
+      var left = Number(el.getAttribute("data-dcd")) - serverNow();
+      if (left > 0) { el.textContent = cdText(left); return; }
+      if (!el.parentNode.classList.contains("dy-sched-due")) { if (focusedInput()) { el.textContent = "Draft starting\u2026"; el.parentNode.classList.add("dy-sched-due"); } else render(); }
+    });
+    if (MODE === "league" && L.data && meta().status === "lobby") autoStartTick();
     if (!ds || ds.complete || meta().status !== "drafting" || !myMember() || pending || !poolReady) return;
     var now = serverNow(), mine = ds.onClock === myTid();
     if (mine && lastTurnBuzz !== ds.idx) { lastTurnBuzz = ds.idx; try { if (navigator.vibrate) navigator.vibrate(150); } catch (e) {} }
@@ -955,7 +1039,10 @@
     if (act === "join") return joinLeague();
     if (act === "leave") { if (confirm("Leave this league?")) leaveLeague(); return; }
     if (act === "kick") { if (!confirm("Remove this coach?")) return; var p = {}; p["members/" + b.getAttribute("data-uid")] = null; p["seats/" + b.getAttribute("data-tid")] = null; p["kicked/" + b.getAttribute("data-uid")] = true; LREF().update(p).catch(function () { flash("Couldn't remove that coach.", "err"); }); return; }
-    if (act === "start") return startDraft();
+    if (act === "start") return startDraft(false);
+    if (act === "sched-open") { if (ui.tab !== "draft") setTab("draft"); setTimeout(function () { var ed = $("dy-sched-edit"); if (ed) ed.scrollIntoView({ behavior: "smooth", block: "center" }); }, 30); return; }
+    if (act === "sched-save") return saveSchedule();
+    if (act === "sched-clear") { if (confirm("Clear the scheduled draft time?")) clearSchedule(); return; }
     if (act === "shuffle") return shuffleOrder();
     if (act === "copy") { var inp = $("dy-link"); var done = function () { setStatus("dy-copy-status", "Link copied.", "ok"); }; if (navigator.clipboard) navigator.clipboard.writeText(inp.value).then(done, function () { inp.select(); document.execCommand("copy"); done(); }); else { inp.select(); document.execCommand("copy"); done(); } return; }
     if (act === "share") { navigator.share({ title: meta().name + " \u00b7 Dynasty League", text: "Join my Garcia Report Dynasty League and claim a gym:", url: absLeagueUrl(L.code) }).catch(function () {}); return; }
@@ -1013,7 +1100,12 @@
     initFirebase();
     watchAuth(afterAuth);
     if (MODE === "league" && CODE_RE.test(L.code)) {
-      LREF().on("value", function (s) { L.data = s.val(); L.loaded = true; render(); }, function () { L.loaded = true; L.data = null; render(); });
+      LREF().on("value", function (s) {
+        var was = L.data && L.data.meta ? L.data.meta.status : null;
+        L.data = s.val(); L.loaded = true;
+        if (was === "lobby" && L.data && L.data.meta && L.data.meta.status === "drafting") ui.tab = "draft";
+        render();
+      }, function () { L.loaded = true; L.data = null; render(); });
       rdb.ref("dynastyLocks").on("value", function (s) { LOCKS = s.val() || {}; render(); });
     }
     setInterval(tick, 500);
