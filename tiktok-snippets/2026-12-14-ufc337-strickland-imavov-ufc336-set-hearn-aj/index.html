@@ -314,6 +314,12 @@
   </script>
   <script src="/assets/pwa.js?v=20261210" defer></script>
   
+  <script>/* owner-skipgc: never count the owner's own visits (sticky, any device/PWA) */
+  (function(){try{var K="tgrPickemName",S="skipgc";function own(n){return String(n||"").replace(/^\s+|\s+$/g,"").toLowerCase()==="thegarciareport";}
+  function mark(){try{localStorage.setItem(S,"t");}catch(e){}}
+  if(own(localStorage.getItem(K)))mark();
+  var o=Storage.prototype.setItem;Storage.prototype.setItem=function(k,v){var r=o.apply(this,arguments);try{if(this===window.localStorage&&k===K&&own(v))mark();}catch(e){}return r;};
+  }catch(e){}})();</script>
   <script data-goatcounter="https://thegarciareport.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
 </body>
 </html>
