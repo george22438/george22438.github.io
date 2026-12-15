@@ -86,7 +86,7 @@
     if (champ) {
       return '<div class="dy-champ" role="status"><span class="dy-champ-cup" aria-hidden="true">\uD83C\uDFC6</span><div><strong>' + esc(SEASON.season) + ' Champion</strong><span class="dy-champ-gym">' + esc(champ.gym) + '</span><span class="dy-champ-sub">Coach ' + esc(champ.coach) + " \u00b7 " + esc(signed(champ.pts)) + " pts</span></div></div>";
     }
-    if (now < st) return '<div class="dy-season"><span class="dy-season-k">Season ' + esc(SEASON.season) + ' starts in</span><strong class="dy-cd" data-cd="' + st + '">' + dur(st - now) + '</strong><span class="dy-season-s">Points count from Jan 1, ' + esc(SEASON.season) + '. Build your gym now.</span></div>';
+    if (now < st) return '<div class="dy-season"><span class="dy-season-k">Season ' + esc(SEASON.season) + ' starts in</span><strong class="dy-cd" data-cd="' + st + '">' + dur(st - now) + '</strong><span class="dy-season-s">Points count from Jan 1, ' + esc(SEASON.season) + '. Build your Gym now.</span></div>';
     if (en && now < en) return '<div class="dy-season"><span class="dy-season-k">Season ' + esc(SEASON.season) + ' ends in</span><strong class="dy-cd" data-cd="' + en + '">' + dur(en - now) + '</strong><span class="dy-season-s">Ends after ' + esc(SEASON.seasonEndLabel || "UFC's last card of the year") + ".</span></div>";
     if (en && now >= en) return '<div class="dy-season"><span class="dy-season-k">Season ' + esc(SEASON.season) + ' is over</span><strong>Champion being crowned</strong></div>';
     return '<div class="dy-season dy-season-live"><span class="dy-season-k">Season ' + esc(SEASON.season) + ' is live</span><strong>Most points wins</strong><span class="dy-season-s">Ends after ' + esc(SEASON.seasonEndLabel || "UFC's last card of the year") + ".</span></div>";
@@ -95,10 +95,10 @@
     return '<div class="dy-card dy-rules"><h3>Scoring</h3><ul class="dy-rule-list">' + D.RULES.map(function (r) {
       return '<li><span>' + esc(r.label) + '</span><strong class="' + (r.pts > 0 ? "dy-pos" : r.pts < 0 ? "dy-neg" : "") + '">' + signed(r.pts) + "</strong></li>";
     }).join("") + "</ul>" +
-      '<p class="dy-fine">Every fight a fighter on your gym has counts, UFC and boxing. Points go to the gym that had the fighter when the fight happened; dropping him later doesn\'t remove them. Totals can go negative.</p>' +
-      '<p class="dy-fine">Season ' + esc(SEASON.season) + ": cards from Jan 1 through " + esc(SEASON.seasonEndLabel || "UFC's last card of the year") + ". Most points wins the championship. It's a dynasty: gyms keep their fighters next season and points reset.</p>" +
+      '<p class="dy-fine">Every fight a fighter on your Gym has counts, UFC and boxing. Points go to the Gym that had the fighter when the fight happened; dropping him later doesn\'t remove them. Totals can go negative.</p>' +
+      '<p class="dy-fine">Season ' + esc(SEASON.season) + ": cards from Jan 1 through " + esc(SEASON.seasonEndLabel || "UFC's last card of the year") + ". Most points wins the championship. It's a dynasty: Gyms keep their fighters next season and points reset.</p>" +
       matchupsRulesNote() +
-      '<p class="dy-fine">Free agency: any fighter not on a gym is a free agent. Drop and add any time you have an open spot (20 max). Fighters lock when their card starts and unlock once results are in.</p></div>';
+      '<p class="dy-fine">Free agency: any fighter not on a Gym is a free agent. Drop and add any time you have an open spot (20 max). Fighters lock when their card starts and unlock once results are in.</p></div>';
   }
 
   // ---------- Firebase + account (same username + PIN as Pick'em / Fantasy)
@@ -302,8 +302,8 @@
   function openDynastyManage(b) {
     var code = b.getAttribute("data-code"), kind = b.getAttribute("data-kind");
     var name = "<strong>" + esc(b.getAttribute("data-name")) + "</strong>";
-    if (kind === "ai") openDySheet({ title: "Delete this A.I. league?", body: name + " will be deleted, with its draft, gyms and season, and your dynasty spot freed. This can't be undone.", confirm: "Delete league", run: function () { return deleteDynastyLeague(code); } });
-    else if (kind === "commish") openDySheet({ title: "Delete this league for everyone?", body: "You're the commissioner of " + name + ". Deleting it removes the league, its draft, every gym and the whole season <strong>for every coach</strong>, and frees everyone's dynasty spot. This can't be undone.", confirm: "Delete league for everyone", run: function () { return deleteDynastyLeague(code); } });
+    if (kind === "ai") openDySheet({ title: "Delete this A.I. league?", body: name + " will be deleted, with its draft, Gyms and season, and your dynasty spot freed. This can't be undone.", confirm: "Delete league", run: function () { return deleteDynastyLeague(code); } });
+    else if (kind === "commish") openDySheet({ title: "Delete this league for everyone?", body: "You're the commissioner of " + name + ". Deleting it removes the league, its draft, every Gym and the whole season <strong>for every coach</strong>, and frees everyone's dynasty spot. This can't be undone.", confirm: "Delete league for everyone", run: function () { return deleteDynastyLeague(code); } });
     else if (kind === "leave") openDySheet({ title: "Leave this league?", body: "You'll leave " + name + " and your dynasty spot is freed. The league stays for the other coaches.", confirm: "Leave league", run: function () { return leaveDynastyFromList(code); } });
   }
 
@@ -324,18 +324,18 @@
     var coachOpts = []; for (var i = 2; i <= D.MAX_COACHES; i++) coachOpts.push([i, i + " coaches"]);
     return '<div class="dy-card" id="dy-create"><h2 class="dy-h2">Start a dynasty league</h2>' +
       '<label class="dy-field"><span>League name</span><input id="dy-lname" type="text" maxlength="32" placeholder="e.g. Fresno Fight Club" /></label>' +
-      '<label class="dy-field"><span>Your gym name</span><input id="dy-gname" type="text" maxlength="24" placeholder="e.g. Body Shot Barn" /></label>' +
+      '<label class="dy-field"><span>Your Gym name</span><input id="dy-gname" type="text" maxlength="24" placeholder="e.g. Body Shot Barn" /></label>' +
       '<div class="dy-grid2">' + selectHtml("dy-coaches", "Max coaches", coachOpts, 8) +
       selectHtml("dy-clock", "Pick clock", D.CLOCK_CHOICES.map(function (c) { return [c, c + " sec"]; }), 120) + "</div>" +
-      '<p class="dy-fine">20-round draft, gyms hold 20 fighters. The draft ends when every gym has 20.</p>' +
+      '<p class="dy-fine">20-round draft, Gyms hold 20 fighters. The draft ends when every Gym has 20.</p>' +
       '<button type="button" class="lg-btn dy-btn-big" data-act="create-league">Create league</button><p class="lg-status" id="dy-create-status" role="status"></p></div>' +
       '<div class="dy-card"><h2 class="dy-h2">Have a code?</h2><div class="lg-row"><input id="dy-code" type="text" maxlength="10" autocapitalize="characters" placeholder="League code" /><button type="button" class="lg-btn" data-act="goto-code">Open</button></div><p class="lg-status" id="dy-code-status" role="status"></p></div>';
   }
   function aiFormHtml() {
-    var aiOpts = []; for (var i = 1; i <= D.MAX_COACHES - 1; i++) aiOpts.push([i, plural(i, "A.I. gym")]);
-    return '<div class="dy-card dy-aicard" id="dy-ai"><h2 class="dy-h2">Play against A.I.</h2><p class="dy-fine">No friends needed: draft against A.I. gyms right now. No pick clock when it\'s just you. A.I. gyms score like everyone else and keep their rosters all season.</p>' +
-      '<label class="dy-field"><span>Your gym name</span><input id="dy-ai-gym" type="text" maxlength="24" placeholder="e.g. Iron Chin Academy" /></label>' +
-      selectHtml("dy-ai-n", "Opponents", aiOpts, 7) + '<p class="dy-fine">20-round draft, gyms hold 20 fighters. The draft ends when every gym has 20.</p>' +
+    var aiOpts = []; for (var i = 1; i <= D.MAX_COACHES - 1; i++) aiOpts.push([i, plural(i, "A.I. Gym")]);
+    return '<div class="dy-card dy-aicard" id="dy-ai"><h2 class="dy-h2">Play against A.I.</h2><p class="dy-fine">No friends needed: draft against A.I. Gyms right now. No pick clock when it\'s just you. A.I. Gyms score like everyone else and keep their rosters all season.</p>' +
+      '<label class="dy-field"><span>Your Gym name</span><input id="dy-ai-gym" type="text" maxlength="24" placeholder="e.g. Iron Chin Academy" /></label>' +
+      selectHtml("dy-ai-n", "Opponents", aiOpts, 7) + '<p class="dy-fine">20-round draft, Gyms hold 20 fighters. The draft ends when every Gym has 20.</p>' +
       '<button type="button" class="lg-btn dy-btn-big" data-act="create-ai">Play against A.I.</button><p class="lg-status" id="dy-ai-status" role="status"></p></div>';
   }
   function hubHtml() {
@@ -489,18 +489,18 @@
   function headerHtml() {
     var m = meta();
     return '<header class="dy-head"><div class="dy-head-row"><h1 class="dy-title">' + esc(m.name) + '</h1><span class="dy-chip dy-chip-st dy-st-' + esc(m.status) + '">' + esc(statusLabel(m.status)) + "</span></div>" +
-      '<p class="dy-head-sub">' + plural(gymList().length, "gym") + " \u00b7 " + roundsOf(m) + "-round draft \u00b7 Season " + esc(m.season || SEASON.season) + (myMember() ? " \u00b7 You: <strong>" + esc(myMember().gym) + "</strong>" : "") + "</p></header>";
+      '<p class="dy-head-sub">' + plural(gymList().length, "Gym") + " \u00b7 " + roundsOf(m) + "-round draft \u00b7 Season " + esc(m.season || SEASON.season) + (myMember() ? " \u00b7 You: <strong>" + esc(myMember().gym) + "</strong>" : "") + "</p></header>";
   }
   function msgHtml() { return ui.msg ? '<p class="dy-msg dy-msg-' + (ui.msg.kind || "ok") + '" role="status">' + esc(ui.msg.text) + "</p>" : ""; }
   function flash(text, kind) { ui.msg = { text: text, kind: kind }; render(); clearTimeout(flash._t); flash._t = setTimeout(function () { ui.msg = null; render(); }, 4000); }
 
   function joinHtml() {
     var m = meta(), gl = gymList();
-    if (!me) return '<div class="dy-card dy-join"><h2 class="dy-h2">Join ' + esc(m.name) + "</h2><p>Sign in with your Pick'em username and PIN to claim a gym.</p></div>" + accountHtml();
+    if (!me) return '<div class="dy-card dy-join"><h2 class="dy-h2">Join ' + esc(m.name) + "</h2><p>Sign in with your Pick'em username and PIN to claim a Gym.</p></div>" + accountHtml();
     if (m.status !== "lobby") return '<div class="dy-card dy-join"><p>This league has already drafted. You can follow along, but only its coaches can make moves.</p></div>';
     if (gl.length >= m.maxCoaches) return '<div class="dy-card dy-join"><p>This league is full (' + m.maxCoaches + " coaches).</p></div>";
     if ((LD().kicked || {})[me.uid]) return '<div class="dy-card dy-join"><p>The commissioner removed you from this league.</p></div>';
-    return '<div class="dy-card dy-join"><h2 class="dy-h2">Join ' + esc(m.name) + '</h2><p class="dy-fine">' + gl.length + " of " + m.maxCoaches + ' coaches so far. Name your gym to claim a spot.</p><label class="dy-field"><span>Your gym name</span><input id="dy-join-gym" type="text" maxlength="24" placeholder="e.g. Southpaw Society" /></label><button type="button" class="lg-btn dy-btn-big" data-act="join">Join league</button><p class="lg-status" id="dy-join-status" role="status"></p></div>';
+    return '<div class="dy-card dy-join"><h2 class="dy-h2">Join ' + esc(m.name) + '</h2><p class="dy-fine">' + gl.length + " of " + m.maxCoaches + ' coaches so far. Name your Gym to claim a spot.</p><label class="dy-field"><span>Your Gym name</span><input id="dy-join-gym" type="text" maxlength="24" placeholder="e.g. Southpaw Society" /></label><button type="button" class="lg-btn dy-btn-big" data-act="join">Join league</button><p class="lg-status" id="dy-join-status" role="status"></p></div>';
   }
 
   // Standings
@@ -534,7 +534,7 @@
     var sc = seasonScores()[tid] || {};
     var h = '<div class="dy-card dy-gymhead">' + (ui.editGym ?
       '<label class="dy-field"><span>Gym name</span><input id="dy-gym-name" type="text" maxlength="24" value="' + esc(mm.gym) + '" /></label><div class="dy-row2"><button type="button" class="lg-btn" data-act="save-gym">Save</button><button type="button" class="lg-btn lg-btn-ghost" data-act="cancel-gym">Cancel</button></div><p class="lg-status" id="dy-gym-status"></p>' :
-      '<div class="dy-gymtitle"><h2>' + esc(mm.gym) + '</h2><button type="button" class="dy-iconbtn" data-act="edit-gym" aria-label="Rename gym">\u270E</button></div>') +
+      '<div class="dy-gymtitle"><h2>' + esc(mm.gym) + '</h2><button type="button" class="dy-iconbtn" data-act="edit-gym" aria-label="Rename Gym">\u270E</button></div>') +
       '<div class="dy-meter" aria-label="' + ro.length + ' of ' + D.MAX_ROSTER + ' roster spots"><span style="width:' + Math.min(100, Math.round((ro.length / D.MAX_ROSTER) * 100)) + '%"></span></div>' +
       '<div class="dy-gymstats"><span><strong>' + ro.length + "</strong>/" + D.MAX_ROSTER + " fighters</span><span><strong>" + signed(sc.pts || 0) + "</strong> pts</span><span><strong>" + (sc.w || 0) + "-" + (sc.l || 0) + "</strong> W-L</span></div></div>";
     if (!canMove()) h += '<p class="dy-note">' + (meta().status === "lobby" ? "Your roster fills in the draft. Adds and drops open once the draft is done." : "Draft in progress. Adds and drops open once the draft is done.") + "</p>";
@@ -566,7 +566,7 @@
       }
       return fighterRowHtml(f, { right: right });
     }).join("");
-    return '<p class="dy-count">' + plural(rows.length, "free agent") + (full ? ' \u00b7 <span class="dy-neg">Your gym is full (' + D.MAX_ROSTER + '). Swap to add.</span>' : "") + "</p>" +
+    return '<p class="dy-count">' + plural(rows.length, "free agent") + (full ? ' \u00b7 <span class="dy-neg">Your Gym is full (' + D.MAX_ROSTER + '). Swap to add.</span>' : "") + "</p>" +
       '<ul class="dy-flist">' + (shown || '<li class="dy-empty">No free agents match.</li>') + "</ul>" +
       (rows.length > ui.faLimit ? '<button type="button" class="lg-btn lg-btn-ghost dy-more" data-act="fa-more">Show more (' + (rows.length - ui.faLimit) + ")</button>" : "");
   }
@@ -577,7 +577,7 @@
       var li = lockInfo(g.id);
       return fighterRowHtml(g, { right: li && li.locked ? '<span class="dy-lockmsg">Locked</span>' : '<button type="button" class="dy-btn dy-btn-red" data-act="swap-yes" data-fid="' + esc(g.id) + '">Drop</button>' });
     }).join("");
-    return '<div class="dy-sheet-bg" data-act="swap-close"></div><div class="dy-sheet" role="dialog" aria-modal="true" aria-label="Swap fighters"><div class="dy-sheet-head"><strong>Add ' + esc(f.n) + '</strong><span>Your gym is full. Pick who to drop.</span><button type="button" class="dy-iconbtn" data-act="swap-close" aria-label="Close">\u2715</button></div><ul class="dy-flist">' + rows + "</ul></div>";
+    return '<div class="dy-sheet-bg" data-act="swap-close"></div><div class="dy-sheet" role="dialog" aria-modal="true" aria-label="Swap fighters"><div class="dy-sheet-head"><strong>Add ' + esc(f.n) + '</strong><span>Your Gym is full. Pick who to drop.</span><button type="button" class="dy-iconbtn" data-act="swap-close" aria-label="Close">\u2715</button></div><ul class="dy-flist">' + rows + "</ul></div>";
   }
   function faHtml() {
     var h = "";
@@ -640,15 +640,15 @@
     var m = meta(), gl = gymList();
     if (m.status === "lobby") {
       var ai = aiTarget(), humans = gl.length, total = humans + ai, maxAi = Math.max(0, (Number(m.maxCoaches) || 2) - humans), solo = humans === 1 && ai > 0;
-      var h = '<div class="dy-card"><h2 class="dy-h2">Live snake draft</h2><p>' + roundsOf(m) + " rounds, every gym ends with " + D.MAX_ROSTER + " fighters \u00b7 " + (solo ? "no pick clock (just you vs A.I.)" : esc(m.clock) + "-second pick clock") + " \u00b7 order snakes each round." + (solo ? "" : " When the clock runs out, the best available fighter is picked automatically.") + "</p>" +
+      var h = '<div class="dy-card"><h2 class="dy-h2">Live snake draft</h2><p>' + roundsOf(m) + " rounds, every Gym ends with " + D.MAX_ROSTER + " fighters \u00b7 " + (solo ? "no pick clock (just you vs A.I.)" : esc(m.clock) + "-second pick clock") + " \u00b7 order snakes each round." + (solo ? "" : " When the clock runs out, the best available fighter is picked automatically.") + "</p>" +
         '<h3>Draft order</h3><ol class="dy-order">' + gl.map(function (g) { return "<li><strong>" + esc(g.gym) + "</strong> <span class=\"lg-muted\">" + esc(g.name) + "</span></li>"; }).join("") +
-        (ai ? '<li class="dy-order-ai"><strong>+ ' + plural(ai, "A.I. gym") + '</strong> <span class="lg-muted">named and placed at random when the draft starts</span></li>' : "") + "</ol>";
+        (ai ? '<li class="dy-order-ai"><strong>+ ' + plural(ai, "A.I. Gym") + '</strong> <span class="lg-muted">named and placed at random when the draft starts</span></li>' : "") + "</ol>";
       if (isCommish()) {
-        h += '<div class="dy-aistep"><div><strong>A.I. gyms</strong><span class="dy-fine">Fill open seats (' + maxAi + " open). A.I. gyms draft best available and hold their roster.</span></div>" +
-          '<div class="dy-stepper" role="group" aria-label="A.I. gyms"><button type="button" class="dy-step" data-act="ai-dec" aria-label="Fewer A.I. gyms"' + (ai <= 0 ? " disabled" : "") + '>\u2212</button><span class="dy-step-n" id="dy-ai-count">' + ai + '</span><button type="button" class="dy-step" data-act="ai-inc" aria-label="More A.I. gyms"' + (ai >= maxAi ? " disabled" : "") + ">+</button></div></div>";
+        h += '<div class="dy-aistep"><div><strong>A.I. Gyms</strong><span class="dy-fine">Fill open seats (' + maxAi + " open). A.I. Gyms draft best available and hold their roster.</span></div>" +
+          '<div class="dy-stepper" role="group" aria-label="A.I. Gyms"><button type="button" class="dy-step" data-act="ai-dec" aria-label="Fewer A.I. Gyms"' + (ai <= 0 ? " disabled" : "") + '>\u2212</button><span class="dy-step-n" id="dy-ai-count">' + ai + '</span><button type="button" class="dy-step" data-act="ai-inc" aria-label="More A.I. Gyms"' + (ai >= maxAi ? " disabled" : "") + ">+</button></div></div>";
         h += '<div class="dy-row2"><button type="button" class="lg-btn lg-btn-ghost" data-act="shuffle">Shuffle order</button><button type="button" class="lg-btn dy-btn-big" data-act="start"' + (total < 2 ? " disabled" : "") + ">Start draft" + (ai ? " vs " + ai + " A.I." : "") + "</button></div>" +
-          (total < 2 ? '<p class="dy-fine">You need at least 2 gyms. Add A.I. gyms above or share the invite link from the League tab.</p>' : solo ? '<p class="dy-fine">Nothing starts until you press Start. There\'s no pick clock when it\'s just you.</p>' : '<p class="dy-fine">Everyone gets a 1-minute head start after you press Start.</p>');
-      } else h += (ai ? '<p class="dy-fine">The commissioner is adding ' + plural(ai, "A.I. gym") + ".</p>" : "") + '<p class="dy-note">Waiting for the commissioner to start the draft.</p>';
+          (total < 2 ? '<p class="dy-fine">You need at least 2 Gyms. Add A.I. Gyms above or share the invite link from the League tab.</p>' : solo ? '<p class="dy-fine">Nothing starts until you press Start. There\'s no pick clock when it\'s just you.</p>' : '<p class="dy-fine">Everyone gets a 1-minute head start after you press Start.</p>');
+      } else h += (ai ? '<p class="dy-fine">The commissioner is adding ' + plural(ai, "A.I. Gym") + ".</p>" : "") + '<p class="dy-note">Waiting for the commissioner to start the draft.</p>';
       return h + '<p class="lg-status" id="dy-start-status" role="status"></p></div>';
     }
     var ds = draftState(); if (!ds) return '<p class="lg-muted">Loading draft\u2026</p>';
@@ -662,9 +662,9 @@
     var m = meta(), gl = gymList(), lobby = m.status === "lobby";
     var h = "";
     if (!myMember()) h += joinHtml();
-    h += '<div class="dy-card dy-invite"><h2 class="dy-h2">Invite friends</h2><p class="dy-fine">Send this link. Friends sign in with their Pick\'em username and claim a gym' + (lobby ? "" : " (joining is closed once the draft starts)") + '.</p><div class="dy-code">' + esc(L.code) + '</div><input class="dy-link" id="dy-link" readonly value="' + esc(absLeagueUrl(L.code)) + '" aria-label="Invite link" /><div class="dy-row2"><button type="button" class="lg-btn" data-act="copy">Copy link</button>' + (navigator.share ? '<button type="button" class="lg-btn lg-btn-ghost" data-act="share">Share</button>' : "") + '</div><p class="lg-status" id="dy-copy-status" role="status"></p></div>';
+    h += '<div class="dy-card dy-invite"><h2 class="dy-h2">Invite friends</h2><p class="dy-fine">Send this link. Friends sign in with their Pick\'em username and claim a Gym' + (lobby ? "" : " (joining is closed once the draft starts)") + '.</p><div class="dy-code">' + esc(L.code) + '</div><input class="dy-link" id="dy-link" readonly value="' + esc(absLeagueUrl(L.code)) + '" aria-label="Invite link" /><div class="dy-row2"><button type="button" class="lg-btn" data-act="copy">Copy link</button>' + (navigator.share ? '<button type="button" class="lg-btn lg-btn-ghost" data-act="share">Share</button>' : "") + '</div><p class="lg-status" id="dy-copy-status" role="status"></p></div>';
     h += '<div class="dy-card"><h3>Settings</h3>';
-    if (lobby && isCommish()) h += '<div class="dy-grid2">' + selectHtml("dy-set-clock", "Pick clock", D.CLOCK_CHOICES.map(function (c) { return [c, c + " sec"]; }), m.clock) + '</div><p class="dy-fine">20-round draft, gyms hold 20 fighters. Max ' + m.maxCoaches + " coaches. Settings lock when the draft starts.</p>";
+    if (lobby && isCommish()) h += '<div class="dy-grid2">' + selectHtml("dy-set-clock", "Pick clock", D.CLOCK_CHOICES.map(function (c) { return [c, c + " sec"]; }), m.clock) + '</div><p class="dy-fine">20-round draft, Gyms hold 20 fighters. Max ' + m.maxCoaches + " coaches. Settings lock when the draft starts.</p>";
     else h += '<ul class="dy-mini"><li>Coaches: ' + gl.length + " of " + esc(m.maxCoaches) + "</li><li>Draft: " + roundsOf(m) + " rounds, " + esc(m.clock) + "-second clock</li><li>Roster max: " + D.MAX_ROSTER + " fighters</li><li>Commissioner: " + esc(m.commishName) + "</li></ul>";
     h += "</div>";
     h += '<div class="dy-card"><h3>Coaches</h3><ul class="dy-coaches">' + gl.map(function (g) {
@@ -725,7 +725,7 @@
   function matchupsHtml() {
     if (meta().status === "lobby") return '<div class="dy-card dy-mu-empty"><h2 class="dy-h2">Matchups</h2><p>Matchups appear after the draft.</p></div>';
     var mineTid = myTid(), cards = muCards();
-    var h = '<div class="dy-card dy-mu-intro"><h2 class="dy-h2">Matchups</h2><p class="dy-fine">Every bout on an announced card where a gym in this league has a fighter. When two gyms\' fighters face each other, it\'s a <strong>Gym vs. Gym</strong> bout.</p></div>';
+    var h = '<div class="dy-card dy-mu-intro"><h2 class="dy-h2">Matchups</h2><p class="dy-fine">Every bout on an announced card where a Gym in this league has a fighter. When two Gyms\' fighters face each other, it\'s a <strong>Gym vs. Gym</strong> bout.</p></div>';
     var shown = 0;
     cards.forEach(function (c) {
       var rows = [];
@@ -737,7 +737,7 @@
         var mine = (ta && ta === mineTid) || (tb && tb === mineTid);
         var head = h2h
           ? '<div class="dy-mu-top"><span class="dy-mu-lbl dy-mu-lbl-h2h">Gym vs. Gym</span><span class="dy-mu-lbl dy-mu-lbl-2x">2x penalty</span></div>'
-          : '<div class="dy-mu-top">' + (muProfileUrl(muGym(ta || tb)) ? '<a class="dy-mu-lbl dy-mu-lbl-gym dy-mu-lbllink" href="' + esc(muProfileUrl(muGym(ta || tb))) + '">' : '<span class="dy-mu-lbl dy-mu-lbl-gym">') + esc(muGym(ta || tb).gym) + " fights" + (muRR(ta || tb) ? ' <span class="dy-mu-lbl-rr">' + muRR(ta || tb) + "</span>" : "") + (muProfileUrl(muGym(ta || tb)) ? ' <span aria-hidden="true">\u203a</span></a>' : "</span>") + (ta && tb ? '<span class="dy-mu-lbl">Both from the same gym</span>' : "") + "</div>";
+          : '<div class="dy-mu-top">' + (muProfileUrl(muGym(ta || tb)) ? '<a class="dy-mu-lbl dy-mu-lbl-gym dy-mu-lbllink" href="' + esc(muProfileUrl(muGym(ta || tb))) + '">' : '<span class="dy-mu-lbl dy-mu-lbl-gym">') + esc(muGym(ta || tb).gym) + " fights" + (muRR(ta || tb) ? ' <span class="dy-mu-lbl-rr">' + muRR(ta || tb) + "</span>" : "") + (muProfileUrl(muGym(ta || tb)) ? ' <span aria-hidden="true">\u203a</span></a>' : "</span>") + (ta && tb ? '<span class="dy-mu-lbl">Both from the same Gym</span>' : "") + "</div>";
         rows.push('<li class="dy-mu-bout dy-mu-' + kind + (mine ? " has-mine" : "") + '">' + head +
           '<div class="dy-mu-meta">' + esc(b.weightClass || "") + (b.label ? ' <span class="dy-mu-tag">' + esc(b.label) + "</span>" : "") + "</div>" +
           '<div class="dy-mu-pair">' + muSideHtml(b.a, c.kind, mineTid) + '<span class="dy-mu-vs" aria-hidden="true">VS</span>' + muSideHtml(b.b, c.kind, mineTid) + "</div>" +
@@ -753,14 +753,14 @@
     });
     if (!shown) h += '<div class="dy-card dy-mu-empty"><p>' + (cards.length ? "None of this league's fighters are on the announced cards yet. Check back when the next card is announced." : "No upcoming card has been announced yet. Matchups show up here as soon as one is.") + "</p></div>";
     h += '<div class="dy-card dy-rules dy-mu-rules"><h3>How Matchups work</h3><ul class="dy-rule-list dy-mu-how">' +
-      "<li><span><strong>Gym vs. Gym:</strong> when fighters from two different gyms (coaches or A.I.) in this league fight each other, any negative points they earn in that bout are doubled. A -10 loss becomes -20, a -5 decision loss becomes -10.</span></li>" +
+      "<li><span><strong>Gym vs. Gym:</strong> when fighters from two different Gyms (coaches or A.I.) in this league fight each other, any negative points they earn in that bout are doubled. A -10 loss becomes -20, a -5 decision loss becomes -10.</span></li>" +
       "<li><span>Wins, draws, no contests and cancelled bouts score the same as always.</span></li>" +
-      "<li><span>Bouts where only one fighter belongs to a gym are listed too, so everyone can see which opponents' fighters are on the card. They score normally.</span></li>" +
-      "<li><span>Gyms are checked when the card starts, using each gym's roster at that moment.</span></li></ul></div>";
+      "<li><span>Bouts where only one fighter belongs to a Gym are listed too, so everyone can see which opponents' fighters are on the card. They score normally.</span></li>" +
+      "<li><span>Gyms are checked when the card starts, using each Gym's roster at that moment.</span></li></ul></div>";
     return h;
   }
   function matchupsRulesNote() {
-    return MU_ON ? '<p class="dy-fine"><strong>Matchups:</strong> when fighters from two different gyms in your league fight each other (Gym vs. Gym), any negative points from that bout are doubled (2x penalty). Wins score as usual. See the Matchups tab in your league.</p>' : "";
+    return MU_ON ? '<p class="dy-fine"><strong>Matchups:</strong> when fighters from two different Gyms in your league fight each other (Gym vs. Gym), any negative points from that bout are doubled (2x penalty). Wins score as usual. See the Matchups tab in your league.</p>' : "";
   }
 
   function leagueHtml() {
@@ -901,7 +901,7 @@
   function setAiGyms(n) {
     var maxAi = Math.max(0, (Number(meta().maxCoaches) || 2) - humanCount());
     n = Math.max(0, Math.min(maxAi, n));
-    LREF().child("meta/aiGyms").set(n).catch(function () { flash("Couldn't change the A.I. gyms. The draft may have started.", "err"); });
+    LREF().child("meta/aiGyms").set(n).catch(function () { flash("Couldn't change the A.I. Gyms. The draft may have started.", "err"); });
   }
 
   // ---------- auto-pick (clock ran out, or "auto-draft my picks")
@@ -971,7 +971,7 @@
     if (act === "df-more") { ui.dfLimit += 30; refreshLists(); return; }
     if (act === "cancel") { ui.confirm = null; refreshOrRender(); return; }
     if (act === "add" || act === "drop" || act === "pick") { ui.confirm = act + ":" + fid; refreshOrRender(); return; }
-    if (act === "add-yes") { ui.confirm = null; addFighter(fid).then(function () { flash(fighter(fid).n + " joined your gym.", "ok"); }).catch(function (err) { flash(err && err.message === "full" ? "Your gym is full (" + D.MAX_ROSTER + "). Drop someone first." : "Couldn't add " + fighter(fid).n + ". He may have just been taken or locked.", "err"); }); return; }
+    if (act === "add-yes") { ui.confirm = null; addFighter(fid).then(function () { flash(fighter(fid).n + " joined your Gym.", "ok"); }).catch(function (err) { flash(err && err.message === "full" ? "Your Gym is full (" + D.MAX_ROSTER + "). Drop someone first." : "Couldn't add " + fighter(fid).n + ". He may have just been taken or locked.", "err"); }); return; }
     if (act === "drop-yes") { ui.confirm = null; dropFighter(fid).then(function () { flash(fighter(fid).n + " is now a free agent.", "ok"); }).catch(function () { flash("Couldn't drop " + fighter(fid).n + ". He may be locked for a fight.", "err"); }); return; }
     if (act === "swap") { ui.swapFor = fid; var sf = focusedInput(); if (sf) sf.blur(); render(true); return; } // a focused search box would otherwise swallow the sheet (phones keep it focused on a button tap)
     if (act === "swap-close") { ui.swapFor = null; render(); return; }

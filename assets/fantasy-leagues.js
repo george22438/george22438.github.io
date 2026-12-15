@@ -481,7 +481,7 @@
       var m = r[0].val(), mm = r[1].val(), d = r[2].val();
       if (!m) throw fail("This league no longer exists.");
       if (!mm) throw fail("You're not in this league any more.");
-      if (m.commish === me.uid) throw fail("The commissioner can't hand off their gym. Delete the league instead.");
+      if (m.commish === me.uid) throw fail("The commissioner can't hand off their Gym. Delete the league instead.");
       var p = {};
       p["leagues/" + code + "/members/" + me.uid] = null;
       if (mm.slot) p["userLeagues/" + me.uid + "/" + mm.slot] = null;
@@ -526,7 +526,7 @@
     } else if (kind === "commish") {
       openSheet({ title: "Delete this league for everyone?", body: "You're the commissioner of " + name + ". Deleting it removes the league, its draft and its standings <strong>for every player</strong>, and frees everyone's league spot. This can't be undone.", confirm: "Delete league for everyone", run: function () { return deleteLeague(code); } });
     } else {
-      openSheet({ title: "Hand your gym to A.I.?", body: "You'll leave " + name + " and your league spot is freed. Your gym stays in the league as an A.I.-controlled gym: it keeps its name and roster, and the A.I. drafts for it.", confirm: "Hand my gym to A.I.", run: function () { return handoffGym(code); } });
+      openSheet({ title: "Hand your Gym to A.I.?", body: "You'll leave " + name + " and your league spot is freed. Your Gym stays in the league as an A.I.-controlled gym: it keeps its name and roster, and the A.I. drafts for it.", confirm: "Hand my Gym to A.I.", run: function () { return handoffGym(code); } });
     }
   }
 
