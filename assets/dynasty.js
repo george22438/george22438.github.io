@@ -471,6 +471,12 @@
   }
   function hasCustomLook(tid) { var v = looksData()[tid], st = seats()[tid]; return !!(v && st && v.u === st && D.normLook(v)); }
   function crest(tid, size, mini, cls) { var g = gymByTid(tid); return D.crestSvg(lookOf(tid), { size: size || 32, mini: mini, title: (g.gym || "Gym") + " logo", cls: cls }); }
+  /** Empty-state art (Dec 15, 2026): faint watermark of your Gym's crest (league default if you have no seat), a fighting icon, text and a CTA that runs an existing action. */
+  function emptyArt(icon, title, text, cta, tag) {
+    var tid = myTid(), L = tid ? lookOf(tid) : D.defaultLook(meta().name || "Gym", false), t = tag || "strong";
+    return '<div class="dy-es"><span class="dy-es-wm" aria-hidden="true">' + D.crestSvg(L, { size: 168, title: "" }) + '</span><span class="dy-es-ic" aria-hidden="true">' + icon + "</span>" +
+      (title ? "<" + t + ' class="dy-es-t">' + title + "</" + t + ">" : "") + (text ? '<p class="dy-es-p">' + text + "</p>" : "") + (cta || "") + "</div>";
+  }
   /** a little stripe of the Gym's two colors (CSS vars on a row) */
   function lookVars(tid) { var L = lookOf(tid); return ' style="--gp:' + L.p + ";--gs:" + L.s + ";--gt:" + D.textOn(L.p) + '"'; }
   function gymByTid(tid) { var g = gymList().filter(function (x) { return x.tid === tid; })[0]; return g || { tid: tid, gym: tid, name: "" }; }
@@ -889,7 +895,7 @@
       var p = fp[f.id] || 0;
       return fighterRowHtml(f, { right: right, sub: '<span class="' + (p > 0 ? "dy-pos" : p < 0 ? "dy-neg" : "") + '">' + signed(p) + " pts this season</span>" });
     }).join("");
-    h += '<ul class="dy-flist">' + (rows || '<li class="dy-empty">No fighters here yet.' + (canMove() ? ' <button type="button" class="lg-link" data-tab="fa">Browse free agents</button>' : "") + "</li>") + "</ul>";
+    h += '<ul class="dy-flist">' + (rows || '<li class="dy-empty dy-empty-art">' + emptyArt("\uD83E\uDD4A", "No fighters here yet.", canMove() ? "Sign fighters from the free-agent pool to build out your Gym." : meta().status === "lobby" ? "Your Gym fills up in the snake draft." : "Your Gym fills up as the draft goes.", canMove() ? '<button type="button" class="dy-btn dy-btn-red dy-es-cta" data-tab="fa">Browse free agents</button>' : '<button type="button" class="dy-btn dy-btn-red dy-es-cta" data-tab="draft">Go to the Draft</button>') + "</li>") + "</ul>";
     return h;
   }
 
@@ -1302,7 +1308,7 @@
       return h;
     }
     var ds = draftState(); if (!ds) return '<p class="lg-muted">Loading draft\u2026</p>';
-    if (ds.complete) return '<div class="dy-card"><h2 class="dy-h2">Draft complete</h2><p class="dy-fine">' + ds.log.length + " picks. Free agency is open: drop and add from the Free Agents tab.</p></div>" + boardHtml(ds);
+    if (ds.complete) return '<div class="dy-card dy-es-card">' + emptyArt("\uD83D\uDCCB", "Draft complete", ds.log.length + " picks. Free agency is open: drop and add from the Free Agents tab.", myMember() ? '<button type="button" class="dy-btn dy-btn-red dy-es-cta" data-tab="fa">Browse free agents</button>' : '<button type="button" class="dy-btn dy-btn-red dy-es-cta" data-tab="standings">See the standings</button>', "h2") + "</div>" + boardHtml(ds);
     return clockHtml() + queueCardHtml(true) + filterBarHtml("df", ui.dfQ, ui.dfSport, "").replace(/<select[\s\S]*<\/select>/, "") + '<div id="dy-draft-list">' + draftListHtml() + '</div><div class="dy-card"><h3>Latest picks</h3>' + pickFeedHtml(ds, 8) + "</div>" + alertsCardHtml(true);
   }
   function autoMine() { try { return localStorage.getItem("tgrDynAuto:" + L.code) === "1"; } catch (e) { return false; } }
@@ -2368,7 +2374,7 @@
   function chatListHtml() {
     if (!CH.ready) return '<li class="dy-ch-empty">Loading the chat\u2026</li>';
     var xs = chatSorted(), out = [], lastDay = "";
-    if (!xs.length) return '<li class="dy-ch-empty"><strong>No messages yet.</strong> Start the trash talk. Only coaches in ' + esc(meta().name || "this league") + " can read it.</li>";
+    if (!xs.length) return '<li class="dy-ch-empty dy-empty-art">' + emptyArt("\uD83D\uDCAC", "No messages yet.", "Start the trash talk. Only coaches in " + esc(meta().name || "this league") + " can read it.", chatMuted() ? "" : '<label for="dy-ch-input" class="dy-btn dy-btn-red dy-es-cta">Talk your trash</label>') + "</li>";
     if (!CH.hasMore) out.push('<li class="dy-ch-start">This is the start of ' + esc(meta().name || "the league") + "'s chat. Only the league's coaches can read it.</li>");
     xs.forEach(function (x, i) {
       var dk = chDayKey(x.m.at), sep = dk !== lastDay; lastDay = dk;

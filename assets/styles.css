@@ -6080,3 +6080,140 @@ a.dy-mu-gymlink .dy-mu-gymname::after { content: "\203A"; display: inline-block;
 .dy-lk-classic > summary::after { content: "\25BE"; margin-left: auto; color: var(--muted); }
 .dy-lk-classic[open] > summary::after { content: "\25B4"; }
 .dy-lk-classic > summary small { color: var(--muted); font-weight: 400; }
+
+
+/* =====================================================================
+   Cosmetics v1 (Dec 15, 2026) — 9 phone-first design upgrades.
+   Backup of the pre-change file: styles.css.bak-20261215-cosmetics
+   ===================================================================== */
+
+/* 1. Next UFC / Next Boxing Card: red corner vs blue corner + the gold Dynasty VS circle */
+.nc .nc-row { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 6px; position: relative; align-items: stretch; }
+.nc .nc-fighter { position: relative; min-width: 0; padding: 1.45rem 0.8rem 0.8rem; border-radius: 10px; border: 1px solid rgba(255,255,255,0.06); }
+.nc .nc-fighter-a { background: linear-gradient(160deg, rgba(225,6,0,0.36) 0%, rgba(225,6,0,0.12) 55%, rgba(18,18,22,0.7) 100%); box-shadow: inset 3px 0 0 #e10600; padding-right: 1.45rem; }
+.nc .nc-fighter-b { background: linear-gradient(200deg, rgba(37,99,235,0.38) 0%, rgba(37,99,235,0.12) 55%, rgba(18,18,22,0.7) 100%); box-shadow: inset -3px 0 0 #2563eb; padding-left: 1.45rem; }
+.nc .nc-fighter::before { content: "Red corner"; position: absolute; top: 0.5rem; left: 0.8rem; font-size: 0.58rem; font-weight: 800; letter-spacing: 0.14em; text-transform: uppercase; color: #ff9b94; }
+.nc .nc-fighter-b::before { content: "Blue corner"; left: auto; right: 0.8rem; color: #9cc3ff; }
+.nc .nc-vs {
+  position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 1;
+  width: 38px; height: 38px; padding: 0; border-radius: 50%;
+  display: flex; align-items: center; justify-content: center;
+  background: radial-gradient(circle at 35% 30%, #2c2c33, #0d0d10 75%);
+  border: 2px solid #f5b301; color: #f7c948;
+  font-size: 1rem; letter-spacing: 0.04em; line-height: 1;
+  box-shadow: 0 0 0 3px rgba(10,10,12,0.85), 0 0 16px rgba(245,179,1,0.35);
+}
+.nc .nc-name { color: #fff; }
+.nc .nc-line { background: #0c0c0e; }
+.nc .nc-age, .nc .nc-record { color: #d4d4d8; }
+@media (max-width: 640px) {
+  .nc .nc-row { gap: 6px; }
+  .nc .nc-fighter { padding: 1.4rem 0.65rem 0.7rem; }
+  .nc .nc-fighter-a { padding-right: 1.35rem; }
+  .nc .nc-fighter-b { padding-left: 1.35rem; }
+  .nc .nc-fighter::before { left: 0.65rem; }
+  .nc .nc-fighter-b::before { left: auto; right: 0.65rem; }
+  .nc .nc-vs { width: 34px; height: 34px; font-size: 0.92rem; }
+}
+
+/* 2. Dynasty empty states: faint Gym crest watermark + fighting icon + CTA */
+.dy-es { position: relative; overflow: hidden; display: flex; flex-direction: column; align-items: center; text-align: center; gap: 0.35rem; padding: 1.6rem 1rem 1.4rem; border-radius: 14px; border: 1px solid var(--border); background: radial-gradient(circle at 50% 0%, rgba(225,6,0,0.16), transparent 65%), var(--card); box-shadow: inset 0 3px 0 var(--red); isolation: isolate; }
+.dy-es-wm { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); opacity: 0.09; z-index: -1; pointer-events: none; filter: grayscale(0.2); }
+.dy-es-wm svg { display: block; width: 168px; height: 168px; }
+.dy-es-ic { font-size: 2.1rem; line-height: 1; width: 3.6rem; height: 3.6rem; display: flex; align-items: center; justify-content: center; border-radius: 50%; background: rgba(0,0,0,0.45); border: 2px solid rgba(245,179,1,0.55); box-shadow: 0 0 18px rgba(225,6,0,0.25); margin-bottom: 0.2rem; }
+.dy-es .dy-es-t { display: block; font-family: "Bebas Neue", Impact, sans-serif; font-size: 1.6rem; letter-spacing: 0.04em; line-height: 1.05; color: #fff; margin: 0; font-weight: 400; }
+.dy-es-p { color: #d4d4d8; font-size: 0.9rem; line-height: 1.45; max-width: 30ch; margin: 0; }
+.dy-es-cta { margin-top: 0.7rem; min-height: 44px; display: inline-flex; align-items: center; justify-content: center; padding: 0 1.2rem; cursor: pointer; }
+.dy-empty.dy-empty-art, .dy-ch-empty.dy-empty-art { list-style: none; padding: 0.4rem 0; color: inherit; font-size: inherit; text-align: center; }
+.dy-card.dy-es-card { padding: 0; border: 0; background: none; box-shadow: none; }
+.dy-tr-empty::before { content: "\21C4"; display: inline-flex; align-items: center; justify-content: center; width: 1.6rem; height: 1.6rem; margin-right: 0.5rem; border-radius: 50%; background: rgba(225,6,0,0.14); color: var(--red); font-weight: 700; }
+
+/* 3. Story cards: text-free atmosphere art behind every thumbnail, so no card ever looks blank while its picture loads */
+.card-img { background: linear-gradient(180deg, rgba(10,10,12,0.1), rgba(10,10,12,0.5)), url(/assets/atmo/atmo-arena.jpg) center / cover no-repeat, #1a1a1e; }
+.card-img.boxing { background: linear-gradient(180deg, rgba(10,10,12,0.1), rgba(10,10,12,0.5)), url(/assets/atmo/atmo-boxing.jpg) center / cover no-repeat, #1a1a1e; }
+.card-img.mma, .card-img.ufc { background: linear-gradient(180deg, rgba(10,10,12,0.1), rgba(10,10,12,0.5)), url(/assets/atmo/atmo-ufc.jpg) center / cover no-repeat, #1a1a1e; }
+.card-img.local, .card-img.interviews { background: linear-gradient(180deg, rgba(10,10,12,0.1), rgba(10,10,12,0.5)), url(/assets/atmo/atmo-arena.jpg) center / cover no-repeat, #1a1a1e; }
+.card-img.tiktok-snippet { background: linear-gradient(180deg, rgba(10,10,12,0.1), rgba(10,10,12,0.5)), url(/assets/atmo/atmo-arena.jpg) center / cover no-repeat, #1a1a1e; }
+.card-img img { position: relative; color: transparent; font-size: 0; }
+
+/* 4. More / Play sheets and footer: small line icons */
+.tgr-tile.has-ic { flex-direction: row; align-items: center; justify-content: flex-start; gap: 0.65rem; }
+.tgr-tile .tgr-tile-ic { flex: 0 0 auto; width: 22px; height: 22px; color: var(--red); }
+.tgr-tile.on .tgr-tile-ic { color: #fff; }
+.tgr-tile .tgr-tile-txt { display: flex; flex-direction: column; gap: 0.15rem; min-width: 0; color: #fff; font-size: inherit; }
+.tgr-tile .tgr-tile-txt strong { color: #fff; }
+.tgr-tile .tgr-tile-txt > span { font-size: 0.8rem; color: var(--muted); }
+.footer-links a { display: inline-flex; align-items: center; gap: 0.5rem; }
+.footer-links .ft-ic { flex: 0 0 auto; width: 18px; height: 18px; color: var(--red); }
+
+/* 5. Fighter Profiles + Fantasy fighter leaderboard: initials circles (Dynasty style) + medal colors */
+.fi-card.fi-has-av { position: relative; padding-left: 3.55rem; min-height: 3.7rem; }
+.fi-av, .lb-av {
+  display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto;
+  border-radius: 50%; color: #fff; font-weight: 800; letter-spacing: 0.02em; line-height: 1;
+  background: radial-gradient(circle at 35% 30%, #ff3b30 0%, #c40500 60%, #8f0300 100%);
+  box-shadow: 0 0 0 2px rgba(225,6,0,0.28), 0 2px 8px rgba(0,0,0,0.45);
+}
+.fi-av { position: absolute; left: 0.7rem; top: 0.7rem; width: 2.3rem; height: 2.3rem; font-size: 0.8rem; }
+.fi-av-champ { background: radial-gradient(circle at 35% 30%, #fff1b8 0%, #f5b301 55%, #9a6a00 100%); color: #1a1200; box-shadow: 0 0 0 2px #f5b301, 0 0 12px rgba(245,179,1,0.5); }
+.fi-av-m1, .lb-m1 .lb-av { box-shadow: 0 0 0 2px #f5b301, 0 2px 8px rgba(0,0,0,0.45); }
+.fi-av-m2, .lb-m2 .lb-av { box-shadow: 0 0 0 2px #cbd5e1, 0 2px 8px rgba(0,0,0,0.45); }
+.fi-av-m3, .lb-m3 .lb-av { box-shadow: 0 0 0 2px #cd7f32, 0 2px 8px rgba(0,0,0,0.45); }
+.lb-toggle:has(.lb-av) { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 0.55rem; align-items: center; }
+.lb-toggle .lb-av { grid-row: 1 / span 2; width: 1.75rem; height: 1.75rem; font-size: 0.62rem; }
+.lb-fighter:has(.lb-av) { min-width: 11.25rem; }
+.lb-toggle:has(.lb-av) strong, .lb-toggle:has(.lb-av) .lb-sub { grid-column: 2; }
+.lb-rk { display: inline-flex; align-items: center; justify-content: center; min-width: 1.75rem; height: 1.75rem; border-radius: 50%; }
+.lb-table tbody tr:nth-child(-n+3) .lb-rank { color: var(--muted); }
+.lb-table tbody tr.lb-top3 .lb-rank { color: var(--muted); }
+.lb-m1 .lb-rk, .lb-m2 .lb-rk, .lb-m3 .lb-rk { font-size: 1.05rem; padding-top: 0.08rem; box-shadow: 0 2px 6px rgba(0,0,0,0.45); }
+.lb-m1 .lb-rk { background: linear-gradient(135deg, #fff1b8, #f5b301 55%, #9a6a00); color: #1a1200; }
+.lb-m2 .lb-rk { background: linear-gradient(135deg, #f8fafc, #cbd5e1 55%, #64748b); color: #111; }
+.lb-m3 .lb-rk { background: linear-gradient(135deg, #ffd7b0, #cd7f32 55%, #7a4a1c); color: #1a0d00; }
+
+/* 6. Rankings: belt emblem for champions, gold / silver / bronze for #1-#3 */
+.rk-badge.rk-belt { width: 2.75rem; height: 2.75rem; background: none; padding: 0; border-radius: 0; position: relative; }
+.rk-belt-svg { display: block; width: 2.75rem; height: 2.75rem; filter: drop-shadow(0 2px 6px rgba(245,179,1,0.35)); }
+.rk-belt-ic { position: absolute; left: 50%; bottom: -0.3rem; transform: translateX(-50%); font-family: Inter, system-ui, sans-serif; font-size: 0.55rem; font-weight: 800; letter-spacing: 0.06em; line-height: 1.35; padding: 0 0.3rem; border-radius: 999px; background: #141416; color: var(--gold); border: 1px solid var(--gold); }
+.rk-champ.interim .rk-badge.rk-belt { font-size: inherit; }
+.rk-list li.rk-m1 .rk-num, .rk-list li.rk-m2 .rk-num, .rk-list li.rk-m3 .rk-num {
+  flex: 0 0 1.7rem; width: 1.7rem; height: 1.7rem; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center;
+  text-align: center; font-size: 1.02rem; padding-top: 0.08rem; box-shadow: 0 2px 6px rgba(0,0,0,0.45);
+}
+.rk-list li.rk-m1 .rk-num { background: linear-gradient(135deg, #fff1b8, #f5b301 55%, #9a6a00); color: #1a1200; }
+.rk-list li.rk-m2 .rk-num { background: linear-gradient(135deg, #f8fafc, #cbd5e1 55%, #64748b); color: #111; }
+.rk-list li.rk-m3 .rk-num { background: linear-gradient(135deg, #ffd7b0, #cd7f32 55%, #7a4a1c); color: #1a0d00; }
+
+/* 7. About: logo over dark arena-smoke art + what we cover */
+.about-hero.about-banner {
+  position: relative; overflow: hidden; margin-top: 1.25rem; padding: 1.75rem 1.2rem 1.5rem; text-align: center;
+  border-radius: 14px; border: 1px solid rgba(245,179,1,0.35); box-shadow: inset 0 3px 0 var(--red);
+  background: linear-gradient(180deg, rgba(8,8,10,0.3) 0%, rgba(8,8,10,0.7) 65%, rgba(8,8,10,0.92) 100%), url(/assets/atmo/atmo-arena-wide.jpg) center 35% / cover no-repeat, #120808;
+}
+.about-logo { display: block; width: 64px; height: 64px; margin: 0 auto 0.75rem; filter: drop-shadow(0 4px 14px rgba(0,0,0,0.75)); }
+.about-banner h1 { text-shadow: 0 2px 14px rgba(0,0,0,0.8); margin-bottom: 0.6rem; }
+.about-banner .lead { color: #e4e4e7; margin: 0 auto; text-shadow: 0 1px 8px rgba(0,0,0,0.8); }
+.about-cover { list-style: none; margin: 0.9rem 0 1.4rem; padding: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0.5rem; }
+.about-cover a { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0.35rem; min-height: 64px; padding: 0.65rem 0.25rem; border-radius: 10px; border: 1px solid var(--border); box-shadow: inset 0 2px 0 var(--red); background: var(--card); color: #fff; font-weight: 700; font-size: 0.78rem; text-decoration: none; text-align: center; }
+.about-cover a:active, .about-cover a:hover { border-color: var(--red); }
+.about-cover .ab-ic { width: 24px; height: 24px; color: var(--gold); }
+.about-card { box-shadow: inset 0 3px 0 var(--red); border-radius: 10px; }
+
+/* 8. Thin accent line across the top of cards (Fantasy hub, Dynasty home, Articles) + pull-quotes */
+.fantasy-hub .lg-hub-strip { box-shadow: inset 0 3px 0 var(--gold); }
+.fantasy-hub .fx-hub-cards { list-style: none; padding-left: 0; display: grid; gap: 0.55rem; margin-bottom: 1.1rem; }
+.fantasy-hub .fx-hub-cards li { background: var(--card); border: 1px solid var(--border); border-radius: 10px; box-shadow: inset 0 3px 0 var(--red); padding: 0.75rem 0.9rem 0.7rem; margin: 0; line-height: 1.45; }
+.dy-page-hub .dy-card { box-shadow: inset 0 3px 0 var(--gold); }
+.article-nav a, .engagement, .tgr-comments { box-shadow: inset 0 3px 0 var(--red); }
+.more-stories .card { box-shadow: inset 0 3px 0 var(--red); }
+.prose blockquote {
+  position: relative; margin: 1.75rem 0; padding: 1.15rem 1.1rem 1.1rem 3.1rem;
+  border: 1px solid rgba(225,6,0,0.35); border-left: 1px solid rgba(225,6,0,0.35); border-radius: 12px;
+  background: linear-gradient(135deg, rgba(225,6,0,0.16) 0%, rgba(22,22,26,0.95) 65%);
+  box-shadow: inset 0 3px 0 var(--gold);
+  color: #f4f4f5; font-style: normal; font-size: 1.06rem; line-height: 1.55;
+}
+.prose blockquote::before { content: "\201C"; position: absolute; left: 0.65rem; top: 0.35rem; font-family: Georgia, "Times New Roman", serif; font-size: 3.4rem; line-height: 1; color: var(--red); }
+.prose blockquote p:last-child { margin-bottom: 0; }
+.prose blockquote.twitter-tweet, .prose blockquote.tiktok-embed, .prose blockquote.instagram-media { padding: 0; background: none; border: 0; box-shadow: none; }
+.prose blockquote.twitter-tweet::before, .prose blockquote.tiktok-embed::before, .prose blockquote.instagram-media::before { content: none; }
