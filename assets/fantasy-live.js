@@ -545,8 +545,24 @@
     }
   }
 
+  // Old archive data (Firebase standings) can still carry the site owner's personal name as the
+  // coach of "The Garcia Report". Site content shows the username instead.
+  function hideOwnerName(data) {
+    var teams = data && data.teams;
+    if (!teams) return data;
+    var list = Array.isArray(teams) ? teams : Object.keys(teams).map(function (k) { return teams[k]; });
+    list.forEach(function (t) {
+      if (!t) return;
+      ["owner", "coach", "manager"].forEach(function (k) {
+        if (typeof t[k] === "string" && /^george( garcia)?$/i.test(t[k].trim())) t[k] = "TheGarciaReport";
+      });
+    });
+    return data;
+  }
+
   function applyData(data, source) {
     if (!data || !data.teams) return;
+    hideOwnerName(data);
     setCrownNames(teamsArray(data).concat((SEED && SEED.teams) || []));
     renderStandings(data);
     renderTopBanner(data);

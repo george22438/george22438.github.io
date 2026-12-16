@@ -6384,3 +6384,151 @@ a.dy-mu-gymlink .dy-mu-gymname::after { content: "\203A"; display: inline-block;
   .rk-orgbelt.rk-ufcicon { width: 1.85rem; height: 1.23rem; }
   .rk-champ-name .rk-orgbelt.rk-ufcicon { width: 2rem; height: 1.33rem; }
 }
+
+/* ---------- Fantasy hub refresh (Dec 16, 2026 preview): compact header, next-card strip, sign-in, how it works ---------- */
+.fantasy-hub .fh-hero { margin: 0.75rem 0 0.9rem; padding: 0.9rem 1.1rem 1rem; }
+.fantasy-hub .fh-hero h1 { margin: 0 0 0.35rem; }
+.fantasy-hub .lg-hub-strip { margin-top: 0; }
+.fantasy-hub .lg-hub-strip .fh-signin { margin: 0.9rem 0 0; padding: 0.85rem 0.9rem; background: var(--bg); border: 1px solid var(--border); border-radius: 10px; }
+.fantasy-hub .lg-hub-strip .fh-signin .lg-account label strong { display: block; }
+.fh-me { display: grid; grid-template-columns: 1fr 1fr; gap: 0.6rem; margin: 0.75rem 0 1rem; }
+.fh-me-link { display: flex; align-items: center; justify-content: center; min-height: 48px; padding: 0.5rem 0.75rem; border-radius: 10px; border: 1px solid var(--gold); background: rgba(212, 160, 23, 0.08); color: #fff; font-weight: 700; text-decoration: none; }
+.fh-me-link:hover, .fh-me-link:focus-visible { background: rgba(212, 160, 23, 0.18); }
+.fh-next { margin: 0 0 1.15rem; }
+.fh-next-title { font-family: "Bebas Neue", Impact, sans-serif; font-size: 1.7rem; letter-spacing: 0.03em; margin: 0 0 0.55rem; }
+.fh-next-title em { color: var(--red-text); font-style: normal; }
+.fh-next-grid { display: grid; grid-template-columns: 1fr; gap: 0.7rem; }
+.fh-next-card { display: grid; gap: 0.1rem; justify-items: start; background: linear-gradient(135deg, #2a0705, #141416 70%); border: 1px solid rgba(225, 6, 0, 0.45); border-radius: 14px; padding: 0.85rem 1rem 0.9rem; color: var(--text); text-decoration: none; min-height: 44px; }
+.fh-next-card.is-boxing { background: linear-gradient(135deg, #2b1f05, #141416 70%); border-color: rgba(212, 160, 23, 0.55); }
+.fh-next-card[hidden] { display: none; }
+.fh-next-sport { font-size: 0.72rem; font-weight: 800; letter-spacing: 0.1em; text-transform: uppercase; color: #fca5a5; }
+.fh-next-card.is-boxing .fh-next-sport { color: var(--gold); }
+.fh-next-name { font-size: 1.05rem; line-height: 1.25; color: #fff; }
+.fh-next-me { font-size: 0.85rem; color: var(--muted); }
+.fh-next-k { margin-top: 0.45rem; font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.08em; color: #fca5a5; font-weight: 700; }
+.fh-next-card.is-boxing .fh-next-k { color: var(--gold); }
+.fh-next-cd { font-family: "Bebas Neue", Impact, sans-serif; font-size: 2rem; line-height: 1; letter-spacing: 0.02em; color: #fff; font-variant-numeric: tabular-nums; }
+.fh-next-when { font-size: 0.8rem; color: var(--muted); }
+.fh-nowrap { white-space: nowrap; }
+.fh-next-go { margin-top: 0.45rem; font-weight: 700; color: var(--red-text); }
+.fh-next-card.is-boxing .fh-next-go { color: var(--gold); }
+.fh-next-note { margin: 0.5rem 0 0; font-size: 0.8rem; color: var(--muted); }
+@media (min-width: 720px) { .fh-next-grid { grid-template-columns: 1fr 1fr; } }
+.fh-how { margin: 0 0 1.75rem; }
+.fh-steps { font-size: 0.95rem; }
+.fh-scoring { background: var(--card); border: 1px solid var(--border); border-radius: 10px; }
+.fh-scoring > summary { cursor: pointer; min-height: 48px; display: flex; align-items: center; padding: 0.6rem 0.9rem; font-weight: 700; color: #fff; }
+.fh-scoring-body { padding: 0 0.9rem 0.8rem; }
+.fh-scoring-body h3 { font-size: 0.95rem; margin: 0.6rem 0 0.35rem; color: var(--gold); }
+.fh-score-table { width: 100%; border-collapse: collapse; font-size: 0.92rem; }
+.fh-score-table td { padding: 0.42rem 0; border-bottom: 1px solid var(--border); }
+.fh-score-table td:last-child { text-align: right; font-weight: 700; color: #fff; font-variant-numeric: tabular-nums; white-space: nowrap; padding-left: 0.75rem; }
+.fantasy-hub .fh-card-sub { display: inline; }
+
+/* Phone: keep the main Play against A.I. button above the bottom tab bar */
+@media (max-width: 719px) {
+  .fantasy-hub { padding-top: 0.75rem; }
+  .fantasy-hub .fh-hero { margin: 0 0 0.7rem; padding: 0.7rem 0.95rem 0.75rem; }
+  .fantasy-hub .fh-hero h1 { font-size: 2rem; margin: 0 0 0.25rem; }
+  .fantasy-hub .fh-hero .lead { font-size: 0.95rem; line-height: 1.35; }
+  .fantasy-hub .lg-hub-strip { padding: 0.8rem 0.95rem 0.85rem; }
+  .fantasy-hub .lg-solo-tagline { font-size: 0.88rem; margin-bottom: 0.3rem; }
+  .fantasy-hub .lg-solo-title { margin-bottom: 0.35rem; }
+  .fantasy-hub .lg-sport { margin: 0.45rem 0 0.55rem; }
+  .fantasy-hub .lg-solo-head .lg-muted { font-size: 0.9rem; line-height: 1.35; }
+  .fantasy-hub .lg-solo-cta { margin-top: 0.65rem; }
+}
+@media (max-width: 719px) and (max-height: 720px) {
+  .fantasy-hub .lg-solo-head .lg-muted { display: none; }
+  .fantasy-hub .lg-solo-tagline { font-size: 0.84rem; }
+}
+
+/* Back links on Fantasy subpages: 44 px tap targets */
+.fx-crumb a { display: inline-flex; align-items: center; min-height: 44px; padding: 0 0.2rem; }
+.fx-crumb { line-height: 1.2; }
+
+/* ---------- Fantasy hub v2 (Dec 16, 2026 preview): league types first, section boxes open sub pages ---------- */
+.fantasy-hub-v2 .fh-sec-title { font-family: "Bebas Neue", Impact, sans-serif; font-size: 1.8rem; letter-spacing: 0.03em; margin: 0 0 0.6rem; line-height: 1; }
+.fantasy-hub-v2 .fh-sec-title em { color: var(--red-text); font-style: normal; }
+.fantasy-hub-v2 .fx-hub-grid { margin: 0 0 1.4rem; }
+.fantasy-hub-v2 .fh-ai-card { border-top-color: var(--gold); }
+.fantasy-hub-v2 .fh-ai-title { font-family: "Bebas Neue", Impact, sans-serif; font-size: clamp(2rem, 4vw, 2.6rem); letter-spacing: 0.04em; color: #fff; margin: 0 0 0.55rem; line-height: 0.95; }
+.fantasy-hub-v2 .fh-ai-title em, .fantasy-hub-v2 .fx-hub-card h2 em { font-style: normal; }
+.fantasy-hub-v2 .fh-ai-desc { color: #d4d4d8; margin: 0 0 0.4rem; font-size: 0.95rem; line-height: 1.45; }
+.fantasy-hub-v2 .fh-ai-card .lg-sport { margin: 0.35rem 0 0.8rem; max-width: none; }
+.fantasy-hub-v2 .fh-ai-card .lg-solo-cta { display: inline-flex; align-items: center; width: auto; margin: auto 0 0; padding: 0.55rem 0.9rem; border: 0; font-size: 0.92rem; cursor: pointer; min-height: 44px; text-decoration: none; }
+.fantasy-hub-v2 .fh-ai-card .lg-fine, .fantasy-hub-v2 .fh-ai-fine { margin: 0.45rem 0 0; }
+.fantasy-hub-v2 .fh-ai-card .lg-solo-opts { margin-top: 0.5rem; }
+.fantasy-hub-v2 .fx-hub-card-gold { border-top-color: var(--gold); }
+.fantasy-hub-v2 .fh-tile-cd { align-self: flex-start; display: inline-block; margin: -0.4rem 0 0.8rem; padding: 0.2rem 0.55rem; border-radius: 999px; border: 1px solid rgba(225, 6, 0, 0.55); background: rgba(225, 6, 0, 0.12); color: #fca5a5; font-size: 0.78rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+.fantasy-hub-v2 .fh-tile-cd[hidden] { display: none; }
+.fh-sub .fh-hero h1 em { color: var(--red-text); font-style: normal; }
+.fh-sub-actions { display: flex; flex-wrap: wrap; gap: 0.6rem; margin: 1.2rem 0 0; }
+.fh-sub-actions .fx-hub-go { display: inline-flex; align-items: center; min-height: 44px; text-decoration: none; }
+.fh-sub-actions .fh-go-alt { background: #222228; border: 1px solid var(--border); }
+.fh-sub .fh-how h2 { margin-top: 0; }
+
+@media (max-width: 719px) {
+  .fantasy-hub-v2 .fx-hub-grid { gap: 0.7rem; }
+  .fantasy-hub-v2 .fx-hub-card { min-height: 0; padding: 0.8rem 0.95rem 0.85rem; }
+  .fantasy-hub-v2 .fx-hub-card h2, .fantasy-hub-v2 .fh-ai-title { font-size: 1.75rem; margin-bottom: 0.3rem; }
+  .fantasy-hub-v2 .fx-hub-card p, .fantasy-hub-v2 .fh-ai-desc { font-size: 0.9rem; line-height: 1.35; margin-bottom: 0.6rem; }
+  .fantasy-hub-v2 .fx-hub-kicker { margin-bottom: 0.2rem; }
+  .fantasy-hub-v2 .fh-ai-card .lg-sport { margin: 0.2rem 0 0.6rem; }
+  .fantasy-hub-v2 .fh-ai-card .lg-sport-btn { padding: 0.4rem 0.5rem; min-height: 44px; }
+  .fantasy-hub-v2 .fh-ai-card .lg-fine { display: none; }
+  .fantasy-hub-v2 .fh-sec-title { font-size: 1.5rem; margin-bottom: 0.5rem; }
+  /* Section boxes: 2 across on phones, compact */
+  .fantasy-hub-v2 .fh-tiles { grid-template-columns: 1fr 1fr; }
+  .fantasy-hub-v2 .fh-tiles .fx-hub-card { padding: 0.7rem 0.7rem 0.75rem; }
+  .fantasy-hub-v2 .fh-tiles .fx-hub-card h2 { font-size: 1.35rem; }
+  .fantasy-hub-v2 .fh-tiles .fx-hub-card p { display: none; }
+  .fantasy-hub-v2 .fh-tiles .fx-hub-go { font-size: 0.82rem; padding: 0.45rem 0.65rem; min-height: 40px; display: inline-flex; align-items: center; }
+  .fantasy-hub-v2 .fh-tiles .fh-tile-cd { margin: 0 0 0.55rem; font-size: 0.72rem; }
+}
+
+/* v2 phones: compact league-type cards so all three clear the bottom tab bar */
+@media (max-width: 719px) {
+  .fantasy-hub-v2 { padding-top: 0.5rem; }
+  .fantasy-hub-v2 .fh-hero { margin: 0 0 0.55rem; padding: 0.55rem 0.9rem 0.6rem; }
+  .fantasy-hub-v2 .fh-hero h1 { font-size: 1.8rem; }
+  .fantasy-hub-v2 .fh-hero .lead { font-size: 0.9rem; }
+  .fantasy-hub-v2 .fh-sec-title { font-size: 1.35rem; margin-bottom: 0.4rem; }
+  .fantasy-hub-v2 .fh-types { gap: 0.55rem; }
+  .fantasy-hub-v2 .fh-types .fx-hub-card { padding: 0.6rem 0.85rem 0.65rem; }
+  .fantasy-hub-v2 .fh-types .fx-hub-card h2, .fantasy-hub-v2 .fh-types .fh-ai-title { font-size: 1.55rem; margin-bottom: 0.2rem; }
+  .fantasy-hub-v2 .fh-types .fx-hub-card p, .fantasy-hub-v2 .fh-types .fh-ai-desc { font-size: 0.86rem; line-height: 1.3; margin-bottom: 0.45rem; }
+  .fantasy-hub-v2 .fh-ai-card .lg-sport { margin: 0.1rem 0 0.5rem; }
+  .fantasy-hub-v2 .fh-ai-card .lg-sport-btn { padding: 0.3rem 0.5rem; }
+  .fantasy-hub-v2 .fh-types .fx-hub-go { padding: 0.45rem 0.8rem; }
+  .fantasy-hub-v2 .fh-more { margin-top: 0.9rem; }
+}
+
+.fantasy-hub-v2 .fh-desc-short { display: none; }
+/* Short phones (e.g. 375x667): Leagues and Dynasty side by side under Play against A.I. */
+@media (max-width: 719px) and (max-height: 740px) {
+  .fantasy-hub-v2 .fh-hero { padding: 0.4rem 0.85rem 0.45rem; margin-bottom: 0.4rem; }
+  .fantasy-hub-v2 .fh-hero h1 { font-size: 1.6rem; }
+  .fantasy-hub-v2 .fh-hero .lead { font-size: 0.85rem; }
+  .fantasy-hub-v2 .fh-sec-title { margin-bottom: 0.3rem; }
+  .fantasy-hub-v2 .fh-types { grid-template-columns: 1fr 1fr; gap: 0.5rem; }
+  .fantasy-hub-v2 .fh-types .fh-ai-card { grid-column: 1 / -1; }
+  .fantasy-hub-v2 .fh-types .fx-hub-card-leagues, .fantasy-hub-v2 .fh-types .fx-hub-card-dynasty { padding: 0.55rem 0.65rem 0.6rem; }
+  .fantasy-hub-v2 .fh-types .fx-hub-card-leagues h2, .fantasy-hub-v2 .fh-types .fx-hub-card-dynasty h2 { font-size: 1.35rem; }
+  .fantasy-hub-v2 .fh-types .fx-hub-kicker { font-size: 0.66rem; }
+  .fantasy-hub-v2 .fh-types .fx-hub-card-leagues p, .fantasy-hub-v2 .fh-types .fx-hub-card-dynasty p, .fantasy-hub-v2 .fh-types .fh-ai-desc { font-size: 0; line-height: 0; }
+  .fantasy-hub-v2 .fh-types .fh-desc-short { display: inline; font-size: 0.8rem; line-height: 1.25; }
+  .fantasy-hub-v2 .fh-types .fx-hub-go { font-size: 0.8rem; padding: 0.4rem 0.55rem; min-height: 44px; align-self: flex-start; }
+  .fantasy-hub-v2 .fh-types .fx-hub-card-leagues .fh-go-t, .fantasy-hub-v2 .fh-types .fx-hub-card-dynasty .fh-go-t { font-size: 0; }
+  .fantasy-hub-v2 .fh-types .fx-hub-card-leagues .fh-go-t::after { content: "Leagues"; font-size: 0.8rem; }
+  .fantasy-hub-v2 .fh-types .fx-hub-card-dynasty .fh-go-t::after { content: "Dynasty"; font-size: 0.8rem; }
+}
+@media (max-width: 719px) and (max-height: 740px) {
+  .fantasy-hub-v2 .fh-types .fh-desc-long { display: none; }
+  .fantasy-hub-v2 .fh-hero { display: none; }
+}
+/* v2 phones: section tiles keep a short description */
+@media (max-width: 719px) {
+  .fantasy-hub-v2 .fh-tiles .fx-hub-card p { display: block; font-size: 0.8rem; line-height: 1.3; margin-bottom: 0.5rem; }
+  .fantasy-hub-v2 .fh-tiles .fx-hub-go { min-height: 44px; }
+}

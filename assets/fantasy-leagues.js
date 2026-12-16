@@ -308,7 +308,7 @@
     }
     var body;
     if (joinStep === "name") {
-      body = '<label for="lg-uname"><strong>Sign in or pick a username</strong> <span class="lg-muted">Same username + PIN as Pick\'em. 3\u201320 letters, numbers or underscores. No email needed.</span></label>' +
+      body = '<label for="lg-uname">' + (MODE === "profile" ? "" : '<strong>Sign in or pick a username</strong> ') + '<span class="lg-muted">Same username + PIN as Pick\'em. 3\u201320 letters, numbers or underscores. No email needed.</span></label>' +
         '<div class="lg-row"><input id="lg-uname" type="text" maxlength="20" autocomplete="username" autocapitalize="off" spellcheck="false" placeholder="Username" /><button type="button" class="lg-btn" data-act="uname">Continue</button></div>';
     } else if (joinStep === "signin") {
       body = '<p><strong>Welcome back, ' + esc(joinName) + '.</strong> Enter your 4-digit PIN.</p><div class="lg-row">' + pinField("lg-pin", "PIN") + '<button type="button" class="lg-btn" data-act="signin">Sign in</button></div><button type="button" class="lg-link" data-act="back">Use a different username</button>';
@@ -558,7 +558,41 @@
 
   // ---------- Play against A.I. (solo league: you + A.I. teams, draft starts right away)
   // Replaced the public "Garcia Report Open" on Dec 9, 2026.
+  // Hub sign-in (Dec 16, 2026): signed-out visitors can sign in right on /fantasy/.
+  // Signed-in players see "My leagues" (with its My profile link) as before.
+  function hubAccountHtml() {
+    if (me) return myLeaguesHtml(true);
+    if (!authReady) return "";
+    return '<section class="lg-panel fh-signin" id="lg-acct-top" aria-label="Sign in">' + accountHtml() + "</section>";
+  }
+
+  // Hub "Choose your league" card for Play against A.I. (Dec 16, 2026 v2), in the hub card style.
+  // Signed out, the button opens the Leagues page sign-in (Play against A.I. section) for the chosen sport.
+  // Signed in, it starts the A.I. game right here, as before.
+  function hubAiHtml() {
+    var cards = openCards(PICK_SPORT), sx = "-h";
+    var h = '<span class="fx-hub-kicker">Solo \u00b7 one card</span><h2 class="fh-ai-title">Play against <em>A.I.</em></h2>' +
+      '<p class="fh-ai-desc"><span class="fh-desc-long">Draft a UFC or boxing card on your own against A.I. teams, right away.</span><span class="fh-desc-short">Draft a UFC or boxing card against A.I. teams.</span></p>' +
+      sportToggleHtml();
+    if (!cards.length) return h + '<p class="lg-muted">' + esc(noCardText(PICK_SPORT)) + "</p>";
+    if (!me) {
+      return h + '<a class="fx-hub-go lg-solo-cta" href="/fantasy/leagues/?sport=' + PICK_SPORT + '#vs-ai">Play against A.I. &rarr;</a>' +
+        '<p class="lg-fine fh-ai-fine">Sign in or make a username in 10 seconds, then start.</p>';
+    }
+    var cardOpts = cards.map(function (c) { return '<option value="' + esc(c.key) + '">' + esc(c.shortName + " \u00b7 " + c.dateLabel) + "</option>"; }).join("");
+    var teamOpts = "";
+    for (var n = 2; n <= 8; n++) teamOpts += '<option value="' + n + '"' + (n === 8 ? " selected" : "") + ">" + n + " teams (you + " + (n - 1) + " A.I.)</option>";
+    var cardSel = cards.length > 1 ? '<label class="lg-field lg-grow"><span>Card</span><select id="lg-solo-card' + sx + '">' + cardOpts + "</select></label>" : '<input type="hidden" id="lg-solo-card' + sx + '" value="' + esc(cards[0].key) + '" />';
+    h += (cards.length === 1 ? cardSel : '<div class="lg-row">' + cardSel + "</div>") +
+      '<button type="button" class="fx-hub-go lg-solo-cta" data-act="solo" data-suffix="' + sx + '">Play against A.I. &rarr;</button>' +
+      '<p class="lg-status" id="lg-solo-status' + sx + '" role="status"></p>' +
+      '<details class="lg-solo-opts"' + (SC_EDIT["lg-solo-sc" + sx] ? " open" : "") + '><summary>Options: team count</summary>' +
+      '<label class="lg-field"><span>Starting A.I. teams (you can change this before you start)</span><select id="lg-solo-teams' + sx + '">' + teamOpts + "</select></label></details>";
+    return h;
+  }
+
   function soloFormHtml(compact) {
+    if (compact && MODE === "hub") return hubAiHtml();
     var cards = openCards(PICK_SPORT), boxing = PICK_SPORT === "boxing";
     var sx = compact ? "-h" : "";
     var head = '<div class="lg-solo-head"><p class="lg-solo-tagline">Friends that don\u2019t match your interests or don\u2019t have time? No worries! <span class="lg-tg-w">The Garcia</span> <span class="lg-tg-r">Report</span> is here for YOU.</p><h2 class="lg-solo-title">Play against <em>A.I.</em></h2>' +
@@ -569,6 +603,8 @@
     if (!cards.length) return head + '<p class="lg-muted">' + esc(noCardText(PICK_SPORT)) + "</p>";
     if (!me) {
       // Signed out: one tap takes you to the sign-in box just below.
+      // Hub: the sign-in box is now on the hub itself, so scroll to it instead of leaving the page.
+      if (compact && MODE === "hub" && authReady && !legacyNoPin) return head + '<button type="button" class="lg-btn lg-btn-primary lg-solo-cta" data-act="solo-signin">Play against A.I.</button><p class="lg-fine">Sign in or make a username below (10 seconds), then tap it again.</p>';
       if (compact) return head + '<a class="lg-btn lg-btn-primary lg-solo-cta" href="/fantasy/leagues/?sport=' + PICK_SPORT + '#vs-ai">Play against A.I.</a><p class="lg-fine">Sign in or make a username in 10 seconds, then start.</p>';
       return head + '<button type="button" class="lg-btn lg-btn-primary lg-solo-cta" data-act="solo-signin">Play against A.I.</button>' +
         '<p class="lg-fine">Sign in or pick a username below (10 seconds), then tap it again. Private to you: you + 7 A.I. teams by default.</p>';
@@ -1614,7 +1650,7 @@
   }
   function profilePageHtml() {
     if (!authReady) return '<div class="lg-account"><p class="lg-muted">Connecting\u2026</p></div>';
-    if (!me) return '<section class="lg-panel"><h2>Sign in to see <em>your profile</em></h2><p class="lg-muted">Use your Garcia Report username and 4-digit PIN (the same one as Pick\'em). New here? Pick a username and PIN and you\'re in.</p>' + accountHtml() + "</section>";
+    if (!me) return '<section class="lg-panel"><h2>Sign in to see <em>your profile</em></h2><p class="lg-muted">New here? Pick a username and a 4-digit PIN and you\'re in.</p>' + accountHtml() + "</section>";
     if (myLeagues == null) return '<p class="lg-muted">Loading your profile\u2026</p>';
     var fin = finishedList(), st = pfStats(fin), act = myLeagues;
     var since = me.since && me.since.toMillis ? me.since.toMillis() : (auth.currentUser && auth.currentUser.metadata && Date.parse(auth.currentUser.metadata.creationTime)) || 0;
@@ -1661,7 +1697,7 @@
   var joinStepRendered = null;
   function render() {
     if (MODE === "hub") {
-      app.innerHTML = soloFormHtml(true) + (me ? myLeaguesHtml(true) : "");
+      app.innerHTML = soloFormHtml(true);
       app.hidden = false;
       return;
     }

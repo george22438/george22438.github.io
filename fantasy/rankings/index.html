@@ -26,7 +26,7 @@
   <link rel="dns-prefetch" href="//gc.zgo.at" />
   <link rel="dns-prefetch" href="//thegarciareport.goatcounter.com" />
   <link rel="preconnect" href="https://www.gstatic.com" crossorigin />
-  <link rel="stylesheet" href="../../assets/styles.css?v=44e97a394e" />
+  <link rel="stylesheet" href="../../assets/styles.css?v=5b3577b25a" />
   <link rel="icon" type="image/png" sizes="64x64" href="/assets/favicon.png?v=3" />
   <link rel="icon" type="image/png" sizes="32x32" href="/assets/favicon-32.png?v=3" />
   <link rel="apple-touch-icon" href="/assets/apple-touch-icon.png?v=3" />
@@ -605,6 +605,13 @@
     var cols = seed.columns, evShort = {};
     seed.events.forEach(function (e) { evShort[e.key] = e.short; });
     var state = { ev: "all", sort: "total", dir: -1, q: "", open: null };
+    // /fantasy/rankings/#event=<key> (linked from the Fantasy hub's Card standings) opens that card's filter.
+    (function () {
+      var m = (location.hash || "").match(/^#event=([A-Za-z0-9_-]+)$/);
+      if (!m || !evShort.hasOwnProperty(m[1])) return;
+      state.ev = m[1];
+      document.querySelectorAll(".lb-chip").forEach(function (x) { var on = x.getAttribute("data-ev") === m[1]; x.classList.toggle("is-active", on); x.setAttribute("aria-pressed", on ? "true" : "false"); });
+    })();
     var tbody = document.getElementById("lb-body");
     var search = document.getElementById("lb-search");
     var colCount = 6 + cols.length;
@@ -702,6 +709,11 @@
         state.q = search.value.trim().toLowerCase();
         render();
       });
+    }
+    if (state.ev !== "all") {
+      render();
+      var onChip = document.querySelector('.lb-chip[data-ev="' + state.ev + '"]');
+      if (onChip && onChip.scrollIntoView) { try { onChip.scrollIntoView({ block: "nearest", inline: "center" }); } catch (e) {} }
     }
   })();
   </script>

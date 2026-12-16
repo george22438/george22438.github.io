@@ -60,7 +60,7 @@
   TOTAL_PICKS = NUM_TEAMS * SLOTS;
   // Default seat labels [team name, coach] from the page seed (content JSON teams).
   var SEAT_LABELS = {
-    tgr: ["The Garcia Report", "George Garcia"],
+    tgr: ["The Garcia Report", "TheGarciaReport"],
     open1: ["Ferm20", "Ferm20"],
     open2: ["Rajmamba24", "Rajmamba24"],
     open3: ["BigFermPussyLips7", "BigFermPussyLips7"],
@@ -496,6 +496,8 @@
     t.id = t.id || id;
     if (!t.name) t.name = L[0];
     if (t.owner == null) t.owner = L[1];
+    // Old room data can carry the site owner's personal name; show the username instead.
+    if (typeof t.owner === "string" && /^george( garcia)?$/i.test(t.owner.trim())) t.owner = "TheGarciaReport";
     if (typeof t.claimed !== "boolean") t.claimed = false;
     if (!Array.isArray(t.picks)) t.picks = [];
     if (!Array.isArray(t.roster) || t.roster.length !== SLOTS) {
@@ -534,7 +536,7 @@
     // Keep TGR display name stable until claimed.
     if (d.teams.tgr && !d.teams.tgr.claimed) {
       d.teams.tgr.name = "The Garcia Report";
-      if (!d.teams.tgr.owner) d.teams.tgr.owner = "George Garcia";
+      if (!d.teams.tgr.owner) d.teams.tgr.owner = "TheGarciaReport";
     }
     if (!Array.isArray(d.log)) d.log = [];
     if (!d.pool) d.pool = buildPoolFromSeed();
@@ -554,7 +556,7 @@
       // Pilot: TGR pretends reserved but must still be claimed at join (no password).
       if (t.id === "tgr") {
         teams[t.id].name = "The Garcia Report";
-        teams[t.id].owner = "George Garcia";
+        teams[t.id].owner = "TheGarciaReport";
         teams[t.id].claimed = false;
       }
     });
@@ -1665,7 +1667,7 @@
               displayTeamName(id, t.owner || "—") +
               " — tap to rejoin this seat"
             : id === "tgr"
-              ? "Claim as George / TGR"
+              ? "Claim as TheGarciaReport"
               : "Open — your name becomes the team name") +
           "</span></button>"
         );
