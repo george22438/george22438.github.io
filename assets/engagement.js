@@ -66,3 +66,61 @@
     });
   });
 })();
+
+/* ---- Share button (Dec 16, 2026): phone share sheet when available, copy-link fallback ---- */
+(function () {
+  function ready(fn) {
+    if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", fn);
+    else fn();
+  }
+  ready(function () {
+    var btn = document.querySelector(".tgr-share");
+    if (!btn) return;
+    var status = document.querySelector(".tgr-share-status");
+    var t = null;
+    function canon() {
+      var l = document.querySelector('link[rel="canonical"]');
+      return (l && l.href) || location.href.split("#")[0];
+    }
+    function title() {
+      var h = document.querySelector("article h1, main h1");
+      return (h && h.textContent.replace(/\s+/g, " ").trim()) || document.title;
+    }
+    function say(msg) {
+      if (!status) return;
+      status.textContent = msg;
+      status.classList.add("is-on");
+      clearTimeout(t);
+      t = setTimeout(function () { status.classList.remove("is-on"); status.textContent = ""; }, 2600);
+    }
+    function fallback(url) {
+      var ta = document.createElement("textarea");
+      ta.value = url;
+      ta.setAttribute("readonly", "");
+      ta.style.position = "fixed";
+      ta.style.top = "0";
+      ta.style.opacity = "0";
+      document.body.appendChild(ta);
+      ta.select();
+      var ok = false;
+      try { ok = document.execCommand("copy"); } catch (e) {}
+      document.body.removeChild(ta);
+      say(ok ? "Link copied" : "Copy this link: " + url);
+    }
+    function copy(url) {
+      if (navigator.clipboard && window.isSecureContext) {
+        navigator.clipboard.writeText(url).then(function () { say("Link copied"); }, function () { fallback(url); });
+      } else fallback(url);
+    }
+    btn.addEventListener("click", function () {
+      var url = canon();
+      if (navigator.share) {
+        navigator.share({ title: title(), url: url }).catch(function (e) {
+          if (!e || e.name !== "AbortError") copy(url);
+        });
+        return;
+      }
+      copy(url);
+    });
+  });
+})();

@@ -32,10 +32,7 @@
   var isStandalone =
     window.navigator.standalone === true ||
     (window.matchMedia && window.matchMedia("(display-mode: standalone)").matches);
-  if (isStandalone) return;
-
-  var dismissedAt = parseInt(ls(true, DISMISS_KEY) || "0", 10);
-  if (dismissedAt && Date.now() - dismissedAt < DISMISS_DAYS * 864e5) return;
+  if (isStandalone) return; // installed app: no hint, and the "Get the app" tile stays hidden
 
   // Count visits once per browser session.
   var visits = parseInt(ls(true, VISITS_KEY) || "0", 10);
@@ -59,10 +56,11 @@
 
   function remove() {
     if (!banner) return;
+    if (hideTimer) { clearTimeout(hideTimer); hideTimer = null; }
     banner.classList.remove("is-visible");
     var b = banner;
     banner = null;
-    setTimeout(function () { if (b.parentNode) b.parentNode.removeChild(b); }, 300);
+    setTimeout(function () { if (b.parentNode) b.parentNode.removeChild(b); }, b.classList.contains("install-inline") ? 0 : 300);
   }
 
   function dismiss() {
@@ -70,12 +68,35 @@
     remove();
   }
 
-  function show(mode) {
-    if (banner || ss(true, SESSION_KEY)) return;
-    ss(false, SESSION_KEY, "1");
+  function promptInstall() {
+    if (!deferredPrompt) return remove();
+    var p = deferredPrompt;
+    deferredPrompt = null;
+    p.prompt();
+    p.userChoice.then(function (choice) {
+      if (choice && choice.outcome === "dismissed") dismiss();
+      else remove();
+    }).catch(remove);
+  }
+
+  // Dec 16, 2026: the automatic hint no longer floats over the page. It sits in the page flow at the top of
+  // the content (never over story text, fighter rows, fight rows or the tab bar), only from the second visit,
+  // once per session, and only while the visitor is still at the top of the page so nothing shifts under them.
+  // Tapping "Get the app" in the More sheet (manual) shows the same card as a small floating card on request.
+  function show(mode, manual) {
+    if (banner) return;
+    if (!manual) {
+      if (ss(true, SESSION_KEY) || visits < 2) return;
+      var dismissedAt = parseInt(ls(true, DISMISS_KEY) || "0", 10);
+      if (dismissedAt && Date.now() - dismissedAt < DISMISS_DAYS * 864e5) return;
+      if ((window.pageYOffset || document.documentElement.scrollTop || 0) > 40) return;
+    }
+    var host = document.querySelector("main");
+    if (!manual && !host) return;
+    if (!manual) ss(false, SESSION_KEY, "1");
     banner = document.createElement("div");
-    banner.className = "install-hint";
-    banner.setAttribute("role", "dialog");
+    banner.className = "install-hint" + (manual ? "" : " install-inline");
+    banner.setAttribute("role", manual ? "dialog" : "region");
     banner.setAttribute("aria-label", "Install The Garcia Report");
     var shareIcon =
       '<svg class="install-share" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">' +
@@ -84,63 +105,55 @@
       mode === "ios"
         ? "Get The Garcia Report app: tap <strong>Share</strong> " + shareIcon +
           " then <strong>Add to Home Screen</strong>."
-        : "Get The Garcia Report app on your home screen.";
+        : mode === "manual"
+          ? "Get the app: open your browser menu and pick <strong>Install app</strong> or <strong>Add to Home screen</strong>."
+          : "Get The Garcia Report app on your home screen.";
     banner.innerHTML =
       '<img class="install-icon" src="/assets/icon-192.png" alt="" width="40" height="40" />' +
       '<p class="install-text">' + text + "</p>" +
       (mode === "prompt" ? '<button type="button" class="install-btn">Install app</button>' : "") +
       '<button type="button" class="install-close" aria-label="Dismiss">&times;</button>';
-    document.body.appendChild(banner);
-    banner.querySelector(".install-close").addEventListener("click", dismiss);
+    if (manual) document.body.appendChild(banner);
+    else host.insertBefore(banner, host.firstChild);
+    banner.querySelector(".install-close").addEventListener("click", manual ? remove : dismiss);
     var btn = banner.querySelector(".install-btn");
-    if (btn) {
-      btn.addEventListener("click", function () {
-        if (!deferredPrompt) return remove();
-        deferredPrompt.prompt();
-        deferredPrompt.userChoice.then(function (choice) {
-          if (choice && choice.outcome === "dismissed") dismiss();
-          else remove();
-          deferredPrompt = null;
-        });
+    if (btn) btn.addEventListener("click", promptInstall);
+    if (manual) {
+      requestAnimationFrame(function () {
+        requestAnimationFrame(function () { if (banner) banner.classList.add("is-visible"); });
       });
+      hideTimer = setTimeout(remove, 12000);
+    } else {
+      banner.classList.add("is-visible");
     }
-    requestAnimationFrame(function () {
-      requestAnimationFrame(function () { if (banner) banner.classList.add("is-visible"); });
-    });
-    // Don't sit over content forever: auto-hide after 12s (shows again next session).
-    hideTimer = setTimeout(remove, 12000);
   }
 
-  // Be polite: wait ~20s on the page, or until the visitor has scrolled a good way down, whichever comes first.
-  var DELAY_MS = 20000;
-  var SCROLL_PX = Math.max(600, (window.innerHeight || 700) * 0.9);
-  var ready = false;
-  var queued = null;
-  function becomeReady() {
-    if (ready) return;
-    ready = true;
-    window.removeEventListener("scroll", onScroll);
-    if (queued) { var m = queued; queued = null; show(m); }
+  // "Get the app" tile in the phone More sheet: always available in a phone browser (not in the installed app).
+  function manualInstall(e) {
+    e.preventDefault();
+    var x = document.querySelector(".tgr-sheet:not([hidden]) [data-close]");
+    if (x) x.click();
+    if (deferredPrompt) return promptInstall();
+    remove();
+    show(isIOS ? "ios" : "manual", true);
   }
-  function onScroll() {
-    if ((window.pageYOffset || document.documentElement.scrollTop || 0) > SCROLL_PX) becomeReady();
-  }
-  window.addEventListener("scroll", onScroll, { passive: true });
-  setTimeout(becomeReady, DELAY_MS);
-  function whenReady(mode) { if (ready) show(mode); else queued = mode; }
+  [].forEach.call(document.querySelectorAll("[data-install]"), function (el) {
+    el.hidden = false;
+    el.addEventListener("click", manualInstall);
+  });
 
-  if (isIOSSafari) whenReady("ios");
+  if (isIOSSafari) show("ios");
 
   window.addEventListener("beforeinstallprompt", function (e) {
     e.preventDefault();
     deferredPrompt = e;
-    whenReady("prompt");
+    show("prompt");
   });
 
   window.addEventListener("appinstalled", function () {
     ls(false, DISMISS_KEY, String(Date.now() + 3650 * 864e5));
-    if (hideTimer) clearTimeout(hideTimer);
     remove();
+    [].forEach.call(document.querySelectorAll("[data-install]"), function (el) { el.hidden = true; });
   });
 })();
 
