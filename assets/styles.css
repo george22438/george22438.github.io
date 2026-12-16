@@ -5634,7 +5634,7 @@ a.dy-mu-lbllink:hover { background: rgba(212, 160, 23, 0.4); }
 .dy-lk-opt.on { border-color: #fff; box-shadow: 0 0 0 2px #fff inset; background: #26262d; }
 .dy-lk-opt.on small { color: #fff; }
 .dy-lk-none { font-size: 0.8rem; font-weight: 700; color: var(--muted); }
-.dy-lk-mono { display: inline-block; width: 9rem; margin: 0 0.5rem 0 0; vertical-align: bottom; }
+.dy-lk-mono { display: inline-block; width: 10.5rem; margin: 0 0.5rem 0 0; vertical-align: bottom; }
 .dy-lk-mono input { text-transform: uppercase; font-weight: 800; letter-spacing: 0.15em; text-align: center; font-size: 1.15rem; }
 .dy-lk-sec .dy-btn-ghost { vertical-align: bottom; min-height: 48px; }
 .dy-lk-actions { display: grid; grid-template-columns: 2fr 1fr; gap: 0.5rem; }
@@ -5962,3 +5962,121 @@ body.dy-chat-tab .dy-page-league { padding-bottom: 0; margin-bottom: 0; }
   .dy-prize-name { flex-basis: auto; }
   .dy-prize-hold { max-width: 560px; margin: 0 auto; }
 }
+
+/* ---------- Matchups v4 (Dec 16, 2026): fighter-first card. Gym identity is a compact strip ABOVE each fighter; big avatars + names face off across a central VS divider. ---------- */
+.dy-mu-bout { padding: 0.7rem 0.55rem; }
+.dy-mu-pair { grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); grid-template-rows: auto auto auto; gap: 0.3rem 0.15rem; align-items: stretch; margin-top: 0.15rem; }
+.dy-mu-pair > .dy-mu-side:first-child { grid-column: 1; }
+.dy-mu-pair > .dy-mu-side:last-child { grid-column: 3; }
+.dy-mu-side { display: grid; grid-template-rows: subgrid; grid-row: 1 / span 3; align-content: start; justify-items: center; gap: 0.3rem 0; padding: 0.4rem 0.15rem 0.55rem; border-radius: 12px; text-align: center; }
+.dy-mu-side.rostered { background: rgba(255, 255, 255, 0.035); }
+.dy-mu-side.mine { outline: none; background: linear-gradient(180deg, rgba(250, 204, 21, 0.13), rgba(250, 204, 21, 0.03)); box-shadow: inset 0 0 0 1.5px rgba(250, 204, 21, 0.8), 0 0 14px rgba(250, 204, 21, 0.12); }
+/* Gym strip */
+.dy-mu-side .dy-mu-gym { grid-row: 1; align-self: stretch; width: 100%; margin: 0; align-items: center; justify-content: flex-start; gap: 0.15rem; padding: 0.1rem 0.1rem 0.45rem; border-bottom: 1px solid rgba(255, 255, 255, 0.1); box-sizing: border-box; }
+.dy-mu-side.mine .dy-mu-gym { border-bottom-color: rgba(250, 204, 21, 0.35); }
+.dy-mu-gymbar { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 0.1rem 0.3rem; width: 100%; background: transparent; color: #f4f4f5; border-radius: 8px; padding: 0.1rem; box-shadow: none; line-height: 1.2; }
+.dy-mu-gymbar .dy-crest { flex: 0 0 auto; }
+.dy-mu-gymname { font-size: 0.8rem; font-weight: 800; letter-spacing: 0.01em; color: #f4f4f5; overflow-wrap: break-word; word-break: normal; hyphens: none; min-width: 0; max-width: 100%; text-wrap: balance; }
+.dy-mu-gymrr { font-size: 0.66rem; font-weight: 800; white-space: nowrap; color: #d4d4d8; background: rgba(255, 255, 255, 0.09); border-radius: 999px; padding: 0.02rem 0.38rem; }
+.dy-mu-coach { font-size: 0.66rem; color: #a1a1aa; line-height: 1.25; overflow-wrap: break-word; }
+.dy-mu-gym.dy-mu-fa { justify-content: center; color: #8b8b93; font-style: italic; font-size: 0.72rem; }
+.dy-mu-side.mine .dy-mu-gymbar { background: transparent; color: #fde68a; }
+.dy-mu-side.mine .dy-mu-gymname { color: #fde68a; }
+.dy-mu-side.mine .dy-mu-gymrr { background: rgba(250, 204, 21, 0.18); color: #fde68a; }
+.dy-mu-side.mine .dy-mu-coach { color: #e7d9a3; }
+a.dy-mu-gymlink { color: #f4f4f5; min-height: 32px; }
+a.dy-mu-gymlink .dy-mu-gymname { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px; text-decoration-color: rgba(255, 255, 255, 0.4); }
+.dy-mu-go { font-size: 1rem; color: #a1a1aa; }
+.dy-mu-side.mine a.dy-mu-gymlink { color: #fde68a; }
+.dy-mu-side.mine a.dy-mu-gymlink .dy-mu-gymname { text-decoration-color: rgba(253, 230, 138, 0.6); }
+.dy-mu-side.mine .dy-mu-go { color: #fde68a; }
+a.dy-mu-gymlink:hover { background: rgba(255, 255, 255, 0.07); box-shadow: none; }
+.dy-mu-side.mine a.dy-mu-gymlink:hover { background: rgba(250, 204, 21, 0.12); box-shadow: none; }
+/* Fighter (hero) */
+.dy-mu-side > .dy-mu-av { grid-row: 2; margin-top: 0.25rem; }
+.dy-mu-fighter { grid-row: 3; display: flex; flex-direction: column; align-items: center; justify-content: flex-start; gap: 0.22rem; min-width: 0; max-width: 100%; }
+.dy-mu-av { width: 64px; height: 64px; font-size: 1.22rem; letter-spacing: 0.02em; box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.06); }
+.dy-mu-side.rostered .dy-mu-av { box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.08); }
+.dy-mu-h2h .dy-mu-side.rostered .dy-mu-av { box-shadow: 0 0 0 3px rgba(225, 6, 0, 0.28), 0 4px 14px rgba(225, 6, 0, 0.35); }
+.dy-mu-side.mine .dy-mu-av { box-shadow: 0 0 0 3px rgba(250, 204, 21, 0.75), 0 4px 14px rgba(225, 6, 0, 0.3); }
+.dy-mu-name { font-size: 1.22rem; font-weight: 900; line-height: 1.12; letter-spacing: -0.005em; color: #fff; overflow-wrap: break-word; text-wrap: balance; }
+.dy-mu-rec { font-size: 0.82rem; font-weight: 600; color: #d4d4d8; }
+.dy-mu-you { display: inline-block; font-size: 0.6rem; font-weight: 900; letter-spacing: 0.06em; text-transform: uppercase; background: rgba(250, 204, 21, 0.12); color: #facc15; border: 1px solid rgba(250, 204, 21, 0.75); border-radius: 999px; padding: 0.06rem 0.45rem; vertical-align: middle; }
+/* VS divider, centered on the avatars */
+.dy-mu-vs { grid-column: 2; grid-row: 2; position: relative; align-self: stretch; display: flex; align-items: center; justify-content: center; width: 2rem; margin-top: 0.25rem; font-size: 0; }
+.dy-mu-vs::before { content: ""; position: absolute; top: -0.35rem; bottom: -2.6rem; left: 50%; width: 1px; background: linear-gradient(180deg, transparent, rgba(225, 6, 0, 0.75) 20%, rgba(225, 6, 0, 0.75) 80%, transparent); }
+.dy-mu-vs::after { content: "VS"; position: relative; z-index: 1; display: inline-flex; align-items: center; justify-content: center; width: 1.9rem; height: 1.9rem; border-radius: 50%; background: #1a1012; border: 1.5px solid rgba(225, 6, 0, 0.8); color: #ff4d45; font-weight: 900; font-size: 0.74rem; letter-spacing: 0.03em; box-shadow: 0 0 10px rgba(225, 6, 0, 0.3); }
+.dy-mu-single .dy-mu-vs::before { background: linear-gradient(180deg, transparent, rgba(212, 160, 23, 0.6) 20%, rgba(212, 160, 23, 0.6) 80%, transparent); }
+.dy-mu-single .dy-mu-vs::after { border-color: rgba(212, 160, 23, 0.7); color: #f5c542; background: #1c1a14; box-shadow: none; }
+.dy-mu-note { text-align: center; }
+.dy-mu-meta { text-align: center; }
+.dy-mu-top { justify-content: center; }
+@media (max-width: 370px) {
+  .dy-mu-bout { padding: 0.65rem 0.45rem; }
+  .dy-mu-av { width: 56px; height: 56px; font-size: 1.1rem; }
+  .dy-mu-name { font-size: 1.1rem; }
+  .dy-mu-vs { width: 1.75rem; }
+  .dy-mu-vs::after { width: 1.7rem; height: 1.7rem; font-size: 0.68rem; }
+  .dy-mu-gymname { font-size: 0.76rem; }
+}
+@media (min-width: 900px) {
+  .dy-mu-bout { padding: 0.7rem 0.75rem; }
+  .dy-mu-gymname { font-size: 0.86rem; }
+  .dy-mu-name { font-size: 1.35rem; }
+  .dy-mu-av { width: 70px; height: 70px; font-size: 1.32rem; }
+}
+/* v4: the profile chevron follows the last word of the Gym name, so it never drops onto a line of its own */
+a.dy-mu-gymlink .dy-mu-gymname::after { content: "\203A"; display: inline-block; margin-left: 0.25rem; text-decoration: none; font-weight: 900; color: #a1a1aa; }
+.dy-mu-side.mine a.dy-mu-gymlink .dy-mu-gymname::after { color: #fde68a; }
+@media (min-width: 900px) { .dy-mu-name { font-size: 1.22rem; } }
+
+/* ---------- Matchup card v5 (Dec 16, 2026): Gym strip and fighter section get different backgrounds ---------- */
+.dy-mu-side { position: relative; padding: 0 0 0.55rem; overflow: hidden; isolation: isolate; background: transparent; }
+.dy-mu-side.rostered { background: transparent; }
+.dy-mu-fp { grid-column: 1; grid-row: 2 / span 2; align-self: stretch; justify-self: stretch; z-index: -1; background: radial-gradient(120% 70% at 50% 0%, rgba(225, 6, 0, 0.34), rgba(225, 6, 0, 0.10) 60%, rgba(120, 8, 6, 0.16)), #2a1012; }
+.dy-mu-side > .dy-mu-gym { grid-column: 1; align-self: stretch; background: linear-gradient(180deg, #262d3b, #1a1f2a); border-bottom: 2px solid rgba(148, 163, 184, 0.35); padding: 0.45rem 0.25rem 0.45rem; }
+.dy-mu-side > .dy-mu-av { margin-top: 0.6rem; }
+.dy-mu-side:not(.rostered) .dy-mu-fp { background: linear-gradient(180deg, rgba(255, 255, 255, 0.05), rgba(255, 255, 255, 0.015)); }
+.dy-mu-side:not(.rostered) > .dy-mu-gym { background: #1a1d24; }
+.dy-mu-single .dy-mu-side.rostered .dy-mu-fp { background: radial-gradient(120% 70% at 50% 0%, rgba(212, 160, 23, 0.20), rgba(212, 160, 23, 0.05) 60%, rgba(0, 0, 0, 0.05)), #23201a; }
+.dy-mu-side.mine { background: transparent; box-shadow: inset 0 0 0 1.5px rgba(250, 204, 21, 0.85), 0 0 14px rgba(250, 204, 21, 0.14); }
+.dy-mu-side.mine > .dy-mu-gym { background: linear-gradient(180deg, #3a3014, #26200f); border-bottom-color: rgba(250, 204, 21, 0.55); }
+.dy-mu-side.mine .dy-mu-fp { background: radial-gradient(120% 70% at 50% 0%, rgba(225, 6, 0, 0.30), rgba(225, 6, 0, 0.08) 60%, rgba(250, 204, 21, 0.06)), #2b1410; }
+.dy-mu-single .dy-mu-side.mine .dy-mu-fp { background: radial-gradient(120% 70% at 50% 0%, rgba(212, 160, 23, 0.24), rgba(212, 160, 23, 0.06) 60%, rgba(250, 204, 21, 0.05)), #26200f; }
+.dy-mu-vs { margin-top: 0.6rem; }
+
+/* v5 fix: paint the fighter-section color on the side itself (a positioned panel became a grid item and split the column) */
+.dy-mu-fp { display: none; }
+.dy-mu-side, .dy-mu-side.rostered { background: radial-gradient(120% 70% at 50% 30%, rgba(225, 6, 0, 0.34), rgba(225, 6, 0, 0.10) 60%, rgba(120, 8, 6, 0.16)), #2a1012; }
+.dy-mu-side:not(.rostered) { background: linear-gradient(180deg, rgba(255, 255, 255, 0.05), rgba(255, 255, 255, 0.015)), #1c1c21; }
+.dy-mu-single .dy-mu-side.rostered { background: radial-gradient(120% 70% at 50% 30%, rgba(212, 160, 23, 0.20), rgba(212, 160, 23, 0.05) 60%, rgba(0, 0, 0, 0.05)), #23201a; }
+.dy-mu-side.mine, .dy-mu-single .dy-mu-side.mine { background: radial-gradient(120% 70% at 50% 30%, rgba(225, 6, 0, 0.30), rgba(225, 6, 0, 0.08) 60%, rgba(250, 204, 21, 0.06)), #2b1410; }
+.dy-mu-single .dy-mu-side.mine { background: radial-gradient(120% 70% at 50% 30%, rgba(212, 160, 23, 0.24), rgba(212, 160, 23, 0.06) 60%, rgba(250, 204, 21, 0.05)), #26200f; }
+
+/* Crest editor (Dec 16, 2026): keep every editor control at least 44px tall on phones */
+.dy-lk .dy-sw { min-height: 44px; }
+.dy-lk .dy-lk-swap, .dy-lk .dy-lk-reset { min-height: 44px; display: inline-flex; align-items: center; }
+.dy-lk .dy-lk-mono input, .dy-lk .dy-field input { min-height: 44px; }
+
+/* ---------- Matchup card v6 (Dec 16, 2026): a second VS between the two Gym strips ---------- */
+.dy-mu-vsg { grid-column: 2; grid-row: 1; align-self: center; justify-self: center; margin-top: 0; width: 2rem; }
+.dy-mu-vsg::before { top: -0.2rem; bottom: -0.2rem; background: linear-gradient(180deg, transparent, rgba(148, 163, 184, 0.7) 30%, rgba(148, 163, 184, 0.7) 70%, transparent); }
+.dy-mu-vsg::after { width: 1.6rem; height: 1.6rem; font-size: 0.64rem; background: #1a1f2a; border-color: rgba(203, 213, 225, 0.75); color: #e2e8f0; box-shadow: 0 0 8px rgba(148, 163, 184, 0.25); }
+.dy-mu-bout.has-mine .dy-mu-vsg::after { border-color: rgba(250, 204, 21, 0.7); color: #fde68a; background: #221d10; box-shadow: 0 0 8px rgba(250, 204, 21, 0.2); }
+.dy-mu-single .dy-mu-vsg::before { background: linear-gradient(180deg, transparent, rgba(148, 163, 184, 0.6) 30%, rgba(148, 163, 184, 0.6) 70%, transparent); }
+.dy-mu-single .dy-mu-vsg::after { border-color: rgba(203, 213, 225, 0.65); color: #e2e8f0; background: #1a1f2a; }
+.dy-mu-single.has-mine .dy-mu-vsg::after { border-color: rgba(250, 204, 21, 0.7); color: #fde68a; background: #221d10; }
+@media (max-width: 370px) { .dy-mu-vsg { width: 1.75rem; } .dy-mu-vsg::after { width: 1.45rem; height: 1.45rem; font-size: 0.6rem; } }
+.dy-nowrap { white-space: nowrap; }
+
+/* ---------- Crest gallery (Dec 16, 2026): fighting crest designs replace the shape / pattern / icon pickers ---------- */
+.dy-lk-gallery { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.5rem; }
+@media (min-width: 560px) { .dy-lk-gallery { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+@media (min-width: 820px) { .dy-lk-gallery { grid-template-columns: repeat(6, minmax(0, 1fr)); } }
+.dy-lk-opt.dy-lk-crest { min-height: 84px; padding: 0.45rem 0.2rem 0.4rem; }
+.dy-lk-shapes { grid-template-columns: repeat(4, minmax(0, 1fr)); margin-top: 0.5rem; }
+.dy-lk-classic > summary { cursor: pointer; list-style: none; min-height: 44px; display: flex; align-items: center; gap: 0.4rem; }
+.dy-lk-classic > summary::-webkit-details-marker { display: none; }
+.dy-lk-classic > summary::after { content: "\25BE"; margin-left: auto; color: var(--muted); }
+.dy-lk-classic[open] > summary::after { content: "\25B4"; }
+.dy-lk-classic > summary small { color: var(--muted); font-weight: 400; }

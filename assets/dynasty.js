@@ -1477,7 +1477,7 @@
     var g = gymByTid(tid), L = lookOf(tid), mem = members()[g.uid] || {};
     ui.lk = { tid: tid, uid: g.uid, name: mem.gym || g.gym || "", p: L.p, s: L.s, sh: L.sh, m: L.m, i: L.i || "", mAuto: !hasCustomLook(tid), custom: hasCustomLook(tid) };
   }
-  function lkLook() { var k = ui.lk; return { p: k.p, s: k.s, sh: k.sh, m: k.m || D.autoMonogram(k.name), i: k.i }; }
+  function lkLook() { var k = ui.lk; return { p: k.p, s: k.s, sh: k.sh, m: k.m || D.autoMonogram(k.name), i: D.isCrestDesign(k.sh) ? "" : k.i }; }
   function lookPreviewHtml() {
     var k = ui.lk, L = lkLook(), tx = D.textOn(L.p);
     var nm = (k.name || "").trim() || "Your Gym";
@@ -1504,19 +1504,19 @@
       var t = mm.seat;
       return '<div class="dy-card dy-lk dy-lk-closed" id="dy-look"' + lookVars(t) + '><div class="dy-lk-row">' + crest(t, 56) + '<div class="dy-lk-who"><span class="dy-lk-bk">My Gym</span><strong>' + esc(mm.gym) + "</strong><small>" + (hasCustomLook(t) ? "Custom colors and logo" : "Default look. Make it yours: name, colors and logo.") + '</small></div></div><button type="button" class="lg-btn dy-btn-big" data-act="lk-edit" data-tid="' + t + '">Customize my Gym</button></div>';
     }
-    var other = k.tid !== mm.seat, L = lkLook();
+    var other = k.tid !== mm.seat, L = lkLook(), classicOn = !D.isCrestDesign(k.sh);
     var h = '<div class="dy-card dy-lk dy-lk-open" id="dy-look"><h2 class="dy-h2">' + (other ? "Edit " + esc(gymByTid(k.tid).name || "coach") + "'s Gym" : "Customize my Gym") + "</h2>" +
       (other ? '<p class="dy-fine">You\'re the commissioner, so you can fix another coach\'s Gym name or look.</p>' : "") + lookPreviewHtml() + lookSamplesHtml() +
       '<label class="dy-field"><span>Gym name <em class="dy-lk-count" id="dy-lk-count">' + (k.name || "").length + "/24</em></span><input id=\"dy-lk-name\" type=\"text\" maxlength=\"24\" autocomplete=\"off\" value=\"" + esc(k.name) + '" /></label>' +
+      '<div class="dy-lk-sec"><span class="dy-lk-lbl">Choose your crest</span><div class="dy-lk-opts dy-lk-gallery" id="dy-lk-gallery" role="radiogroup" aria-label="Crest">' + D.CREST_DESIGNS.map(function (x) {
+        return '<button type="button" class="dy-lk-opt dy-lk-crest' + (k.sh === x[0] ? " on" : "") + '" role="radio" aria-checked="' + (k.sh === x[0]) + '" data-act="lk-shape" data-v="' + x[0] + '">' + D.crestSvg({ p: L.p, s: L.s, sh: x[0], m: L.m || "G", i: "" }, { size: 52, title: x[1] }) + "<small>" + esc(x[1]) + "</small></button>";
+      }).join("") + "</div></div>" +
+      '<details class="dy-lk-sec dy-lk-classic"' + (classicOn ? " open" : "") + '><summary class="dy-lk-lbl">Classic crests <small>(shapes from before)</small></summary><div class="dy-lk-opts dy-lk-shapes" role="radiogroup" aria-label="Classic crests">' + D.LOOK_SHAPES.map(function (x) {
+        return '<button type="button" class="dy-lk-opt dy-lk-crest' + (k.sh === x[0] ? " on" : "") + '" role="radio" aria-checked="' + (k.sh === x[0]) + '" data-act="lk-shape" data-v="' + x[0] + '">' + D.crestSvg({ p: L.p, s: L.s, sh: x[0], m: L.m || "G", i: k.sh === x[0] ? k.i : "" }, { size: 44, title: x[1] }) + "<small>" + esc(x[1]) + "</small></button>";
+      }).join("") + "</div></details>" +
       '<div class="dy-lk-sec"><span class="dy-lk-lbl">Main color</span>' + swatchesHtml("p") + "</div>" +
       '<div class="dy-lk-sec"><span class="dy-lk-lbl">Second color <small>(trim and letters)</small></span>' + swatchesHtml("s") + '<button type="button" class="lg-link dy-lk-swap" data-act="lk-swap">\u21C4 Swap the two colors</button></div>' +
-      '<div class="dy-lk-sec"><span class="dy-lk-lbl">Logo shape</span><div class="dy-lk-opts" role="radiogroup" aria-label="Logo shape">' + D.LOOK_SHAPES.map(function (x) {
-        return '<button type="button" class="dy-lk-opt' + (k.sh === x[0] ? " on" : "") + '" role="radio" aria-checked="' + (k.sh === x[0]) + '" data-act="lk-shape" data-v="' + x[0] + '">' + D.shapeSvg(x[0], 30, k.sh === x[0] ? L.p : "#3a3a42", k.sh === x[0] ? L.s : "#55555f") + "<small>" + esc(x[1]) + "</small></button>";
-      }).join("") + "</div></div>" +
-      '<div class="dy-lk-sec"><label class="dy-field dy-lk-mono"><span>Letters on the logo (1\u20133)</span><input id="dy-lk-mono" type="text" maxlength="3" autocomplete="off" autocapitalize="characters" spellcheck="false" value="' + esc(k.m) + '" /></label><button type="button" class="dy-btn dy-btn-ghost" data-act="lk-mono-auto"' + (k.mAuto ? " disabled" : "") + ">Use my initials</button></div>" +
-      '<div class="dy-lk-sec"><span class="dy-lk-lbl">Icon <small>(optional)</small></span><div class="dy-lk-opts dy-lk-icons" role="radiogroup" aria-label="Icon"><button type="button" class="dy-lk-opt' + (!k.i ? " on" : "") + '" role="radio" aria-checked="' + !k.i + '" data-act="lk-icon" data-v=""><span class="dy-lk-none">None</span></button>' + D.LOOK_ICON_IDS.map(function (id) {
-        return '<button type="button" class="dy-lk-opt' + (k.i === id ? " on" : "") + '" role="radio" aria-checked="' + (k.i === id) + '" data-act="lk-icon" data-v="' + id + '" aria-label="' + esc(D.LOOK_ICONS[id][0]) + '">' + D.iconSvg(id, 26) + "<small>" + esc(D.LOOK_ICONS[id][0]) + "</small></button>";
-      }).join("") + "</div></div>" +
+      '<div class="dy-lk-sec"><label class="dy-field dy-lk-mono"><span>Letters on the logo <span class="dy-nowrap">(1\u20133)</span></span><input id="dy-lk-mono" type="text" maxlength="3" autocomplete="off" autocapitalize="characters" spellcheck="false" value="' + esc(k.m) + '" /></label><button type="button" class="dy-btn dy-btn-ghost" data-act="lk-mono-auto"' + (k.mAuto ? " disabled" : "") + ">Use my initials</button></div>" +
       '<p class="lg-status" id="dy-lk-status" role="status"></p>' +
       '<div class="dy-lk-actions"><button type="button" class="lg-btn dy-btn-big" data-act="lk-save">Save Gym</button><button type="button" class="lg-btn lg-btn-ghost" data-act="lk-cancel">Cancel</button></div>' +
       (k.custom ? '<button type="button" class="lg-link dy-lk-reset" data-act="lk-reset">Go back to the default look</button>' : "") + "</div>";
@@ -1528,6 +1528,9 @@
     var pv = $("dy-lk-prev"); if (pv) { var t2 = document.createElement("div"); t2.innerHTML = lookPreviewHtml(); pv.replaceWith(t2.firstChild); }
     var sp = $("dy-lk-samp"); if (sp) { var t3 = document.createElement("div"); t3.innerHTML = lookSamplesHtml(); sp.replaceWith(t3.firstChild); }
     var c = $("dy-lk-count"); if (c) c.textContent = (ui.lk.name || "").length + "/24";
+    // keep the crest gallery in the current colors and letters (without rebuilding the editor, so typing keeps focus)
+    var gal = $("dy-lk-gallery");
+    if (gal) { var t4 = document.createElement("div"); t4.innerHTML = lookCardHtml(); var ng = t4.querySelector("#dy-lk-gallery"); if (ng) gal.innerHTML = ng.innerHTML; var oc = el.querySelector(".dy-lk-shapes"), nc = t4.querySelector(".dy-lk-shapes"); if (oc && nc) oc.innerHTML = nc.innerHTML; }
   }
   function lookError() {
     var k = ui.lk, nm = (k.name || "").trim(), e = gymNameError(nm); if (e) return e;
@@ -1544,7 +1547,7 @@
     if (!k.m) k.m = D.autoMonogram(k.name);
     var er = lookError(); if (er) return setStatus("dy-lk-status", er, "err");
     var seatUid = seats()[k.tid]; if (!seatUid) return setStatus("dy-lk-status", "That coach isn't in this league anymore.", "err");
-    var p = {}, look = { u: seatUid, p: k.p, s: k.s, sh: k.sh, m: k.m, at: sv() }; if (k.i) look.i = k.i;
+    var p = {}, look = { u: seatUid, p: k.p, s: k.s, sh: k.sh, m: k.m, at: sv() }; if (k.i && !D.isCrestDesign(k.sh)) look.i = k.i;
     p["looks/" + k.tid] = look;
     var mem = members()[seatUid]; if (mem && mem.gym !== k.name) p["members/" + seatUid + "/gym"] = k.name;
     setStatus("dy-lk-status", "Saving\u2026");
@@ -1565,7 +1568,6 @@
     if (act === "lk-color") { ui.lk[b.getAttribute("data-w")] = b.getAttribute("data-v"); refreshLook(true); return true; }
     if (act === "lk-swap") { var t = ui.lk.p; ui.lk.p = ui.lk.s; ui.lk.s = t; refreshLook(true); return true; }
     if (act === "lk-shape") { ui.lk.sh = b.getAttribute("data-v"); refreshLook(true); return true; }
-    if (act === "lk-icon") { ui.lk.i = b.getAttribute("data-v") || ""; refreshLook(true); return true; }
     if (act === "lk-mono-auto") { ui.lk.mAuto = true; ui.lk.m = D.autoMonogram(ui.lk.name); refreshLook(true); return true; }
     return false;
   }
@@ -1598,16 +1600,29 @@
   // Human gyms link to the coach's public profile; A.I. gyms have no profile.
   function muProfileUrl(g) { return g && !g.ai && g.uid && g.name ? "/fantasy/profile/?u=" + encodeURIComponent(String(g.name).replace(/ \(A\.I\.\)$/, "")) : ""; }
   function muSideHtml(f, sport, mineTid) {
-    if (!f) return '<div class="dy-mu-side"><span class="dy-mu-name">TBA</span></div>';
+    // Matchup card v4 (Dec 16, 2026): Gym identity on a compact strip ABOVE the fighter; the fighter is the hero.
+    if (!f) return '<div class="dy-mu-side"><span class="dy-mu-gym dy-mu-gym-none" aria-hidden="true"></span><span class="dy-mu-fp" aria-hidden="true"></span><span class="dy-mu-fighter"><span class="dy-mu-name">TBA</span></span></div>';
     var tid = muOwner(f.id), g = tid ? muGym(tid) : null;
     var mine = !!(tid && mineTid && tid === mineTid);
-    return '<div class="dy-mu-side' + (tid ? " rostered" : "") + (mine ? " mine" : "") + '">' +
+    var gym;
+    if (g) {
+      var url = muProfileUrl(g), rr = muRR(tid);
+      var inner = crest(tid, 20, true) + '<span class="dy-mu-gymname">' + esc(g.gym) + "</span>" + (rr ? '<span class="dy-mu-gymrr">' + rr + "</span>" : "");
+      gym = '<span class="dy-mu-gym"' + lookVars(tid) + ">" +
+        (url ? '<a class="dy-mu-gymbar dy-mu-gymlink" href="' + esc(url) + '" aria-label="' + esc(g.gym) + ' \u2014 view ' + esc(g.name || "") + '\'s profile">' + inner + "</a>" : '<span class="dy-mu-gymbar">' + inner + "</span>") +
+        '<span class="dy-mu-coach">' + (g.ai ? '<span class="dy-chip dy-chip-ai">A.I.</span> ' : "") + esc(g.ai ? String(g.name || "").replace(/\s*\(A\.I\.\)\s*$/, "") : (g.name || "")) + "</span></span>";
+    } else {
+      gym = '<span class="dy-mu-gym dy-mu-fa">Free agent</span>';
+    }
+    return '<div class="dy-mu-side' + (tid ? " rostered" : "") + (mine ? " mine" : "") + '"' + (tid ? lookVars(tid) : "") + ">" +
+      gym +
+      '<span class="dy-mu-fp" aria-hidden="true"></span>' +
       '<span class="dy-mu-av" aria-hidden="true">' + esc(muInitials(f.name)) + "</span>" +
-      '<span class="dy-mu-name">' + esc(f.name) + (mine ? ' <span class="dy-mu-you">Your fighter</span>' : "") + "</span>" +
+      '<span class="dy-mu-fighter">' +
+      '<span class="dy-mu-name">' + esc(f.name) + "</span>" +
       (f.record ? '<span class="dy-mu-rec">' + esc(f.record) + "</span>" : "") +
-      (g ? '<span class="dy-mu-gym">' + (muProfileUrl(g) ? '<a class="dy-mu-gymbar dy-mu-gymlink" href="' + esc(muProfileUrl(g)) + '" aria-label="' + esc(g.gym) + ' \u2014 view ' + esc(g.name || "") + '\'s profile">' + crest(tid, 22, true) + '<span class="dy-mu-gymname">' + esc(g.gym) + '</span><span class="dy-mu-gymrr">' + muRR(tid) + '</span><span class="dy-mu-go" aria-hidden="true">\u203a</span></a>' : '<span class="dy-mu-gymbar">' + crest(tid, 22, true) + '<span class="dy-mu-gymname">' + esc(g.gym) + '</span><span class="dy-mu-gymrr">' + muRR(tid) + '</span></span>') + '<span class="dy-mu-coach">' + (g.ai ? '<span class="dy-chip dy-chip-ai">A.I.</span> ' : "") + esc(g.name || "") + "</span></span>"
-         : '<span class="dy-mu-gym dy-mu-fa">Free agent</span>') +
-      "</div>";
+      (mine ? '<span class="dy-mu-you">Your fighter</span>' : "") +
+      "</span></div>";
   }
   function matchupsHtml() {
     if (meta().status === "lobby") return '<div class="dy-card dy-mu-empty"><h2 class="dy-h2">Matchups</h2><p>Matchups appear after the draft.</p></div>';
@@ -1627,7 +1642,7 @@
           : '<div class="dy-mu-top">' + (muProfileUrl(muGym(ta || tb)) ? '<a class="dy-mu-lbl dy-mu-lbl-gym dy-mu-lbllink" href="' + esc(muProfileUrl(muGym(ta || tb))) + '">' : '<span class="dy-mu-lbl dy-mu-lbl-gym">') + crest(ta || tb, 18, true) + esc(muGym(ta || tb).gym) + " fights" + (muRR(ta || tb) ? ' <span class="dy-mu-lbl-rr">' + muRR(ta || tb) + "</span>" : "") + (muProfileUrl(muGym(ta || tb)) ? ' <span aria-hidden="true">\u203a</span></a>' : "</span>") + (ta && tb ? '<span class="dy-mu-lbl">Both from the same Gym</span>' : "") + "</div>";
         rows.push('<li class="dy-mu-bout dy-mu-' + kind + (mine ? " has-mine" : "") + '">' + head +
           '<div class="dy-mu-meta">' + esc(b.weightClass || "") + (b.label ? ' <span class="dy-mu-tag">' + esc(b.label) + "</span>" : "") + "</div>" +
-          '<div class="dy-mu-pair">' + muSideHtml(b.a, c.kind, mineTid) + '<span class="dy-mu-vs" aria-hidden="true">VS</span>' + muSideHtml(b.b, c.kind, mineTid) + "</div>" +
+          '<div class="dy-mu-pair">' + muSideHtml(b.a, c.kind, mineTid) + '<span class="dy-mu-vs" aria-hidden="true">VS</span>' + muSideHtml(b.b, c.kind, mineTid) + '<span class="dy-mu-vs dy-mu-vsg" aria-hidden="true">VS</span>' + "</div>" +
           (h2h ? '<p class="dy-mu-note">Head-to-head: negative points either fighter earns in this bout are doubled. Wins score as usual.</p>' : "") +
           "</li>");
       });
