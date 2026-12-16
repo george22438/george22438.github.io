@@ -6321,3 +6321,66 @@ a.dy-mu-gymlink .dy-mu-gymname::after { content: "\203A"; display: inline-block;
 .prose .tiled-gallery__col { display: flex; flex-direction: column; flex-wrap: nowrap; gap: 6px; flex-grow: 0; flex-shrink: 1; min-width: 0; }
 .prose .tiled-gallery__item { flex: 1 1 auto; margin: 0; border: 0; border-radius: 4px; overflow: hidden; min-height: 0; }
 .prose .tiled-gallery__item img { display: block; width: 100%; height: 100%; object-fit: cover; margin: 0; border-radius: 0; }
+
+/* Rankings · boxing: The Ring belt icon + WBC/WBA/IBF/WBO world title holders (Dec 16, 2026 preview) */
+.rk-badge.rk-belt.rk-ringbelt { width: 3.9rem; height: 2.6rem; }
+.rk-ringbelt .rk-ringbelt-svg { display: block; width: 3.9rem; height: 2.6rem; filter: drop-shadow(0 2px 5px rgba(245,179,1,0.3)); }
+.rk-list li.rk-wt {
+  background: linear-gradient(90deg, rgba(245,179,1,0.16), rgba(245,179,1,0.05) 70%, rgba(245,179,1,0.02));
+  box-shadow: inset 3px 0 0 #f5b301;
+  border-radius: 3px;
+  padding-left: 0.45rem;
+  padding-right: 0.3rem;
+  margin: 0.12rem 0;
+  border-bottom-color: rgba(245,179,1,0.18);
+}
+.rk-list li.rk-wt .rk-name { display: flex; flex-direction: column; gap: 0.08rem; white-space: normal; overflow: visible; }
+.rk-list li.rk-wt .rk-name-main { display: block; min-width: 0; overflow-wrap: anywhere; }
+.rk-list li.rk-wt .rk-name-main, .rk-list li.rk-wt .rk-name-main a.fighter-link { color: #f6c945; font-weight: 700; }
+.rk-list li.rk-wt .rk-name-main a.fighter-link:hover { color: #ffe08a; }
+.rk-wt-line {
+  display: block;
+  font-size: 0.64rem;
+  font-weight: 700;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  line-height: 1.25;
+  color: #e9c766;
+}
+@media (max-width: 420px) {
+  .rk-badge.rk-belt.rk-ringbelt { width: 3.5rem; height: 2.34rem; }
+  .rk-ringbelt .rk-ringbelt-svg { width: 3.5rem; height: 2.34rem; }
+}
+
+/* Champion box: keep the "· record" together, so a wrapped line never starts with "·" stuck to the record */
+.rk-champ-rec .rk-dot { display: inline-block; }
+
+/* Rankings · boxing: WBC/WBA/IBF/WBO belt icons right next to the title holder's name (Dec 16, 2026 preview) */
+.rk-belt-icons { display: inline-flex; align-items: center; gap: 0.18rem; margin-left: 0.4rem; vertical-align: middle; white-space: nowrap; }
+.rk-belt-ic-wrap { display: inline-flex; line-height: 0; }
+.rk-orgbelt { display: block; width: 1.95rem; height: 1.3rem; filter: drop-shadow(0 1px 2px rgba(0,0,0,0.55)); }
+.rk-belt-ic-wrap.interim { opacity: 0.45; }
+.rk-list li.rk-wt .rk-name-main .rk-belt-icons { position: relative; top: -0.05rem; }
+.rk-champ-name .rk-belt-icons { margin-left: 0.45rem; }
+.rk-champ-name .rk-orgbelt { width: 2.15rem; height: 1.43rem; }
+@media (max-width: 420px) {
+  .rk-orgbelt { width: 1.75rem; height: 1.17rem; }
+  .rk-champ-name .rk-orgbelt { width: 1.9rem; height: 1.27rem; }
+  .rk-belt-icons { margin-left: 0.32rem; gap: 0.14rem; }
+}
+/* Belt holders: keep the small "↗" source link on the same line as the name and belt icons */
+.rk-list li.rk-wt .rk-name-main .rk-src, .rk-champ-name .rk-src { min-width: 1.5rem; padding: 0 0.3rem; }
+.rk-champ-name .rk-belt-icons { margin-left: 0.35rem; margin-right: 0.1rem; }
+.rk-wt-line .rk-src { font-size: 0.7rem; margin-left: 0.3rem; min-width: 0; min-height: 0; padding: 0 0.15rem; vertical-align: baseline; }
+.rk-champ-title .rk-src { font-size: 0.7rem; margin-left: 0.3rem; min-width: 0; min-height: 0; padding: 0 0.15rem; vertical-align: baseline; }
+/* Rankings · UFC: Legacy belt emblem in champion boxes + BMF / interim title icons next to names (Dec 16, 2026 preview) */
+.rk-badge.rk-belt.rk-ufcbelt { width: 3.6rem; height: 2.4rem; }
+.rk-ufcbelt .rk-ufcbelt-svg { display: block; width: 3.6rem; height: 2.4rem; filter: drop-shadow(0 2px 5px rgba(0,0,0,0.6)); }
+.rk-orgbelt.rk-ufcicon { width: 2.05rem; height: 1.37rem; }
+.rk-champ-name .rk-orgbelt.rk-ufcicon { width: 2.25rem; height: 1.5rem; }
+@media (max-width: 420px) {
+  .rk-badge.rk-belt.rk-ufcbelt { width: 3.3rem; height: 2.2rem; }
+  .rk-ufcbelt .rk-ufcbelt-svg { width: 3.3rem; height: 2.2rem; }
+  .rk-orgbelt.rk-ufcicon { width: 1.85rem; height: 1.23rem; }
+  .rk-champ-name .rk-orgbelt.rk-ufcicon { width: 2rem; height: 1.33rem; }
+}
