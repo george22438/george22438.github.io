@@ -41,10 +41,10 @@
 <body>
   <div class="ticker">
     <div class="wrap">
+      <a href="/tiktok-snippets/2026-12-17-matchroom-sale-inoue-carrington-ufc337/">NEWS · Matchroom Could Be Sold, Inoue vs. Carr…</a>
       <a href="/tiktok-snippets/2026-12-16-khelif-debut-stevenson-muratalla-ufc-adds/">NEWS · Khelif Wins Her Pro Debut, Stevenson vs…</a>
       <a href="/tiktok-snippets/2026-12-15-ca-grounded-knees-ufc-kazakhstan-itauma/">NEWS · California Approves Grounded Knees, the…</a>
       <a href="/tiktok-snippets/2026-12-14-raf18-gane-velasquez-fresno/">NEWS · Gane vs. Velasquez Added to RAF 18 as W…</a>
-      <a href="/tiktok-snippets/2026-12-14-ufc337-strickland-imavov-ufc336-set-hearn-aj/">NEWS · Strickland vs. Imavov 2 Headlines UFC 3…</a>
     </div>
   </div>
 
@@ -209,7 +209,7 @@
       });
     });
     more.addEventListener('click', function () { limit += 20; render(); });
-    fetch('/search-index.json?v=b7e281883c').then(function (r) { return r.json(); }).then(function (d) {
+    fetch('/search-index.json?v=f26abca59e').then(function (r) { return r.json(); }).then(function (d) {
       items = d.items || [];
       items.forEach(function (it) { it._t = fold(it.t); it._h = fold([it.t, it.s, it.x, it.a].join(' ')); });
       render();
