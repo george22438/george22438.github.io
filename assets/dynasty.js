@@ -108,13 +108,14 @@
     return m + ":" + String(s % 60).padStart(2, "0");
   }
   function sportChip(s) { return s === "boxing" ? '<span class="dy-chip dy-chip-box">\uD83E\uDD4A Boxing</span>' : '<span class="dy-chip dy-chip-ufc">UFC</span>'; }
-  function loadScript(src) { return new Promise(function (res, rej) { var s = document.createElement("script"); s.src = src; s.onload = res; s.onerror = rej; document.head.appendChild(s); }); }
+  function loadScript(src) { return new Promise(function (res, rej) { var s = document.createElement("script"); s.async = false; s.src = src; s.onload = res; s.onerror = rej; document.head.appendChild(s); }); }
   var SDK = "https://www.gstatic.com/firebasejs/10.14.1/";
   function ensureSdk() {
     if (window.firebase && firebase.database && firebase.auth && firebase.firestore) return Promise.resolve();
-    return loadScript(SDK + "firebase-app-compat.js").then(function () {
-      return Promise.all([loadScript(SDK + "firebase-auth-compat.js"), loadScript(SDK + "firebase-database-compat.js"), loadScript(SDK + "firebase-firestore-compat.js")]);
-    });
+    // Start every SDK download at once (Dec 18, 2026 speed fix). The files used to load in two steps:
+    // firebase-app first, then auth/database/firestore. loadScript marks injected scripts async=false,
+    // so scripts injected together execute in insertion order and firebase-app still runs first.
+    return Promise.all(["firebase-app-compat.js", "firebase-auth-compat.js", "firebase-database-compat.js", "firebase-firestore-compat.js"].map(function (f) { return loadScript(SDK + f); }));
   }
   function hasPinProvider(user) { return !!(user && user.providerData && user.providerData.some(function (p) { return p.providerId === "password"; })); }
   function pinEmail(name) { return "pk-" + name.toLowerCase() + "@pickem.invalid"; }
@@ -151,10 +152,13 @@
     rdb.ref(".info/serverTimeOffset").on("value", function (s) { serverOffset = Number(s.val()) || 0; });
     rdb.ref("reserved/names").once("value").then(function (s) { RESERVED = s.val() || {}; }).catch(function () {});
   }
-  function watchAuth(cb) {
+  var slotsPrefetch = null; // { uid, p } league-slot read started while the profile read is still running
+  function watchAuth(cb, onUser) {
     auth.onAuthStateChanged(function (user) {
       legacyNoPin = false;
-      if (!user) { me = null; authReady = true; cb(); return; }
+      if (!user) { slotsPrefetch = null; me = null; authReady = true; cb(); return; }
+      if (onUser) { try { onUser(user); } catch (e) {} }
+      if (MODE === "hub" && hasPinProvider(user)) slotsPrefetch = { uid: user.uid, p: rdb.ref("userDynasty/" + user.uid).once("value").catch(function () { return null; }) };
       fsdb.collection("players").doc(user.uid).get().then(function (s) {
         if (s.exists && hasPinProvider(user)) { me = { uid: user.uid, name: s.data().name }; try { localStorage.setItem(LS_NAME, me.name); } catch (e) {} }
         else { me = null; legacyNoPin = !!(s.exists && !hasPinProvider(user)); }
@@ -268,7 +272,11 @@
   // ---------- my dynasty leagues
   function loadMyLeagues() {
     if (!me) { myLeagues = null; return Promise.resolve(); }
-    return rdb.ref("userDynasty/" + me.uid).once("value").then(function (s) {
+    var slotsRead;
+    if (slotsPrefetch && slotsPrefetch.uid === me.uid) { slotsRead = slotsPrefetch.p.then(function (s) { return s || rdb.ref("userDynasty/" + me.uid).once("value"); }); }
+    else slotsRead = rdb.ref("userDynasty/" + me.uid).once("value");
+    slotsPrefetch = null;
+    return slotsRead.then(function (s) {
       var slots = s.val() || {};
       return Promise.all(Object.keys(slots).map(function (slot) {
         var code = slots[slot];
@@ -353,6 +361,33 @@
   }
 
   function statusLabel(st) { return st === "lobby" ? "Lobby" : st === "drafting" ? "Drafting now" : st === "season" ? "Season " + SEASON.season : st || ""; }
+  // Last "My dynasty leagues" list per coach, kept on this device so a returning coach sees it right away
+  // while the fresh list loads (Dec 18, 2026 speed fix). Only the fields the list shows are stored.
+  var MYL_KEY = "tgrDynastyMyLeagues:";
+  var myLeaguesShown = null; // uid whose remembered list is on screen while the fresh one loads
+  function readMyLeaguesCache(uid) {
+    try {
+      var v = JSON.parse(localStorage.getItem(MYL_KEY + uid) || "null");
+      if (!Array.isArray(v)) return null;
+      return v.filter(function (r) { return r && typeof r.code === "string" && r.meta && r.member; }).slice(0, MAX_SLOTS);
+    } catch (e) { return null; }
+  }
+  function writeMyLeaguesCache(uid, rows) {
+    try {
+      localStorage.setItem(MYL_KEY + uid, JSON.stringify(rows.map(function (r) {
+        return { slot: r.slot, code: r.code, meta: { name: r.meta.name || "", status: r.meta.status || "", commish: r.meta.commish || "", aiGyms: r.meta.aiGyms ? 1 : 0 }, member: { gym: r.member.gym || "" } };
+      })));
+    } catch (e) {}
+  }
+  function showRememberedLeagues(user) {
+    if (MODE !== "hub" || !user || !hasPinProvider(user) || myLeagues != null) return;
+    var cached = readMyLeaguesCache(user.uid);
+    if (!cached || !cached.length) return;
+    var name = ""; try { name = localStorage.getItem(LS_NAME) || ""; } catch (e) {}
+    if (!me) me = { uid: user.uid, name: name };
+    myLeagues = cached; myLeaguesShown = user.uid;
+    render();
+  }
   function myLeaguesHtml() {
     if (!me) return "";
     if (myLeagues == null) return '<div class="dy-card dy-mycard"><p class="lg-muted">Loading your leagues\u2026</p></div>';
@@ -2596,7 +2631,18 @@
 
   // ---------- boot
   function afterAuth() {
-    if (MODE === "hub") { render(); loadMyLeagues().then(function () { render(); }); return; }
+    if (MODE === "hub") {
+      if (myLeaguesShown && (!me || me.uid !== myLeaguesShown)) { myLeagues = null; }
+      myLeaguesShown = null;
+      render();
+      loadMyLeagues().then(function () {
+        if (me && myLeagues && myLeagues.length) writeMyLeaguesCache(me.uid, myLeagues);
+        if (me && myLeagues && !myLeagues.length) { try { localStorage.removeItem(MYL_KEY + me.uid); } catch (e) {} }
+        myLeaguesShown = null;
+        render();
+      });
+      return;
+    }
     watchQueue();
     watchTrades();
     watchChat();
@@ -2608,9 +2654,10 @@
     if (!CODE_RE.test(code)) { L.loaded = true; L.data = null; }
   }
   render();
-  Promise.all([ensureSdk(), loadPool()]).then(function () {
+  if (MODE === "hub") loadPool(); // hub doesn't show fighters; don't wait for pool.json before Firebase starts
+  (MODE === "hub" ? ensureSdk() : Promise.all([ensureSdk(), loadPool()])).then(function () {
     initFirebase();
-    watchAuth(afterAuth);
+    watchAuth(afterAuth, showRememberedLeagues);
     if (MODE === "league" && CODE_RE.test(L.code)) {
       LREF().on("value", function (s) {
         var was = L.data && L.data.meta ? L.data.meta.status : null;
