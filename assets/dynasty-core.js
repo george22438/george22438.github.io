@@ -431,6 +431,73 @@
       (c.det ? '<path d="M6.5 8.4c-1.4 1.8-1.5 5-.6 7.2" fill="none" stroke="' + c.S + '" stroke-width="1.4" stroke-linecap="round" opacity="0.8"/>' : "") +
       '<rect x="7.5" y="28.6" width="17" height="6.4" rx="1.4" fill="' + c.S + '" stroke="' + c.Sd + '" stroke-width="1"/>';
   }
+// v3 boxing glove (Dec 18, 2026): side view. The thumb is a solid padded thumb laid over the front of the
+// glove on the inner side, attached along the glove's left edge, with a seam where it meets the body.
+// No loops, hooks or gaps. Local box about x 0..60, y 0..84.
+// v4 boxing glove (Dec 18, 2026), drawn to match George's reference: classic side view with a rounded padded
+// top, a plump rounded thumb that is part of the outline on the left and curves down into the wrist, a crease
+// where the thumb meets the body, and a wide cuff. Local box about x -1..60, y 3..78.
+var V2G={}; V2G.THUMB = "";
+V2G.BODY = "M20 3 H38 C51 3 59 12 59 26 C59 39 57 50 53 57 L51 63 H15 L13 58 C11 54 10 51 9.5 48 C3 49 -1 44 -0.5 36 C0 28 4 22 10 21 C10.5 12 13 3 20 3 Z";
+V2G.glove = function glove(c, style, o) {
+  o = o || {};
+  var s = '', F = c.S, E = c.Sd, K = c.P;
+  var ow = style === 'bold' ? 3.4 : 2.2;
+  if (o.cuff !== false) {
+    s += '<path d="M13 63 H51 C53 63 54 64 54 66 V75 C54 77 53 78 51 78 H13 C11 78 10 77 10 75 V66 C10 64 11 63 13 63 Z" fill="' + F + '" stroke="' + E + '" stroke-width="' + ow + '" stroke-linejoin="round"/>';
+  }
+  s += '<path d="' + V2G.BODY + '" fill="' + F + '" stroke="' + E + '" stroke-width="' + ow + '" stroke-linejoin="round"/>';
+  var lw = style === 'bold' ? 2.4 : 1.8;
+  // crease where the thumb meets the body
+  s += '<path d="M11 23 C15 27 17 34 16 41 C15.5 45 14 48 12 50" fill="none" stroke="' + K + '" stroke-width="' + lw + '" stroke-linecap="round"/>';
+  if (c.det) {
+    // small folds on the thumb pad
+    s += '<path d="M4 30 L8 32 M3 36 L7.5 36.5 M4 42 L8 40.5" stroke="' + K + '" stroke-width="' + (lw * 0.6) + '" stroke-linecap="round" opacity="0.8"/>';
+    // knuckle seam across the top padding
+    s += '<path d="M26 11 C34 7.5 45 9.5 51 16" fill="none" stroke="' + K + '" stroke-width="' + (lw * 0.8) + '" stroke-linecap="round" opacity="0.85"/>';
+  }
+  // rolled top edge of the cuff
+  if (o.cuff !== false) s += '<path d="M10.5 66 H53.5" stroke="' + E + '" stroke-width="1.2"/>';
+  return s;
+}
+
+// v3 MMA glove (Dec 18, 2026): the thumb is a solid padded thumb, thicker, attached along the left side of
+// the palm and angled up and out, with a seam where it joins. Not a loop. Local box about x 2..92, y 4..94.
+var V2M = { mma: function (c, style) {
+  var F = c.S, E = c.Sd, K = c.P, det = c.det;
+  var ow = style === 'bold' ? 3.4 : 2.2, lw = style === 'bold' ? 2.6 : 1.9;
+  var s = '';
+  s += '<path d="M27 67 C15 68 5 64 2.5 55 C0.5 47 2.5 38 9 36 C14.5 34.5 18.5 39.5 20 46 C21 50.5 23.5 53.5 28 55 Z" fill="' + F + '" stroke="' + E + '" stroke-width="' + ow + '" stroke-linejoin="round"/>';
+  var fingers = [[23, 17, 14.5], [38.5, 9, 15], [54.5, 11, 15], [70.5, 18, 14]];
+  fingers.forEach(function (f) {
+    var x = f[0], y = f[1], w = f[2], r = w / 2;
+    s += '<path d="M' + x + ' 46 V' + (y + r) + ' A' + r + ' ' + r + ' 0 0 1 ' + (x + w) + ' ' + (y + r) + ' V46 Z" fill="' + F + '" stroke="' + E + '" stroke-width="' + ow + '" stroke-linejoin="round"/>';
+  });
+  s += '<path d="M21 36 H86 C88.5 36 90 37.5 90 40 V48 C90 50.5 88.5 52 86 52 H21 C18.5 52 17 50.5 17 48 V40 C17 37.5 18.5 36 21 36 Z" fill="' + F + '" stroke="' + E + '" stroke-width="' + ow + '" stroke-linejoin="round"/>';
+  s += '<path d="M19 50 H88 V63 C88 68 85 71 80 72 H27 C22 71 19 68 19 63 Z" fill="' + F + '" stroke="' + E + '" stroke-width="' + ow + '" stroke-linejoin="round"/>';
+  s += '<path d="M38 37 V51 M54 37 V51 M70 37 V51" fill="none" stroke="' + K + '" stroke-width="' + lw + '" stroke-linecap="round"/>';
+  // thumb seam where the thumb joins the palm
+  s += '<path d="M20 53.5 C19.5 58 20 62 21.5 66" fill="none" stroke="' + K + '" stroke-width="' + lw + '" stroke-linecap="round"/>';
+  if (det) {
+    s += '<path d="M27 24 a4 3 0 0 1 7 0 M42.5 16 a4 3 0 0 1 7 0 M58.5 18 a4 3 0 0 1 7 0 M74 25 a4 3 0 0 1 7 0" fill="none" stroke="' + K + '" stroke-width="' + (lw * 0.8) + '" stroke-linecap="round" opacity="0.85"/>';
+    s += '<path d="M22 48.5 H85" fill="none" stroke="' + K + '" stroke-width="1" stroke-dasharray="1.8 1.6" opacity="0.7"/>';
+    s += '<path d="M30 60 C40 64 66 64 78 59" fill="none" stroke="' + K + '" stroke-width="' + (lw * 0.8) + '" stroke-linecap="round" opacity="0.8"/>';
+    // thumb pad line near the tip
+    s += '<path d="M6 42 C8.5 42.5 11 44.5 12.5 47" fill="none" stroke="' + K + '" stroke-width="' + (lw * 0.8) + '" stroke-linecap="round" opacity="0.85"/>';
+  }
+  return s;
+}};
+
+// v2: gloves are drawn in the lighter of the Gym's two colors, so they stay bright and crisp on every color pair.
+  function gloveTone(c) {
+    if (lum(c.S) >= lum(c.P)) return c;
+    var o = {}, k;
+    for (k in c) o[k] = c[k];
+    o.S = c.P; o.P = c.S; o.Sd = c.Pd; o.Pd = c.Sd;
+    o.pInk = c.ink; o.pInkE = c.inkE;
+    return o;
+  }
+  var GLOVE_STYLE = 'fill';
   var DESIGN_ART = {
     champbelt: function (c, m) {
       var riv = function (x, y) { return '<circle cx="' + x + '" cy="' + y + '" r="1.7" fill="' + c.metal + '" stroke="' + c.Sd + '" stroke-width="0.5"/>'; };
@@ -458,14 +525,18 @@
       return s + txt(c, m, 50, 46, fitFs(m, [28, 25, 18]), c.ink, c.inkE, c.det);
     },
     gloves: function (c, m) {
-      var lace = c.det ? '<path d="M11 29.5h10M11 31.6h10M12.5 29l7 3.2M19.5 29l-7 3.2" stroke="' + c.S + '" stroke-width="0.9" stroke-linecap="round"/>' : "";
-      var gl = function (fill) {
-        return '<path d="M9 3h9c5 0 9 4 9 9v6c0 3-1.6 5.4-4 6.6V28H9v-3.2C5.6 23.4 3.5 20.4 3.5 17v-4.2L1 14.4C0 12 1 8.8 3.4 7.7l2-1C6.2 4.4 7.4 3 9 3z" fill="' + fill + '" stroke="' + c.metal + '" stroke-width="2.2" stroke-linejoin="round"/>' +
-          (c.det ? '<path d="M6.5 8.4c-1.4 1.8-1.5 5-.6 7.2" fill="none" stroke="' + c.S + '" stroke-width="1.4" stroke-linecap="round" opacity="0.8"/><path d="M11 6c4-1.2 9 0 11.5 3" fill="none" stroke="#ffffff" stroke-opacity="0.3" stroke-width="1.6" stroke-linecap="round"/><path d="M9.5 24.5h13" stroke="' + c.Pd + '" stroke-width="1" opacity="0.7"/>' : "") +
-          '<rect x="7" y="28" width="18" height="7.2" rx="1.4" fill="' + c.S + '" stroke="' + c.Sd + '" stroke-width="1"/>' + lace;
-      };
-      var s = '<g transform="translate(36 31) rotate(-42) scale(1.45) translate(-15 -18)">' + gl(c.body) + "</g>" +
-        '<g transform="translate(64 31) rotate(42) scale(1.45) translate(-15 -18)">' + gl(c.body) + "</g>" +
+      c = gloveTone(c);
+      // v2 (Dec 18, 2026): two white gloves that actually cross, handles crossing below the heads.
+      var gl = V2G.glove(c, GLOVE_STYLE, { cuff: true });
+      var k = 0.8, ang = 42, xr = 68, yr = 32;
+      var halo = '<path d="M12 70 H54 C56 70 57 71 57 73 V81 C57 83 56 84 54 84 H12 C10 84 9 83 9 81 V73 C9 71 10 70 12 70 Z" fill="#0b0b10" stroke="#0b0b10" stroke-width="7" stroke-linejoin="round"/>' +
+        '<path d="M17 60 H49 V71 H17 Z" fill="#0b0b10" stroke="#0b0b10" stroke-width="7"/>' +
+        '<path d="' + V2G.BODY + '" fill="#0b0b10" stroke="#0b0b10" stroke-width="7" stroke-linejoin="round"/>' +
+        '<path d="' + V2G.BODY + '" fill="#0b0b10" stroke="#0b0b10" stroke-width="7" stroke-linejoin="round"/>';
+      var lt = 'translate(' + (100 - xr) + ' ' + yr + ') rotate(' + (-ang) + ') scale(' + k + ') translate(-30 -42)';
+      // right glove (behind), leaning right; left glove (in front) with a dark keyline so the cross reads
+      var s = '<g transform="translate(' + xr + ' ' + yr + ') rotate(' + ang + ') scale(' + k + ') translate(-30 -42)"><g transform="translate(62 0) scale(-1 1)">' + gl + '</g></g>' +
+        '<g transform="' + lt + '">' + halo + gl + '</g>' +
         // banner
         '<path d="M8 62h84l-7 15 7 15H8l7-15z" fill="' + c.S + '" stroke="' + c.Sd + '" stroke-width="1.6" stroke-linejoin="round"/>' +
         '<path d="M8 62 2 57v36l6-5zM92 62l6-5v36l-6-5z" fill="' + c.Sd + '"/>' +
@@ -473,48 +544,24 @@
       return s + txt(c, m, 50, 77.5, fitFs(m, [28, 25, 19]), c.pInk, c.pInkE, c.det);
     },
     glove: function (c, m) {
-      var g = '<g transform="rotate(-20 50 50)">';
-      var s = g +
-        // thumb
-        '<path d="M30 22c-8 0-14 5-15 12l-8 3c-3-6-1-14 5-17l4.5-2C19 12 24 9 30 9z" fill="' + c.body + '" stroke="' + c.metal + '" stroke-width="3" stroke-linejoin="round"/>' +
-        // body
-        '<path d="M30 6h28c12 0 20 9 20 21v15c0 7-3.6 12.6-9 15.4V66H28v-8C18.6 55 13 47.4 13 38v-9c0-13 7-23 17-23z" fill="' + c.body + '" stroke="' + c.metal + '" stroke-width="3.2" stroke-linejoin="round"/>' +
-        // thumb over the front, seam
-        '<path d="M27 24c-7 1-11 6-11 12 0 6 4 10 10 10 4 0 7-2 8-5" fill="none" stroke="' + c.metal + '" stroke-width="2.2" stroke-linecap="round"/>' +
-        (c.det ? '<path d="M32 12c8-3 20-2 27 3" fill="none" stroke="#ffffff" stroke-opacity="0.3" stroke-width="2.4" stroke-linecap="round"/>' +
-          '<path d="M40 9c-1 6-1 12 0 17M56 7c1 6 1 12 0 17" fill="none" stroke="' + c.Pd + '" stroke-width="1.2" opacity="0.6"/>' +
-          '<path d="M17 58c8 3 20 4 30 3" fill="none" stroke="' + c.Pd + '" stroke-width="1.4" stroke-dasharray="1.8 1.6" opacity="0.8"/>' : "") +
-        // wrist opening with laces
-        '<path d="M27 64h44v8H27z" fill="' + c.Pd + '"/>' +
-        (c.det ? '<path d="M30 66h38M30 70h38M33 65l5 6M41 65l5 6M49 65l5 6M57 65l5 6M38 65l-5 6M46 65l-5 6M54 65l-5 6M62 65l-5 6" stroke="' + c.S + '" stroke-width="1.2" stroke-linecap="round"/>' : '<path d="M30 68h38" stroke="' + c.S + '" stroke-width="1.6"/>') +
-        // cuff
-        '<path d="M23 71h52c1.8 0 3 1.2 3 3v18c0 1.8-1.2 3-3 3H23c-1.8 0-3-1.2-3-3V74c0-1.8 1.2-3 3-3z" fill="' + c.S + '" stroke="' + c.metal + '" stroke-width="2.2" stroke-linejoin="round"/>' +
-        (c.det ? '<path d="M23 74.5h52M23 91.5h52" stroke="' + c.Sd + '" stroke-width="1" stroke-dasharray="1.8 1.8" opacity="0.8"/>' : "") +
+      c = gloveTone(c);
+      var tf = 'translate(50 48) scale(1.12) translate(-31 -45)';
+      var s = '<g transform="' + tf + '">' +
+        // big cuff carrying the monogram (drawn first so the laced wrist stays on top of its outline)
+        '<path d="M9 62 H57 C59 62 60 63 60 65 V88 C60 90 59 91 57 91 H9 C7 91 6 90 6 88 V65 C6 63 7 62 9 62 Z" fill="' + c.S + '" stroke="' + c.Sd + '" stroke-width="' + (GLOVE_STYLE === 'bold' ? 3 : 2.2) + '" stroke-linejoin="round"/>' + '<path d="M6.5 66 H59.5" stroke="' + c.Sd + '" stroke-width="1.3"/>' + V2G.glove(c, GLOVE_STYLE, { cuff: false }) +
+        (c.det ? '<path d="M9 69 H57 M9 88 H57" stroke="' + c.P + '" stroke-width="1" stroke-dasharray="1.8 1.6" opacity="0.7"/>' : '') +
         '</g>';
-      return s + '<g transform="rotate(-20 50 50)">' + txt(c, m, 49, 83.5, fitFs(m, [24, 22, 17]), c.pInk, c.pInkE, c.det) + '</g>';
+      return s + '<g transform="' + tf + '">' + txt(c, m, 33, 79, fitFs(m, [22, 20, 15]), c.pInk, c.pInkE, c.det) + '</g>';
     },
     mmaglove: function (c, m) {
-      var g = '<g transform="rotate(-18 50 50)">';
-      // exposed fingers, curled into a fist (drawn behind the knuckle pad)
-      var fingers = '<path d="M27 40V27a5.5 5.5 0 0 1 11 0v5" /><path d="M38 32V21a5.5 5.5 0 0 1 11 0v6" /><path d="M49 27V20a5.5 5.5 0 0 1 11 0v7" /><path d="M60 28v-5a5 5 0 0 1 10 0v13" />';
-      var s = g + '<path d="' + 'M27 40V27a5.5 5.5 0 0 1 11 0v5M38 32V21a5.5 5.5 0 0 1 11 0v6M49 27V20a5.5 5.5 0 0 1 11 0v7M60 28v-5a5 5 0 0 1 10 0v13' + '" fill="none" stroke="' + c.metal + '" stroke-width="11" stroke-linecap="round" stroke-linejoin="round"/>' +
-        '<path d="' + 'M27 40V27a5.5 5.5 0 0 1 11 0v5M38 32V21a5.5 5.5 0 0 1 11 0v6M49 27V20a5.5 5.5 0 0 1 11 0v7M60 28v-5a5 5 0 0 1 10 0v13' + '" fill="none" stroke="' + c.body + '" stroke-width="6.4" stroke-linecap="round" stroke-linejoin="round"/>' +
-        (c.det ? '<path d="M32.5 27v4M43.5 21.5v4M54.5 20.5v4M65 23.5v4" stroke="' + c.Pd + '" stroke-width="1.4" stroke-linecap="round"/>' : "") +
-        // thumb with open thumb loop, tucked across the front
-        '<path d="M25 47 15 41a5.6 5.6 0 0 0-5.6 9.6L21 58" fill="none" stroke="' + c.metal + '" stroke-width="11.5" stroke-linecap="round" stroke-linejoin="round"/>' +
-        '<path d="M25 47 15 41a5.6 5.6 0 0 0-5.6 9.6L21 58" fill="none" stroke="' + c.body + '" stroke-width="6.6" stroke-linecap="round" stroke-linejoin="round"/>' +
-        // hand / open palm body
-        '<path d="M24 40c0-5 4-8 9-8h32c6 0 10 4 10 10v16c0 6-3 10-7 12H31c-5-2-7-6-7-12z" fill="' + c.body + '" stroke="' + c.metal + '" stroke-width="3" stroke-linejoin="round"/>' +
-        // padded knuckle band
-        '<path d="M22 32h54c2.5 0 4 1.6 4 4v8c0 2.4-1.5 4-4 4H22c-2.5 0-4-1.6-4-4v-8c0-2.4 1.5-4 4-4z" fill="' + c.S + '" stroke="' + c.metal + '" stroke-width="2.2" stroke-linejoin="round"/>' +
-        (c.det ? '<path d="M36 33.5v13M50 33.5v13M64 33.5v13" stroke="' + c.Sd + '" stroke-width="1.3" stroke-dasharray="1.6 1.6"/>' : "") +
-        (c.det ? '<path d="M30 56c6 3 14 4 22 3" fill="none" stroke="' + c.Pd + '" stroke-width="1.6" stroke-linecap="round" opacity="0.7"/>' : "") +
-        // wrist strap with velcro
-        '<path d="M22 70h56c2 0 3 1 3 3v19c0 2-1 3-3 3H22c-2 0-3-1-3-3V73c0-2 1-3 3-3z" fill="' + c.S + '" stroke="' + c.metal + '" stroke-width="2.2" stroke-linejoin="round"/>' +
-        (c.det ? '<path d="M23 74v17M77 74v17" stroke="' + c.Sd + '" stroke-width="1.4" stroke-dasharray="1.5 1.6"/>' : "") +
+      c = gloveTone(c);
+      var tf = 'rotate(-10 50 50) translate(50 50) scale(0.98) translate(-48 -48)';
+      var s = '<g transform="' + tf + '">' + V2M.mma(c, GLOVE_STYLE) +
+        '<path d="M20 71 h62 c2 0 3 1 3 3 v19 c0 2 -1 3 -3 3 H20 c-2 0 -3 -1 -3 -3 V74 c0 -2 1 -3 3 -3 z" fill="' + c.S + '" stroke="' + c.Sd + '" stroke-width="' + (GLOVE_STYLE === 'bold' ? 3 : 2.2) + '" stroke-linejoin="round"/>' +
+        (c.det ? '<path d="M21 74.5 v15 M81 74.5 v15" stroke="' + c.P + '" stroke-width="1.3" stroke-dasharray="1.5 1.6" opacity="0.8"/>' : '') +
         '</g>';
       var fp = fitFs(m, [22, 20, 15]);
-      return s + '<g transform="rotate(-18 50 50)">' + txt(c, m, 50, 83, fp, c.pInk, c.pInkE, c.det) + '</g>';
+      return s + '<g transform="' + tf + '">' + txt(c, m, 51, 83.5, fp, c.pInk, c.pInkE, c.det) + '</g>';
     },
     cage: function (c, m) {
       var oct = "M30 4h40l26 26v40L70 96H30L4 70V30z";
