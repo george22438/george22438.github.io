@@ -9,7 +9,7 @@
   var DRAFT_ROUNDS = 20; // the snake draft is always 20 rounds, so every gym ends the draft with MAX_ROSTER fighters
   var CLOCK_CHOICES = [30, 60, 90, 120];
   var MAX_COACHES = 12;
-  // Per fight, for the Gym that rostered the fighter when the card started (mirrors the Pick'em tiers).
+  // Per fight, for the Gym that rostered the fighter when his fight started (mirrors the Pick'em tiers).
   var POINTS = { KO: 10, SUB: 10, DEC: 5, LDEC: -5, LKO: -10, LSUB: -10, NONE: 0 };
   var RULES = [
     { label: "Win by KO/TKO or submission", pts: 10 },
@@ -44,6 +44,12 @@
   }
   function rosterCount(gym) { return Object.keys(gym || {}).filter(function (k) { return !!gym[k]; }).length; }
   function isLocked(locks, fid, now) { var l = locks && locks[fid]; return !!(l && typeof l.at === "number" && now >= l.at); }
+  function isStaleLock(locks, fid, now) { var l = locks && locks[fid]; if (!l || typeof l.at !== "number" || now < l.at) return false; var base = typeof l.cardAt === "number" ? l.cardAt : l.at; return base + 12 * 3600 * 1000 < now; }
+  function compareGyms(a, b) {
+    var ja = a.ai || a.openSeat ? Number.MAX_SAFE_INTEGER : (Number(a.joinedAt) || 0);
+    var jb = b.ai || b.openSeat ? Number.MAX_SAFE_INTEGER : (Number(b.joinedAt) || 0);
+    return (Number(b.pts) || 0) - (Number(a.pts) || 0) || (Number(b.w) || 0) - (Number(a.w) || 0) || (Number(b.fin) || 0) - (Number(a.fin) || 0) || ja - jb || String(a.tid || "").localeCompare(String(b.tid || ""));
+  }
   /** best available = highest pool value not owned, not locked (pool is pre-sorted by value) */
   function bestAvailable(pool, owners, locks, now, filter) {
     for (var i = 0; i < pool.length; i++) {
@@ -1241,7 +1247,7 @@ var V2M = { mma: function (c, style) {
   return { PRIZE_N: PRIZE_N, PRIZE_T: PRIZE_T, PRIZE_D: PRIZE_D, PRIZE_CASH_MAX: PRIZE_CASH_MAX, prizeClean: prizeClean, prizeError: prizeError, prizeRecord: prizeRecord, prizeParts: prizeParts, prizeLine: prizeLine, fmtCash: fmtCash, seasonOver: seasonOver, beltHolder: beltHolder, beltSvg: beltSvg, beltIcon: beltIcon,
     LOOK_PALETTE: LOOK_PALETTE, LOOK_SHAPES: LOOK_SHAPES, LOOK_PATTERNS: LOOK_PATTERNS, CREST_DESIGNS: CREST_DESIGNS, isCrestDesign: isCrestDesign, LOOK_ICONS: LOOK_ICONS, LOOK_ICON_IDS: LOOK_ICON_IDS, MONO_BLOCK: MONO_BLOCK, contrast: contrast, textOn: textOn, inkOn: inkOn, monoOk: monoOk, autoMonogram: autoMonogram, defaultLook: defaultLook, normLook: normLook, crestSvg: crestSvg, iconSvg: iconSvg, shapeSvg: shapeSvg,
     QUEUE_MAX: QUEUE_MAX, queueList: queueList, queueSkip: queueSkip, queuePick: queuePick, autoPickFor: autoPickFor, turnAlertKind: turnAlertKind, draftIcs: draftIcs, googleCalUrl: googleCalUrl, draftLengthMs: draftLengthMs, coachOrder: coachOrder, draftStartPlan: draftStartPlan, draftDue: draftDue, h2hBouts: h2hBouts, applyH2H: applyH2H, MAX_ROSTER: MAX_ROSTER, DRAFT_ROUNDS: DRAFT_ROUNDS, CLOCK_CHOICES: CLOCK_CHOICES, MAX_COACHES: MAX_COACHES, POINTS: POINTS, RULES: RULES,
-    pointsFor: pointsFor, pad2: pad2, seatId: seatId, slotId: slotId, snakeTurns: snakeTurns, firstOpenSlot: firstOpenSlot, rosterCount: rosterCount, isLocked: isLocked, bestAvailable: bestAvailable,
+    pointsFor: pointsFor, pad2: pad2, seatId: seatId, slotId: slotId, snakeTurns: snakeTurns, firstOpenSlot: firstOpenSlot, rosterCount: rosterCount, isLocked: isLocked, isStaleLock: isStaleLock, compareGyms: compareGyms, bestAvailable: bestAvailable,
     TRADE_MAX: TRADE_MAX, TRADE_KEYS: TRADE_KEYS, TRADE_REVIEW_MIN: TRADE_REVIEW_MIN, TRADE_EXPIRE_MIN: TRADE_EXPIRE_MIN, tradeReviewMs: tradeReviewMs, tradeExpireMs: tradeExpireMs, tradeList: tradeList, tradeSides: tradeSides, tradeFields: tradeFields, tradeCounts: tradeCounts, tradeDropsNeeded: tradeDropsNeeded, tradeProblem: tradeProblem, tradeRosterPatch: tradeRosterPatch, tradeState: tradeState, tradeDue: tradeDue, tradeExpiresAt: tradeExpiresAt, tradeEndsAt: tradeEndsAt,
     CHAT_MAX: CHAT_MAX, CHAT_QUOTE_MAX: CHAT_QUOTE_MAX, CHAT_GAP_MS: CHAT_GAP_MS, CHAT_PAGE: CHAT_PAGE, CHAT_MUTE_MS: CHAT_MUTE_MS, CHAT_REACTS: CHAT_REACTS, chatClean: chatClean, chatQuote: chatQuote, chatHtml: chatHtml, chatUnread: chatUnread, chatRoundDone: chatRoundDone,
     AI_GYMS: AI_GYMS, AI_STYLES: AI_STYLES, AI_STYLE_BLURB: AI_STYLE_BLURB, makeAiGyms: makeAiGyms, aiPick: aiPick };
