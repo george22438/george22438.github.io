@@ -5321,6 +5321,10 @@ body.dy-has-tabs { padding-bottom: calc(72px + env(safe-area-inset-bottom, 0px))
 .lg-sheet .lg-sheet-danger { background: var(--red); border-color: var(--red); color: #fff; }
 .lg-sheet .lg-sheet-cancel { background: transparent; border: 1px solid #52525b; color: #f4f4f5; }
 .lg-sheet .lg-status { margin: 0.4rem 0 0; }
+.lg-sheet .lg-sheet-type { display: block; margin: 0.25rem 0 0.4rem; color: #e4e4e7; line-height: 1.45; }
+.lg-sheet .lg-sheet-typeinput { display: block; width: 100%; box-sizing: border-box; min-height: 48px; font-size: 1rem; padding: 0.5rem 0.75rem; border-radius: 10px; border: 1px solid #52525b; background: #0f0f12; color: #fff; }
+.lg-sheet .lg-sheet-typeinput:focus { outline: 2px solid var(--red); outline-offset: 1px; }
+.lg-sheet .lg-sheet-danger:disabled { opacity: 0.45; cursor: not-allowed; }
 @media (min-width: 700px) {
   .lg-sheet { left: 50%; right: auto; bottom: auto; top: 50%; transform: translate(-50%, -50%); width: min(440px, calc(100vw - 2rem)); border-radius: 16px; border: 1px solid #3f3f46; border-top: 4px solid var(--red); }
 }

@@ -141,7 +141,7 @@
       '<p class="dy-fine">Every fight a fighter on your Gym has counts, UFC and boxing. Points go to the Gym that had the fighter when the fight happened; dropping him later doesn\'t remove them. Totals can go negative.</p>' +
       '<p class="dy-fine">Season ' + esc(SEASON.season) + ": cards from Jan 1 through " + esc(SEASON.seasonEndLabel || "UFC's last card of the year") + ". Most points wins the championship. It's a dynasty: Gyms keep their fighters next season and points reset.</p>" +
       matchupsRulesNote() +
-      '<p class="dy-fine">Free agency: any fighter not on a Gym is a free agent. Drop and add any time you have an open spot (20 max). Fighters lock when their card starts and unlock once results are in.</p>' +
+      '<p class="dy-fine">Free agency: any fighter not on a Gym is a free agent. Drop and add any time you have an open spot (20 max). Fighters lock when their own fight starts and unlock once results are in.</p>' +
       '<p class="dy-fine">Trades: offer up to ' + D.TRADE_MAX + ' fighters for up to ' + D.TRADE_MAX + ' on the Trades tab. Offers expire after 48 hours. Accepted trades get a 24-hour commissioner review (the commissioner can veto with a reason or approve early), then go through on their own. Locked fighters can\'t be traded until their card is over.</p></div>';
   }
 
@@ -266,7 +266,7 @@
   function fighter(fid) { return POOL_BY[fid] || { id: fid, n: fid.replace(/-/g, " ").replace(/\b\w/g, function (c) { return c.toUpperCase(); }), s: "ufc", d: "", r: "", rk: "", v: 0 }; }
   function lockInfo(fid) {
     var l = LOCKS[fid]; if (!l || typeof l.at !== "number") return null;
-    return { locked: serverNow() >= l.at, at: l.at };
+    return { locked: serverNow() >= l.at, at: typeof l.cardAt === "number" ? l.cardAt : l.at };
   }
   function divisionsFor(sport) {
     var seen = {}, out = [];
@@ -317,18 +317,29 @@
     var bg = document.createElement("div"); bg.className = "lg-sheet-bg"; bg.setAttribute("data-sheet-close", "1");
     var sh = document.createElement("div"); sh.className = "lg-sheet"; sh.setAttribute("role", "dialog"); sh.setAttribute("aria-modal", "true"); sh.setAttribute("aria-labelledby", "lg-sheet-title");
     sh.innerHTML = '<h2 id="lg-sheet-title">' + esc(o.title) + "</h2><p>" + o.body + "</p>" +
-      '<div class="lg-sheet-actions"><button type="button" class="lg-btn lg-sheet-danger" data-sheet-go="1">' + esc(o.confirm) + "</button>" +
+      (o.typeName != null ? '<label class="lg-sheet-type" for="lg-sheet-typename">To confirm, type the league name <strong>' + esc(o.typeName) + '</strong></label><input id="lg-sheet-typename" class="lg-sheet-typeinput" type="text" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="done" />' : "") +
+      '<div class="lg-sheet-actions"><button type="button" class="lg-btn lg-sheet-danger" data-sheet-go="1"' + (o.typeName != null ? " disabled" : "") + ">" + esc(o.confirm) + "</button>" +
       '<button type="button" class="lg-btn lg-sheet-cancel" data-sheet-close="1">Cancel</button></div><p class="lg-status" id="lg-sheet-status" role="status"></p>';
     document.body.appendChild(bg); document.body.appendChild(sh);
     sh.addEventListener("click", function (e) {
       var t = e.target.closest("[data-sheet-go]");
       if (!t || !DY_SHEET || DY_SHEET.busy) return;
+      if (t.disabled) return;
+      if (o.typeName != null && !sheetNameMatches(o.typeName)) return; // typed league name required before a delete
       DY_SHEET.busy = true; t.disabled = true;
       var st = document.getElementById("lg-sheet-status"); if (st) st.textContent = "Working\u2026";
       o.run().then(function () { closeDySheet(); return loadMyLeagues(); }).then(function () { render(); })
         .catch(function (err) { if (DY_SHEET) DY_SHEET.busy = false; t.disabled = false; if (st) { st.textContent = (err && err.userMsg) || "That didn't work. Check your connection and try again."; st.className = "lg-status err"; } });
     });
     var cancel = sh.querySelector(".lg-sheet-cancel"); if (cancel) cancel.focus();
+    var tin = sh.querySelector("#lg-sheet-typename");
+    if (tin) tin.addEventListener("input", function () { var go = sh.querySelector("[data-sheet-go]"); if (go && DY_SHEET && !DY_SHEET.busy) go.disabled = !sheetNameMatches(o.typeName); });
+  }
+  // Delete confirmation (Dec 21, 2026): the typed name must match the league name (ignoring capital letters and extra spaces).
+  function sheetNameMatches(name) {
+    var tin = document.getElementById("lg-sheet-typename"); if (!tin) return false;
+    var norm = function (x) { return String(x || "").replace(/\s+/g, " ").trim().toLowerCase(); };
+    return norm(name) !== "" && norm(tin.value) === norm(name);
   }
   document.addEventListener("click", function (e) {
     if (DY_SHEET && e.target.closest && e.target.closest("[data-sheet-close]")) closeDySheet();
@@ -368,8 +379,8 @@
   function openDynastyManage(b) {
     var code = b.getAttribute("data-code"), kind = b.getAttribute("data-kind");
     var name = "<strong>" + esc(b.getAttribute("data-name")) + "</strong>";
-    if (kind === "ai") openDySheet({ title: "Delete this A.I. league?", body: name + " will be deleted, with its draft, Gyms and season, and your dynasty spot freed. This can't be undone.", confirm: "Delete league", run: function () { return deleteDynastyLeague(code); } });
-    else if (kind === "commish") openDySheet({ title: "Delete this league for everyone?", body: "You're the commissioner of " + name + ". Deleting it removes the league, its draft, every Gym and the whole season <strong>for every coach</strong>, and frees everyone's dynasty spot. This can't be undone.", confirm: "Delete league for everyone", run: function () { return deleteDynastyLeague(code); } });
+    if (kind === "ai") openDySheet({ title: "Delete this A.I. league?", body: name + " will be deleted, with its draft, Gyms and season, and your dynasty spot freed. This can't be undone.", confirm: "Delete league", typeName: b.getAttribute("data-name") || "", run: function () { return deleteDynastyLeague(code); } });
+    else if (kind === "commish") openDySheet({ title: "Delete this league for everyone?", body: "You're the commissioner of " + name + ". Deleting it removes the league, its draft, every Gym and the whole season <strong>for every coach</strong>, and frees everyone's dynasty spot. This can't be undone.", confirm: "Delete league for everyone", typeName: b.getAttribute("data-name") || "", run: function () { return deleteDynastyLeague(code); } });
     else if (kind === "leave") openDySheet({ title: "Leave this league?", body: "You'll leave " + name + " and your dynasty spot is freed. The league stays for the other coaches.", confirm: "Leave league", run: function () { return leaveDynastyFromList(code); } });
   }
 
@@ -901,7 +912,7 @@
     var at = Number(m.draftAt) || 0;
     if (!at) return isCommish() ? '<div class="dy-sched dy-sched-none"><span class="dy-sched-k">Draft time not set</span><button type="button" class="lg-link dy-sched-set" data-act="sched-open">Set the draft date and time →</button></div>' : "";
     var left = at - serverNow(), due = left <= 0, enough = gymList().length + aiTarget() >= 2;
-    var sub = due ? (enough ? "Starting as soon as a coach has this page open." : "Waiting for at least 2 Gyms to join.") : "Starts automatically. No one has to press Start.";
+    var sub = due ? (enough ? "Starting as soon as a coach has this page open." : "Waiting for at least 2 Gyms to join.") : "Starts at this time once a coach has this page open. No one has to press Start.";
     return '<div class="dy-sched' + (due ? " dy-sched-due" : "") + '" id="dy-sched" role="timer" aria-live="off"><span class="dy-sched-k" id="dy-sched-k">' + (due ? "Draft time" : "Draft starts in") + '</span>' +
       '<strong class="dy-sched-cd" data-dcd="' + at + '">' + (due ? "Draft starting…" : cdText(left)) + "</strong>" +
       '<span class="dy-sched-when">' + esc(fmtPT(at)) + "</span>" +
@@ -1085,13 +1096,13 @@
     if (!pr) return "";
     if (final) {
       if (pr.code === "gone") return "Didn't go through: " + fighter(pr.fid).n + " was no longer on " + gymByTid(pr.tid).gym + " when the review ended.";
-      if (pr.code === "locked") return "Didn't go through: " + fighter(pr.fid).n + " was locked (his card had started) when the review ended.";
+      if (pr.code === "locked") return "Didn't go through: " + fighter(pr.fid).n + " was locked (his fight had started) when the review ended.";
       if (pr.code === "pool") return "Didn't go through: " + fighter(pr.fid).n + " left the fighter pool.";
       if (pr.code === "full") return "Didn't go through: " + gymByTid(pr.tid).gym + " had no room (" + D.MAX_ROSTER + " max) when the review ended.";
       return "Didn't go through: it no longer worked when the review ended.";
     }
     if (pr.code === "gone") return fighter(pr.fid).n + " is no longer on " + gymByTid(pr.tid).gym + ".";
-    if (pr.code === "locked") return fighter(pr.fid).n + " is locked (his card has started) and can't be traded until it's over.";
+    if (pr.code === "locked") return fighter(pr.fid).n + " is locked (his fight has started) and can't be traded until the card is over.";
     if (pr.code === "pool") return fighter(pr.fid).n + " is no longer in the fighter pool.";
     if (pr.code === "full") return gymByTid(pr.tid).gym + " has no room (" + D.MAX_ROSTER + " max).";
     return "This trade no longer works.";
