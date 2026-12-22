@@ -31,7 +31,7 @@
   var LOCKS = {};
   var L = { code: null, data: null, loaded: false };
   var myLeagues = null;
-  var ui = { tab: null, faQ: "", faSport: "all", faDiv: "", faLimit: 40, dfQ: "", dfSport: "all", dfLimit: 30, dqQ: "", dqSport: "all", dqDiv: "", dqLimit: 20, dqOpen: false, qAll: false, confirm: null, swapFor: null, gymSport: "all", openGym: null, editGym: false, openRound: 1, msg: null };
+  var ui = { tab: null, faQ: "", faSport: "all", faDiv: "", faLimit: 40, dfQ: "", dfSport: "all", dfDiv: "", dfLimit: 30, handoff: null, dqQ: "", dqSport: "all", dqDiv: "", dqLimit: 20, dqOpen: false, qAll: false, confirm: null, swapFor: null, gymSport: "all", openGym: null, editGym: false, openRound: 1, msg: null };
   var pending = false, autoBackoff = 0;
   var Q = { list: [], loaded: false, ref: null, uid: null }; // my private pre-draft queue (dynastyQueue/{CODE}/{uid})
   var AUTOLOG = window.TGRDyAutoLog = []; // auto-picks this page made (for tests and support)
@@ -135,14 +135,17 @@
     return '<div class="dy-season dy-season-live"><span class="dy-season-k">Season ' + esc(SEASON.season) + ' is live</span><strong>Most points wins</strong><span class="dy-season-s">Ends after ' + esc(SEASON.seasonEndLabel || "UFC's last card of the year") + ".</span></div>";
   }
   function rulesHtml() {
+    var m = meta(), trwMin = Number(m.trw) || D.TRADE_REVIEW_MIN, texMin = Number(m.tex) || D.TRADE_EXPIRE_MIN;
+    var trwTxt = trwMin % 60 === 0 ? (trwMin / 60) + "-hour" : trwMin + "-minute";
+    var texTxt = texMin % 60 === 0 ? plural(texMin / 60, "hour") : plural(texMin, "minute");
     return '<div class="dy-card dy-rules"><h3>Scoring</h3><ul class="dy-rule-list">' + D.RULES.map(function (r) {
       return '<li><span>' + esc(r.label) + '</span><strong class="' + (r.pts > 0 ? "dy-pos" : r.pts < 0 ? "dy-neg" : "") + '">' + signed(r.pts) + "</strong></li>";
     }).join("") + "</ul>" +
-      '<p class="dy-fine">Every fight a fighter on your Gym has counts, UFC and boxing. Points go to the Gym that had the fighter when the fight happened; dropping him later doesn\'t remove them. Totals can go negative.</p>' +
+      '<p class="dy-fine">Every fight a fighter on your Gym has counts, UFC and boxing. Points go to the Gym that had the fighter when the card started; dropping him later doesn\'t remove them. Totals can go negative.</p>' +
       '<p class="dy-fine">Season ' + esc(SEASON.season) + ": cards from Jan 1 through " + esc(SEASON.seasonEndLabel || "UFC's last card of the year") + ". Most points wins the championship. It's a dynasty: Gyms keep their fighters next season and points reset.</p>" +
       matchupsRulesNote() +
       '<p class="dy-fine">Free agency: any fighter not on a Gym is a free agent. Drop and add any time you have an open spot (20 max). Fighters lock when their own fight starts and unlock once results are in.</p>' +
-      '<p class="dy-fine">Trades: offer up to ' + D.TRADE_MAX + ' fighters for up to ' + D.TRADE_MAX + ' on the Trades tab. Offers expire after 48 hours. Accepted trades get a 24-hour commissioner review (the commissioner can veto with a reason or approve early), then go through on their own. Locked fighters can\'t be traded until their card is over.</p></div>';
+      '<p class="dy-fine">Trades: offer up to ' + D.TRADE_MAX + ' fighters for up to ' + D.TRADE_MAX + ' on the Trades tab. Offers expire after ' + esc(texTxt) + '. Accepted trades get a ' + esc(trwTxt) + ' commissioner review (the commissioner can veto with a reason or approve early), then go through on their own. Fighters lock when their own fight starts; if a trade is ready while a fighter is locked, it is held and processes automatically once his card is scored.</p></div>';
   }
 
   // ---------- Firebase + account (same username + PIN as Pick'em / Fantasy)
@@ -258,7 +261,7 @@
   function loadPool() {
     return fetch(SEED.poolUrl, { cache: "force-cache" }).then(function (r) { return r.json(); }).then(function (j) {
       // compact rows: [id, name, sport(u|b), division, record, rankLabel, value]
-      POOL = (j.f || []).map(function (r) { return { id: r[0], n: r[1], s: r[2] === "b" ? "boxing" : "ufc", d: r[3] || "", r: r[4] || "", rk: r[5] || "", v: r[6] || 0, q: (r[1] + " " + (r[3] || "")).toLowerCase() }; });
+      POOL = (j.f || []).map(function (r) { return { id: r[0], n: r[1], s: r[2] === "b" ? "boxing" : "ufc", d: r[3] || "", r: r[4] || "", rk: r[5] || "", v: r[6] || 0, p: r[7] || "", q: (r[1] + " " + (r[3] || "")).toLowerCase() }; });
       POOL_BY = {}; POOL.forEach(function (f) { POOL_BY[f.id] = f; });
       poolReady = true;
     }).catch(function () { poolReady = true; });
@@ -557,6 +560,7 @@
   function gymsData() { return LD().gyms || {}; }
   function draft() { return LD().draft || null; }
   function bots() { return LD().bots || {}; }
+  function openSeats() { return LD().openSeats || {}; }
   function isBot(tid) { return !!(tid && bots()[tid]); }
   function humanCount() { return Object.keys(members()).filter(function (u) { return members()[u] && members()[u].seat; }).length; }
   function aiTarget() { var m = meta(); return Math.max(0, Math.min(Number(m.aiGyms) || 0, (Number(m.maxCoaches) || 2) - humanCount())); }
@@ -568,6 +572,7 @@
     Object.keys(ms).forEach(function (uid) { var m = ms[uid]; if (m && m.seat) bySeat[m.seat] = { tid: m.seat, uid: uid, name: m.name, gym: m.gym, joinedAt: m.joinedAt }; });
     var order = list(LD().draft && LD().draft.meta ? LD().draft.meta.order : LD().order), out = [];
     var bs = bots(); Object.keys(bs).forEach(function (t) { var b = bs[t]; if (b && !bySeat[t]) bySeat[t] = { tid: t, uid: null, ai: true, name: b.coach + " (A.I.)", gym: b.name, style: b.style }; });
+    var os = openSeats(); Object.keys(os).forEach(function (t) { var o = os[t]; if (o && !bySeat[t]) bySeat[t] = { tid: t, uid: null, openSeat: true, name: "Open seat", gym: o.gym || t, prevCoach: o.prevCoach || "" }; });
     order.forEach(function (t) { if (bySeat[t]) { out.push(bySeat[t]); delete bySeat[t]; } });
     Object.keys(bySeat).sort().forEach(function (t) { out.push(bySeat[t]); });
     return out;
@@ -851,12 +856,28 @@
   }
 
   // ---------- fighter rows
+  function fighterNameHtml(f) {
+    if (!f) return "";
+    return f.p ? '<a class="dy-flink" href="/fighters/' + esc(f.p) + '/">' + esc(f.n) + "</a>" : esc(f.n);
+  }
+  function upcomingBoutFor(fid) {
+    var cards = SEED.cards || [];
+    for (var i = 0; i < cards.length; i++) {
+      var c = cards[i], bs = c.bouts || [];
+      for (var j = 0; j < bs.length; j++) {
+        var b = bs[j];
+        if (b.a && b.a.id === fid) return { opp: (b.b && b.b.name) || "TBA", card: c.shortName || c.name || "" };
+        if (b.b && b.b.id === fid) return { opp: (b.a && b.a.name) || "TBA", card: c.shortName || c.name || "" };
+      }
+    }
+    return null;
+  }
   function fighterRowHtml(f, opts) {
     opts = opts || {};
     var li = lockInfo(f.id);
     var chips = (opts.plain ? '<span class="dy-chip ' + (f.s === "boxing" ? "dy-chip-box" : "dy-chip-ufc") + '">' + (f.s === "boxing" ? "Boxing" : "UFC") + "</span>" : sportChip(f.s)) + (f.d ? '<span class="dy-chip">' + esc(f.d) + "</span>" : "") + (f.rk ? '<span class="dy-chip dy-chip-rk">' + esc(f.rk) + "</span>" : "") +
       (li && li.locked ? '<span class="dy-chip dy-chip-lock">' + (opts.plain ? "" : "\uD83D\uDD12 ") + "Locked</span>" : li ? '<span class="dy-chip dy-chip-soon">Fights ' + esc(fmtDate(li.at)) + "</span>" : "");
-    return '<li class="dy-frow' + (opts.cls ? " " + opts.cls : "") + '" data-fid="' + esc(f.id) + '"><div class="dy-fmain"><span class="dy-fname">' + esc(f.n) + "</span>" +
+    return '<li class="dy-frow' + (opts.cls ? " " + opts.cls : "") + '" data-fid="' + esc(f.id) + '"><div class="dy-fmain"><span class="dy-fname">' + fighterNameHtml(f) + "</span>" +
       '<span class="dy-fmeta">' + (f.r ? '<span class="dy-rec">' + esc(f.r) + "</span>" : "") + chips + "</span>" + (opts.sub ? '<span class="dy-fsub">' + opts.sub + "</span>" : "") + "</div>" +
       (opts.right ? '<div class="dy-fright">' + opts.right + "</div>" : "") + "</li>";
   }
@@ -921,9 +942,19 @@
       (due ? "" : calButtonsHtml("banner")) +
       (isCommish() ? '<button type="button" class="lg-link dy-sched-set" data-act="sched-open">Change draft time</button>' : "") + "</div>";
   }
+  function schedBannerCompactHtml() {
+    var m = meta(); if (m.status !== "lobby") return "";
+    var at = Number(m.draftAt) || 0;
+    if (!at) return "";
+    var left = at - serverNow(), due = left <= 0;
+    return '<div class="dy-sched-mini' + (due ? " dy-sched-due" : "") + '" role="timer" aria-live="off">' +
+      '<span class="dy-sched-mini-k">' + (due ? "Draft starting" : "Draft in") + '</span>' +
+      '<strong class="dy-sched-mini-cd" data-dcd="' + at + '">' + (due ? "Starting…" : cdText(left)) + "</strong>" +
+      '<span class="dy-sched-mini-when">' + esc(fmtPT(at)) + "</span></div>";
+  }
   function schedEditorHtml() {
     var m = meta(), at = Number(m.draftAt) || 0;
-    return '<div class="dy-card dy-sched-edit" id="dy-sched-edit"><h3>Draft date and time</h3><p class="dy-fine">Pacific time (PT). Everyone sees it in their own time too. At that moment the draft starts by itself, exactly like pressing Start.</p>' +
+    return '<div class="dy-card dy-sched-edit" id="dy-sched-edit"><h3>Draft date and time</h3><p class="dy-fine">Pacific time (PT). Everyone sees it in their own time too. At that moment the draft starts once a coach has this page open, just like pressing Start.</p>' +
       '<div class="dy-grid2"><label class="dy-field"><span>Date (PT)</span><input id="dy-sched-date" type="date" value="' + (at ? ptDateVal(at) : "") + '" /></label>' +
       '<label class="dy-field"><span>Time (PT)</span><input id="dy-sched-time" type="time" step="60" value="' + (at ? ptTimeVal(at) : "21:00") + '" /></label></div>' +
       '<div class="dy-row2"><button type="button" class="lg-btn" data-act="sched-save">' + (at ? "Update draft time" : "Schedule draft") + "</button>" + (at ? '<button type="button" class="lg-btn lg-btn-ghost" data-act="sched-clear">Clear</button>' : "") + "</div>" +
@@ -948,7 +979,17 @@
   function joinHtml() {
     var m = meta(), gl = gymList();
     if (!me) return '<div class="dy-card dy-join"><h2 class="dy-h2">Join ' + esc(m.name) + "</h2><p>Sign in with your Pick'em username and PIN to claim a Gym.</p></div>" + accountHtml();
-    if (m.status !== "lobby") return '<div class="dy-card dy-join"><p>This league has already drafted. You can follow along, but only its coaches can make moves.</p></div>';
+    if (m.status !== "lobby") {
+      var os = openSeats(), okeys = Object.keys(os).sort();
+      if (okeys.length && !(LD().kicked || {})[me.uid]) {
+        return '<div class="dy-card dy-join"><h2 class="dy-h2">Claim an open Gym</h2><p class="dy-fine">A Gym in ' + esc(m.name) + ' is open for a new coach. Claim it to take over its roster and points.</p><ul class="dy-coaches">' +
+          okeys.map(function (tid) {
+            var o = os[tid], n = rosterOf(tid).length;
+            return '<li' + lookVars(tid) + '>' + crest(tid, 36, false, "dy-ccrest") + '<span><strong>' + esc(o.gym || tid) + '</strong><small>' + n + "/" + D.MAX_ROSTER + ' fighters</small></span><button type="button" class="dy-btn dy-btn-red" data-act="claim-seat" data-tid="' + esc(tid) + '">Claim Gym</button></li>';
+          }).join("") + '</ul><p class="lg-status" id="dy-join-status" role="status"></p></div>';
+      }
+      return '<div class="dy-card dy-join"><p>This league has already drafted. You can follow along, but only its coaches can make moves.</p></div>';
+    }
     if (gl.length >= m.maxCoaches) return '<div class="dy-card dy-join"><p>This league is full (' + m.maxCoaches + " coaches).</p></div>";
     if ((LD().kicked || {})[me.uid]) return '<div class="dy-card dy-join"><p>The commissioner removed you from this league.</p></div>';
     return '<div class="dy-card dy-join"><h2 class="dy-h2">Join ' + esc(m.name) + '</h2><p class="dy-fine">' + gl.length + " of " + m.maxCoaches + ' coaches so far. Name your Gym to claim a spot.</p><label class="dy-field"><span>Your Gym name</span><input id="dy-join-gym" type="text" maxlength="24" placeholder="e.g. Southpaw Society" /></label><button type="button" class="lg-btn dy-btn-big" data-act="join">Join league</button><p class="lg-status" id="dy-join-status" role="status"></p></div>';
@@ -977,7 +1018,7 @@
         body = '<ul class="dy-flist dy-flist-in">' + (ro || '<li class="dy-empty">No fighters yet.</li>') + "</ul>" +
           (canTrade() && r.tid !== myTid() && !isBot(r.tid) ? '<button type="button" class="lg-btn lg-btn-ghost dy-tr-from-st" data-act="tr-with" data-tid="' + r.tid + '">Propose a trade with ' + esc(r.gym) + "</button>" : "");
       }
-      return '<li class="dy-srow' + (mine ? " mine" : "") + (open ? " open" : "") + (isBot(r.tid) ? " ai" : "") + '"' + lookVars(r.tid) + '><button type="button" class="dy-sbtn" data-act="open-gym" data-tid="' + r.tid + '" aria-expanded="' + open + '"><span class="dy-rank">' + r.rank + '</span>' + crest(r.tid, 36, false, "dy-screst") + '<span class="dy-sgym"><strong>' + esc(r.gym) + beltMark(r.tid, 24) + "</strong><span>" + esc(r.coach) + " \u00b7 " + r.n + "/" + D.MAX_ROSTER + " \u00b7 " + r.w + "-" + r.l + (r.d ? "-" + r.d : "") + '</span></span><span class="dy-spts">' + signed(r.pts) + "<small>pts</small></span></button>" + body + "</li>";
+      return '<li class="dy-srow' + (mine ? " mine" : "") + (open ? " open" : "") + (isBot(r.tid) ? " ai" : "") + '"' + lookVars(r.tid) + '><button type="button" class="dy-sbtn" data-act="open-gym" data-tid="' + r.tid + '" aria-expanded="' + open + '"><span class="dy-rank">' + r.rank + '</span>' + crest(r.tid, 36, false, "dy-screst") + '<span class="dy-sgym"><strong>' + esc(r.gym) + beltMark(r.tid, 24) + "</strong><span>" + esc(r.coach) + " \u00b7 " + r.n + "/" + D.MAX_ROSTER + " \u00b7 " + r.w + "-" + r.l + (r.d ? "-" + r.d : "") + " W-L" + '</span></span><span class="dy-spts">' + signed(r.pts) + "<small>pts</small></span></button>" + body + "</li>";
     }).join("") + "</ol></div>";
     var cards = Object.keys(scored).map(function (k) { return scored[k]; }).sort(function (a, b) { return String(b.date).localeCompare(String(a.date)); });
     if (cards.length) h += '<div class="dy-card"><h3>Scored cards</h3><ul class="dy-mini">' + cards.map(function (c) { return "<li>" + esc(c.name) + ' <span class="lg-muted">' + esc(c.date) + "</span></li>"; }).join("") + "</ul></div>";
@@ -1005,8 +1046,10 @@
       else if (li && li.locked) right = '<span class="dy-lockmsg">Locked</span>';
       else if (ui.confirm === "drop:" + f.id) right = '<div class="dy-confirm"><button type="button" class="dy-btn dy-btn-red" data-act="drop-yes" data-fid="' + esc(f.id) + '">Drop</button><button type="button" class="dy-btn dy-btn-ghost" data-act="cancel" aria-label="Cancel">\u2715</button></div>';
       else right = '<button type="button" class="dy-btn dy-btn-ghost" data-act="drop" data-fid="' + esc(f.id) + '">Drop</button>';
-      var p = fp[f.id] || 0;
-      return fighterRowHtml(f, { right: right, sub: '<span class="' + (p > 0 ? "dy-pos" : p < 0 ? "dy-neg" : "") + '">' + signed(p) + " pts this season</span>" });
+      var p = fp[f.id] || 0, ub = upcomingBoutFor(f.id);
+      var subHtml = (ub ? '<span class="dy-next-fight">vs ' + esc(ub.opp) + (ub.card ? " \u00b7 " + esc(ub.card) : "") + "</span>" : "") +
+        '<span class="' + (p > 0 ? "dy-pos" : p < 0 ? "dy-neg" : "") + '">' + signed(p) + " pts this season</span>";
+      return fighterRowHtml(f, { right: right, sub: subHtml });
     }).join("");
     h += '<ul class="dy-flist">' + (rows || '<li class="dy-empty dy-empty-art">' + emptyArt("\uD83E\uDD4A", "No fighters here yet.", canMove() ? "Sign fighters from the free-agent pool to build out your Gym." : meta().status === "lobby" ? "Your Gym fills up in the snake draft." : "Your Gym fills up as the draft goes.", canMove() ? '<button type="button" class="dy-btn dy-btn-red dy-es-cta" data-tab="fa">Browse free agents</button>' : '<button type="button" class="dy-btn dy-btn-red dy-es-cta" data-tab="draft">Go to the Draft</button>') + "</li>") + "</ul>";
     return h;
@@ -1096,13 +1139,13 @@
     if (!pr) return "";
     if (final) {
       if (pr.code === "gone") return "Didn't go through: " + fighter(pr.fid).n + " was no longer on " + gymByTid(pr.tid).gym + " when the review ended.";
-      if (pr.code === "locked") return "Didn't go through: " + fighter(pr.fid).n + " was locked (his fight had started) when the review ended.";
+      if (pr.code === "locked") return fighter(pr.fid).n + " was locked (his fight had started). This trade is held until his card is scored.";
       if (pr.code === "pool") return "Didn't go through: " + fighter(pr.fid).n + " left the fighter pool.";
       if (pr.code === "full") return "Didn't go through: " + gymByTid(pr.tid).gym + " had no room (" + D.MAX_ROSTER + " max) when the review ended.";
       return "Didn't go through: it no longer worked when the review ended.";
     }
     if (pr.code === "gone") return fighter(pr.fid).n + " is no longer on " + gymByTid(pr.tid).gym + ".";
-    if (pr.code === "locked") return fighter(pr.fid).n + " is locked (his fight has started) and can't be traded until the card is over.";
+    if (pr.code === "locked") return fighter(pr.fid).n + " is locked (his fight has started). If this trade is ready while he is locked, it is held and goes through once his card is scored.";
     if (pr.code === "pool") return fighter(pr.fid).n + " is no longer in the fighter pool.";
     if (pr.code === "full") return gymByTid(pr.tid).gym + " has no room (" + D.MAX_ROSTER + " max).";
     return "This trade no longer works.";
@@ -1123,12 +1166,16 @@
     var pr = state === "pending" || state === "review" ? D.tradeProblem(t, owners(), gymsData(), LOCKS, now) : null;
     if (pr && state === "pending" && pr.code === "full" && pr.tid === t.t) pr = null; // the other Gym picks its drops when it accepts
     if (state === "pending") h += '<p class="dy-tr-when">Expires in <span data-cd="' + D.tradeExpiresAt(t, m) + '">' + dur(D.tradeExpiresAt(t, m) - now) + "</span></p>";
-    if (state === "review") h += t.ok ? '<p class="dy-tr-when">Approved early by the commissioner. Processing now.</p>' : '<p class="dy-tr-when">Commissioner review. Goes through in <span data-cd="' + D.tradeEndsAt(t, m) + '">' + dur(D.tradeEndsAt(t, m) - now) + "</span> unless vetoed.</p>";
+    var heldLock = state === "review" && pr && pr.code === "locked" && D.tradeDue(t, now, m);
+    if (state === "review") {
+      if (heldLock) h += '<p class="dy-tr-when dy-tr-held">Held \u2014 waiting for ' + esc(fighter(pr.fid).n) + "'s card to be scored. Will process automatically once results are in.</p>";
+      else h += t.ok ? '<p class="dy-tr-when">Approved early by the commissioner. Processing now.</p>' : '<p class="dy-tr-when">Commissioner review. Goes through in <span data-cd="' + D.tradeEndsAt(t, m) + '">' + dur(D.tradeEndsAt(t, m) - now) + "</span> unless vetoed.</p>";
+    }
     if (state === "done") h += '<p class="dy-tr-when">Processed ' + esc(fmtWhen(t.xa)) + ".</p>";
     if (state === "vetoed") h += '<p class="dy-tr-when dy-neg">Vetoed by the commissioner' + (t.vr ? ": " + esc(t.vr) : ".") + "</p>";
     if (state === "failed") h += '<p class="dy-tr-when dy-neg">' + esc(t.fr || "It no longer worked when the review ended.") + "</p>";
     if (state === "expired") h += '<p class="dy-tr-when">Expired without an answer.</p>';
-    if (pr) h += '<p class="dy-tr-warn">' + esc(tradeProblemText(pr)) + (state === "review" ? " If it still doesn't work when the review ends, it won't go through." : "") + "</p>";
+    if (pr && !heldLock) h += '<p class="dy-tr-warn">' + esc(tradeProblemText(pr)) + (state === "review" ? (pr.code === "locked" ? " If a fighter is still locked when the review ends, this trade will be held until his card is scored." : " If it still doesn't work when the review ends, it won't go through.") : "") + "</p>";
     var acts = "";
     if (kind === "in" && state === "pending") {
       if (ui.confirm === "tacc:" + t.id) acts = '<button type="button" class="dy-btn" data-act="tr-acc-yes" data-id="' + esc(t.id) + '">Yes, accept</button><button type="button" class="dy-btn dy-btn-ghost" data-act="cancel">Not yet</button>';
@@ -1185,7 +1232,7 @@
     }
     if (act === "tr-ok") {
       b.disabled = true;
-      LREF().child("trades/" + id + "/ok").set(true).then(function () { return processTrade(id); }).then(function () { flash("Approved. The trade went through.", "ok"); })
+      LREF().child("trades/" + id + "/ok").set(true).then(function () { return processTrade(id); }).then(function (res) { flash(res === "held" ? "Approved. Held until the locked fighter's card is scored." : "Approved. The trade went through.", "ok"); })
         .catch(function () { flash("Approved. It goes through in a moment.", "ok"); });
       return true;
     }
@@ -1251,7 +1298,7 @@
     h += '<div class="dy-tr-with"' + lookVars(k.to) + ">" + crest(k.to, 40, false) + '<span><small>Trading with</small><strong>' + esc(to.gym) + "</strong></span>" + (k.cof ? "" : '<button type="button" class="lg-link" data-act="tr-change">Change</button>') + "</div>";
     if (k.step === "pick") {
       h += '<div class="dy-seg dy-seg-wide dy-tr-seg" role="group" aria-label="Whose fighters">' + [["get", "Their Gym (" + k.get.length + ")"], ["give", "Your Gym (" + k.give.length + ")"]].map(function (o) { return '<button type="button" class="dy-seg-btn' + (k.side === o[0] ? " on" : "") + '" data-act="tr-side" data-v="' + o[0] + '" aria-pressed="' + (k.side === o[0]) + '">' + esc(o[1]) + "</button>"; }).join("") + "</div>";
-      h += '<p class="dy-fine dy-tr-hint">' + (k.side === "get" ? "Tap Ask on up to " + D.TRADE_MAX + " fighters you want from " + esc(to.gym) + "." : "Tap Send on up to " + D.TRADE_MAX + " of your fighters to offer.") + " Locked fighters can't be traded until their card is over.</p>";
+      h += '<p class="dy-fine dy-tr-hint">' + (k.side === "get" ? "Tap Ask on up to " + D.TRADE_MAX + " fighters you want from " + esc(to.gym) + "." : "Tap Send on up to " + D.TRADE_MAX + " of your fighters to offer.") + " Fighters lock when their own fight starts and unlock once their card is scored.</p>";
       var ro = rosterOf(k.side === "get" ? k.to : myTid()).map(function (x) { return x.f; });
       h += '<ul class="dy-flist dy-tr-pick">' + (ro.map(function (fid) { return trPickRow(fid, k.side); }).join("") || '<li class="dy-empty">No fighters on this Gym.</li>') + "</ul>";
       return h + trSummaryHtml() + "</div>";
@@ -1311,6 +1358,7 @@
   function processTrade(id) {
     var t = (LD().trades || {})[id]; if (!t || t.st !== "review") return Promise.resolve(false);
     var now = serverNow(), pr = D.tradeProblem(t, owners(), gymsData(), LOCKS, now), p = {};
+    if (pr && pr.code === "locked") return Promise.resolve("held");
     if (pr) {
       p["trades/" + id + "/st"] = "failed"; p["trades/" + id + "/fr"] = tradeProblemText(pr, true).slice(0, 200); p["trades/" + id + "/xa"] = sv();
       p["tx/" + id + "_fail"] = { k: "fail", tr: id, t: t.f, by: me.uid, ts: sv() };
@@ -1328,6 +1376,8 @@
     var now = serverNow(), m = meta(), list = reviewTrades();
     for (var i = 0; i < list.length; i++) {
       var t = list[i]; if (!D.tradeDue(t, now, m)) continue;
+      var prHold = D.tradeProblem(t, owners(), gymsData(), LOCKS, now);
+      if (prHold && prHold.code === "locked") continue;
       var first = isCommish() || t.fu === me.uid || t.tu === me.uid;
       // approved early: count from when this page first saw the approval (now - 1 every tick never came due, Dec 15 fix)
       if (t.ok && !tradeOkSeen[t.id]) tradeOkSeen[t.id] = now;
@@ -1371,7 +1421,7 @@
   function draftListHtml() {
     var ds = draftState(); if (!ds) return "";
     var mine = ds.onClock === myTid() && !ds.complete;
-    var rows = filterPool(ui.dfQ, ui.dfSport, "", function (f) { var li = lockInfo(f.id); return !(li && li.locked); });
+    var rows = filterPool(ui.dfQ, ui.dfSport, ui.dfDiv, function (f) { var li = lockInfo(f.id); return !(li && li.locked); });
     var shown = rows.slice(0, ui.dfLimit).map(function (f) {
       var right = "";
       var qb = myMember() ? qToggleHtml(f.id, mine) : "";
@@ -1387,7 +1437,7 @@
     if (!log.length) return '<p class="lg-muted">No picks yet.</p>';
     return '<ol class="dy-feed">' + log.map(function (e) {
       var f = fighter(e.f), g = gymByTid(e.t), n = ds.order.length || 1, i = ds.log.indexOf(e);
-      return '<li' + lookVars(e.t) + '><span class="dy-feed-n">' + (Math.floor(i / n) + 1) + "." + ((i % n) + 1) + '</span><span class="dy-feed-f"><strong>' + esc(f.n) + "</strong> " + sportChip(f.s) + '</span><span class="dy-feed-g">' + crest(e.t, 18, true) + esc(g.gym) + (isBot(e.t) ? " \u00b7 A.I." : e.auto ? " \u00b7 auto" : "") + "</span></li>";
+      return '<li' + lookVars(e.t) + '><span class="dy-feed-n">' + (Math.floor(i / n) + 1) + "." + ((i % n) + 1) + '</span><span class="dy-feed-f"><strong>' + fighterNameHtml(f) + "</strong> " + sportChip(f.s) + '</span><span class="dy-feed-g">' + crest(e.t, 18, true) + esc(g.gym) + (isBot(e.t) ? " \u00b7 A.I." : e.auto ? " \u00b7 auto" : "") + "</span></li>";
     }).join("") + "</ol>";
   }
   function boardHtml(ds) {
@@ -1396,7 +1446,7 @@
       var open = ui.openRound === r;
       var picks = ds.log.slice((r - 1) * n, r * n);
       h += '<div class="dy-round' + (open ? " open" : "") + '"><button type="button" class="dy-round-btn" data-act="open-round" data-r="' + r + '" aria-expanded="' + open + '">Round ' + r + '<span aria-hidden="true">' + (open ? "\u2212" : "+") + "</span></button>" +
-        (open ? '<ol class="dy-feed">' + picks.map(function (e, j) { var f = fighter(e.f); return '<li' + lookVars(e.t) + '><span class="dy-feed-n">' + r + "." + (j + 1) + '</span><span class="dy-feed-f"><strong>' + esc(f.n) + "</strong> " + sportChip(f.s) + '</span><span class="dy-feed-g">' + crest(e.t, 18, true) + esc(gymByTid(e.t).gym) + (e.auto ? " \u00b7 auto" : "") + "</span></li>"; }).join("") + "</ol>" : "") + "</div>";
+        (open ? '<ol class="dy-feed">' + picks.map(function (e, j) { var f = fighter(e.f); return '<li' + lookVars(e.t) + '><span class="dy-feed-n">' + r + "." + (j + 1) + '</span><span class="dy-feed-f"><strong>' + fighterNameHtml(f) + "</strong> " + sportChip(f.s) + '</span><span class="dy-feed-g">' + crest(e.t, 18, true) + esc(gymByTid(e.t).gym) + (e.auto ? " \u00b7 auto" : "") + "</span></li>"; }).join("") + "</ol>" : "") + "</div>";
     }
     return h;
   }
@@ -1405,15 +1455,15 @@
     if (m.status === "lobby") {
       var ai = aiTarget(), humans = gl.length, total = humans + ai, maxAi = Math.max(0, (Number(m.maxCoaches) || 2) - humans), solo = humans === 1 && ai > 0;
       var h = '<div class="dy-card"><h2 class="dy-h2">Live snake draft</h2><p>' + roundsOf(m) + " rounds, every Gym ends with " + D.MAX_ROSTER + " fighters \u00b7 " + (solo ? "no pick clock (just you vs A.I.)" : esc(m.clock) + "-second pick clock") + " \u00b7 order snakes each round." + (solo ? "" : " When the clock runs out, the top fighter in your queue is picked for you (best available if your queue is empty).") + "</p>" +
-        '<h3>Draft order</h3><ol class="dy-order">' + gl.map(function (g) { return '<li><span class="dy-ord-g">' + crest(g.tid, 26, true) + "<strong>" + esc(g.gym) + "</strong> <span class=\"lg-muted\">" + esc(g.name) + "</span></span></li>"; }).join("") +
+        '<h3>Draft order</h3>' + (!list(LD().order).length && gl.length > 1 ? '<p class="dy-fine">Order shuffles automatically when the draft starts' + (isCommish() ? " (or tap Shuffle order to set one now)." : ".") + "</p>" : "") + '<ol class="dy-order">' + gl.map(function (g) { return '<li><span class="dy-ord-g">' + crest(g.tid, 26, true) + "<strong>" + esc(g.gym) + "</strong> <span class=\"lg-muted\">" + esc(g.name) + "</span></span></li>"; }).join("") +
         (ai ? '<li class="dy-order-ai"><strong>+ ' + plural(ai, "A.I. Gym") + '</strong> <span class="lg-muted">named and placed at random when the draft starts</span></li>' : "") + "</ol>";
       if (isCommish()) {
         h += '<div class="dy-aistep"><div><strong>A.I. Gyms</strong><span class="dy-fine">Fill open seats (' + maxAi + " open). A.I. Gyms draft best available and hold their roster.</span></div>" +
           '<div class="dy-stepper" role="group" aria-label="A.I. Gyms"><button type="button" class="dy-step" data-act="ai-dec" aria-label="Fewer A.I. Gyms"' + (ai <= 0 ? " disabled" : "") + '>\u2212</button><span class="dy-step-n" id="dy-ai-count">' + ai + '</span><button type="button" class="dy-step" data-act="ai-inc" aria-label="More A.I. Gyms"' + (ai >= maxAi ? " disabled" : "") + ">+</button></div></div>";
         var sched = Number(m.draftAt) > 0;
         h += '<div class="dy-row2"><button type="button" class="lg-btn lg-btn-ghost" data-act="shuffle">Shuffle order</button><button type="button" class="lg-btn dy-btn-big" data-act="start"' + (total < 2 ? " disabled" : "") + ">" + (sched ? "Start draft now" : "Start draft") + (ai ? " vs " + ai + " A.I." : "") + "</button></div>" +
-          (total < 2 ? '<p class="dy-fine">You need at least 2 Gyms. Add A.I. Gyms above or share the invite link from the League tab.</p>' : sched ? '<p class="dy-fine">Scheduled for ' + esc(fmtPT(Number(m.draftAt))) + '. It starts by itself then; "Start draft now" is a backup. Everyone gets a 1-minute head start.</p>' : solo ? '<p class="dy-fine">Nothing starts until you press Start. There\'s no pick clock when it\'s just you.</p>' : '<p class="dy-fine">Everyone gets a 1-minute head start after you press Start.</p>');
-      } else h += (ai ? '<p class="dy-fine">The commissioner is adding ' + plural(ai, "A.I. Gym") + ".</p>" : "") + (Number(m.draftAt) > 0 ? '<p class="dy-note">The draft starts automatically ' + esc(fmtPT(Number(m.draftAt))) + (viewerIsPT(Number(m.draftAt)) ? "" : " (" + esc(fmtLocal(Number(m.draftAt))) + " your time)") + '. Have this page open a few minutes early.</p>' : '<p class="dy-note">Waiting for the commissioner to start the draft.</p>');
+          (total < 2 ? '<p class="dy-fine">You need at least 2 Gyms. Add A.I. Gyms above or share the invite link from the League tab.</p>' : sched ? '<p class="dy-fine">Scheduled for ' + esc(fmtPT(Number(m.draftAt))) + '. It starts at that time once a coach has this page open; "Start draft now" is a backup. Everyone gets a 1-minute head start.</p>' : solo ? '<p class="dy-fine">Nothing starts until you press Start. There\'s no pick clock when it\'s just you.</p>' : '<p class="dy-fine">Everyone gets a 1-minute head start after you press Start.</p>');
+      } else h += (ai ? '<p class="dy-fine">The commissioner is adding ' + plural(ai, "A.I. Gym") + ".</p>" : "") + (Number(m.draftAt) > 0 ? '<p class="dy-note">The draft is scheduled for ' + esc(fmtPT(Number(m.draftAt))) + (viewerIsPT(Number(m.draftAt)) ? "" : " (" + esc(fmtLocal(Number(m.draftAt))) + " your time)") + ' and starts once a coach has this page open. Have this page open a few minutes early.</p>' : '<p class="dy-note">Waiting for the commissioner to start the draft.</p>');
       h += '<p class="lg-status" id="dy-start-status" role="status"></p></div>';
       h += queueCardHtml(false);
       h += remindersCardHtml() + alertsCardHtml(false);
@@ -1422,7 +1472,7 @@
     }
     var ds = draftState(); if (!ds) return '<p class="lg-muted">Loading draft\u2026</p>';
     if (ds.complete) return '<div class="dy-card dy-es-card">' + emptyArt("\uD83D\uDCCB", "Draft complete", ds.log.length + " picks. Free agency is open: drop and add from the Free Agents tab.", myMember() ? '<button type="button" class="dy-btn dy-btn-red dy-es-cta" data-tab="fa">Browse free agents</button>' : '<button type="button" class="dy-btn dy-btn-red dy-es-cta" data-tab="standings">See the standings</button>', "h2") + "</div>" + boardHtml(ds);
-    return clockHtml() + queueCardHtml(true) + filterBarHtml("df", ui.dfQ, ui.dfSport, "").replace(/<select[\s\S]*<\/select>/, "") + '<div id="dy-draft-list">' + draftListHtml() + '</div><div class="dy-card"><h3>Latest picks</h3>' + pickFeedHtml(ds, 8) + "</div>" + alertsCardHtml(true);
+    return clockHtml() + queueCardHtml(true) + filterBarHtml("df", ui.dfQ, ui.dfSport, ui.dfDiv) + '<div id="dy-draft-list">' + draftListHtml() + '</div><div class="dy-card"><h3>Latest picks</h3>' + pickFeedHtml(ds, 8) + "</div>" + alertsCardHtml(true);
   }
   function autoMine() { try { return localStorage.getItem("tgrDynAuto:" + L.code) === "1"; } catch (e) { return false; } }
 
@@ -1478,7 +1528,7 @@
     return '<li class="dy-qrow' + (x.skip ? " skip" : "") + (dead ? " dead" : "") + (isTop ? " top" : "") + '" data-fid="' + esc(f.id) + '" data-i="' + i + '">' +
       '<span class="dy-qgrip" data-qgrip aria-hidden="true" title="Drag to reorder"><i></i><i></i><i></i></span>' +
       '<span class="dy-qn">' + (x.skip ? "\u2013" : rank) + "</span>" +
-      '<div class="dy-fmain"><span class="dy-fname">' + esc(f.n) + (isTop ? ' <span class="dy-qnext">Next up</span>' : "") + "</span>" +
+      '<div class="dy-fmain"><span class="dy-fname">' + fighterNameHtml(f) + (isTop ? ' <span class="dy-qnext">Next up</span>' : "") + "</span>" +
       '<span class="dy-fmeta">' + (f.r ? '<span class="dy-rec">' + esc(f.r) + "</span>" : "") + chips + "</span>" + (why ? '<span class="dy-fsub">' + why + "</span>" : "") + "</div>" +
       '<div class="dy-qbtns">' + (dead ? "" : '<button type="button" class="dy-qb" data-act="q-up" data-fid="' + esc(f.id) + '" aria-label="Move ' + esc(f.n) + ' up"' + (i === 0 ? " disabled" : "") + '>\u25B2</button><button type="button" class="dy-qb" data-act="q-down" data-fid="' + esc(f.id) + '" aria-label="Move ' + esc(f.n) + ' down"' + (i === n - 1 ? " disabled" : "") + ">\u25BC</button>") +
       '<button type="button" class="dy-qb dy-qx" data-act="q-del" data-fid="' + esc(f.id) + '" aria-label="Remove ' + esc(f.n) + ' from my queue">\u2715</button></div></li>';
@@ -1550,12 +1600,23 @@
   app.addEventListener("pointerup", endQDrag);
   app.addEventListener("pointercancel", endQDrag);
 
+  // Empty seats reminder for the commissioner in the lobby (Dec 21, 2026)
+  function emptySeatsReminderHtml() {
+    var m = meta();
+    if (m.status !== "lobby" || !isCommish()) return "";
+    var max = Number(m.maxCoaches) || 2, humans = humanCount(), ai = aiTarget(), filled = humans + ai, open = Math.max(0, max - filled);
+    if (!open) return "";
+    return '<div class="dy-card dy-seats-rem" role="status"><h3>' + plural(open, "open seat") + ' left</h3>' +
+      '<p class="dy-fine">This league has <strong>' + filled + " of " + max + "</strong> Gyms filled (" + (ai ? plural(ai, "A.I. Gym") : "no A.I. Gyms") + "). If the draft starts as-is, it will draft with " + plural(filled, "Gym") + ". Share the invite link below to bring in coaches, or add A.I. Gyms on the Draft tab.</p>" +
+      '<div class="dy-row2"><button type="button" class="lg-btn lg-btn-ghost" data-tab="draft">Add A.I. Gyms on Draft tab</button></div></div>';
+  }
   // League tab
   function leagueTabHtml() {
     var m = meta(), gl = gymList(), lobby = m.status === "lobby";
     var h = "";
     if (!myMember()) h += joinHtml();
     else h += lookCardHtml();
+    h += emptySeatsReminderHtml();
     h += '<div class="dy-card dy-invite"><h2 class="dy-h2">Invite friends</h2><p class="dy-fine">Send this link. Friends sign in with their Pick\'em username and claim a Gym' + (lobby ? "" : " (joining is closed once the draft starts)") + '.</p><div class="dy-code">' + esc(L.code) + '</div><input class="dy-link" id="dy-link" readonly value="' + esc(absLeagueUrl(L.code)) + '" aria-label="Invite link" /><div class="dy-row2"><button type="button" class="lg-btn" data-act="copy">Copy link</button>' + (navigator.share ? '<button type="button" class="lg-btn lg-btn-ghost" data-act="share">Share</button>' : "") + '</div><p class="lg-status" id="dy-copy-status" role="status"></p></div>';
     if (lobby && myMember()) h += queueTeaserHtml();
     h += '<div class="dy-card"><h3>Settings</h3>';
@@ -1566,8 +1627,20 @@
     h += prizeSettingsHtml();
     h += '<div class="dy-card"><h3>Coaches</h3><ul class="dy-coaches">' + gl.map(function (g) {
       var kick = lobby && isCommish() && g.uid && g.uid !== me.uid ? '<button type="button" class="dy-btn dy-btn-ghost" data-act="kick" data-uid="' + esc(g.uid) + '" data-tid="' + g.tid + '">Remove</button>' : "";
-      var edit = !g.ai && g.uid && isCommish() && g.uid !== me.uid ? '<button type="button" class="dy-btn dy-btn-ghost" data-act="lk-edit" data-tid="' + g.tid + '">Edit look</button>' : "";
-      return '<li' + lookVars(g.tid) + '>' + crest(g.tid, 40, false, "dy-ccrest") + '<span><strong>' + esc(g.gym) + (g.ai ? ' <span class="dy-chip dy-chip-ai">A.I.</span>' : "") + "</strong><small>" + esc(g.name) + (g.uid && g.uid === m.commish ? " \u00b7 commissioner" : "") + (g.ai && D.AI_STYLE_BLURB[g.style] ? " \u00b7 " + esc(D.AI_STYLE_BLURB[g.style]) : "") + "</small></span>" + (edit || kick ? '<span class="dy-cbtns">' + edit + kick + "</span>" : "") + "</li>";
+      var edit = !g.ai && !g.openSeat && g.uid && isCommish() && g.uid !== me.uid ? '<button type="button" class="dy-btn dy-btn-ghost" data-act="lk-edit" data-tid="' + g.tid + '">Edit look</button>' : "";
+      var mkCom = !g.ai && !g.openSeat && g.uid && isCommish() && g.uid !== me.uid ? '<button type="button" class="dy-btn dy-btn-ghost" data-act="pass-commish" data-uid="' + esc(g.uid) + '" data-name="' + esc(g.name) + '">Make commish</button>' : "";
+      var hand = !lobby && isCommish() && (g.openSeat || g.ai || (g.uid && g.uid !== me.uid)) ? '<button type="button" class="dy-btn dy-btn-ghost" data-act="handoff-open" data-tid="' + g.tid + '">' + (g.openSeat ? "Manage seat" : "Hand off") + "</button>" : "";
+      var subPanel = "";
+      if (ui.confirm === "commish:" + g.uid && isCommish()) {
+        subPanel = '<div class="dy-cpanel"><p class="dy-fine">Pass the commissioner role to <strong>' + esc(g.name) + '</strong>? You will become a regular coach.</p><div class="dy-row2"><button type="button" class="dy-btn dy-btn-red" data-act="pass-commish-yes" data-uid="' + esc(g.uid) + '" data-name="' + esc(g.name) + '">Confirm</button><button type="button" class="dy-btn dy-btn-ghost" data-act="cancel">Cancel</button></div></div>';
+      } else if (ui.handoff === g.tid && !lobby && isCommish()) {
+        subPanel = '<div class="dy-cpanel"><p class="dy-fine">' + (g.openSeat ? "This Gym is open for a new coach. Share the invite link above, or convert it to an A.I. Gym." : g.ai ? "Open this A.I. Gym so a new coach can sign in and claim its roster." : "Hand off <strong>" + esc(g.gym) + "</strong> if its coach is inactive. Its roster and points stay intact.") + '</p><div class="dy-row2">' +
+          (!g.openSeat ? '<button type="button" class="dy-btn" data-act="handoff-new" data-tid="' + g.tid + '">Open for new coach</button>' : "") +
+          (!g.ai ? '<button type="button" class="dy-btn dy-btn-ghost" data-act="handoff-ai" data-tid="' + g.tid + '">Turn into A.I. Gym</button>' : "") +
+          '<button type="button" class="dy-btn dy-btn-ghost" data-act="handoff-close">Cancel</button></div></div>';
+      }
+      var btns = edit + mkCom + hand + kick;
+      return '<li class="' + (subPanel ? "dy-c-open" : "") + '"' + lookVars(g.tid) + '><div class="dy-c-row">' + crest(g.tid, 40, false, "dy-ccrest") + '<span><strong>' + esc(g.gym) + (g.ai ? ' <span class="dy-chip dy-chip-ai">A.I.</span>' : g.openSeat ? ' <span class="dy-chip dy-chip-open">Open</span>' : "") + "</strong><small>" + esc(g.name) + (g.uid && g.uid === m.commish ? " \u00b7 commissioner" : "") + (g.ai && D.AI_STYLE_BLURB[g.style] ? " \u00b7 " + esc(D.AI_STYLE_BLURB[g.style]) : "") + "</small></span>" + (btns ? '<span class="dy-cbtns">' + btns + "</span>" : "") + "</div>" + subPanel + "</li>";
     }).join("") + "</ul>" + (lobby && myMember() && !isCommish() ? '<button type="button" class="lg-link" data-act="leave">Leave this league</button>' : "") + "</div>";
     var tx = LD().tx || {};
     var txs = Object.keys(tx).map(function (k) { return tx[k]; }).sort(function (a, b) { return (b.ts || 0) - (a.ts || 0); }).slice(0, 60);
@@ -1793,8 +1866,10 @@
     if (!tabs().some(function (t) { return t[0] === ui.tab; }) && !(ui.tab === "chat" && !authReady)) ui.tab = defaultTab();
     var body = ui.tab === "standings" ? standingsHtml() : ui.tab === "gym" ? myGymHtml() : ui.tab === "fa" ? faHtml() : ui.tab === "trades" ? tradesHtml() : ui.tab === "chat" ? '<div id="dy-chat-slot" class="dy-chat-slot"></div>' : ui.tab === "draft" ? draftHtml() : ui.tab === "matchups" && SEED.matchups === true ? matchupsHtml() : leagueTabHtml();
     var pre = !me && ui.tab !== "league" && ui.tab !== "gym" ? '<div class="dy-signin-strip">' + accountHtml() + "</div>" : "";
-    var strip = meta().status !== "season" && ui.tab !== "standings" && ui.tab !== "chat" ? prizeStripHtml() : "";
-    return headerHtml() + msgHtml() + schedBannerHtml() + strip + pre + '<div class="dy-panel" id="dy-panel">' + body + "</div>" + tabBarHtml() + swapSheetHtml() + accSheetHtml();
+    var fullLobby = ui.tab === "league" || ui.tab === "draft";
+    var sched = fullLobby ? schedBannerHtml() : schedBannerCompactHtml();
+    var strip = meta().status !== "season" && fullLobby ? prizeStripHtml() : "";
+    return headerHtml() + msgHtml() + sched + strip + pre + '<div class="dy-panel" id="dy-panel">' + body + "</div>" + tabBarHtml() + swapSheetHtml() + accSheetHtml();
   }
   function focusedInput() { var a = document.activeElement; return a && app.contains(a) && (a.tagName === "INPUT" || a.tagName === "SELECT" || a.id === "dy-ch-input") && a.type !== "checkbox" ? a : null; }
   // Re-renders replace innerHTML; keep anything a coach has typed (or picked) and the caret.
@@ -1913,7 +1988,8 @@
   function startDraft(auto) {
     var gl = gymList(), m = meta(), ai = aiTarget();
     if (gl.length + ai < 2 || startBusy || m.status !== "lobby" || draft()) return Promise.resolve(false);
-    var plan = D.draftStartPlan({ order: gl.map(function (g) { return g.tid; }), maxCoaches: m.maxCoaches, taken: seats(), ai: ai, clock: m.clock, rand: rnd }); // always 20 rounds, whatever an older league had saved
+    var savedOrder = list(LD().order);
+    var plan = D.draftStartPlan({ order: gl.map(function (g) { return g.tid; }), maxCoaches: m.maxCoaches, taken: seats(), ai: ai, clock: m.clock, rand: rnd, shuffle: !savedOrder.length }); // always 20 rounds, auto-shuffles unless commish set an order
     var dm = { status: "drafting", order: plan.order, turns: plan.turns, pickIndex: 0, total: plan.total, rounds: plan.rounds, clock: plan.clock, deadline: serverNow() + WARMUP_MS + plan.clock * 1000, startedAt: sv() };
     if (plan.solo) dm.noClock = true;
     var p = { draft: { meta: dm }, "meta/status": "drafting" };
@@ -2242,6 +2318,56 @@
     } catch (e) { location.href = "data:text/calendar;charset=utf-8," + encodeURIComponent(ics); }
   }
 
+  // ---------- Commissioner tools (Dec 21, 2026): pass commissioner role, hand off abandoned Gym to A.I. or new coach
+  function passCommish(uid, name) {
+    if (!isCommish() || !uid || uid === me.uid || !members()[uid]) return;
+    LREF().child("meta").update({ commish: uid, commishName: name }).then(function () {
+      ui.confirm = null; ui.handoff = null;
+      flash(name + " is now the commissioner.", "ok");
+    }).catch(function () { flash("Couldn't pass the commissioner role. Check that rules are up to date.", "err"); });
+  }
+  function handoffToAi(tid) {
+    if (!isCommish() || meta().status === "lobby") return;
+    var g = gymByTid(tid), p = {};
+    if (g.uid && g.uid !== me.uid) { p["members/" + g.uid] = null; p["seats/" + tid] = null; }
+    if (openSeats()[tid]) p["openSeats/" + tid] = null;
+    p["bots/" + tid] = { name: g.gym || ("Gym " + tid), coach: "A.I. Coach", style: "balanced", ai: true };
+    LREF().update(p).then(function () {
+      ui.handoff = null;
+      flash((g.gym || tid) + " is now an A.I. Gym.", "ok");
+    }).catch(function () { flash("Couldn't hand off to an A.I. Gym. Check that rules are up to date.", "err"); });
+  }
+  function handoffToNewCoach(tid) {
+    if (!isCommish() || meta().status === "lobby") return;
+    var g = gymByTid(tid), p = {};
+    if (g.uid && g.uid !== me.uid) { p["members/" + g.uid] = null; p["seats/" + tid] = null; }
+    if (bots()[tid]) p["bots/" + tid] = null;
+    p["openSeats/" + tid] = { gym: g.gym || ("Gym " + tid), prevCoach: g.name || "", openedAt: sv() };
+    LREF().update(p).then(function () {
+      ui.handoff = null;
+      flash((g.gym || tid) + " is open for a new coach. Share the league link so they can claim it.", "ok");
+    }).catch(function () { flash("Couldn't open that Gym for a new coach. Check that rules are up to date.", "err"); });
+  }
+  function claimOpenSeat(tid) {
+    if (!me || myMember() || !openSeats()[tid]) return;
+    var o = openSeats()[tid];
+    setStatus("dy-join-status", "Claiming Gym\u2026");
+    findFreeSlot(me.uid).then(function (slot) {
+      if (!slot) throw new Error("slots");
+      var p = {};
+      p["dynasty/" + L.code + "/seats/" + tid] = me.uid;
+      p["dynasty/" + L.code + "/members/" + me.uid] = { name: me.name, gym: o.gym || ("Gym " + tid), seat: tid, joinedAt: sv(), slot: slot };
+      p["dynasty/" + L.code + "/openSeats/" + tid] = null;
+      p["userDynasty/" + me.uid + "/" + slot] = L.code;
+      return rdb.ref().update(p);
+    }).then(function () {
+      flash("You claimed " + (o.gym || tid) + "!", "ok");
+      ui.tab = "gym"; render();
+    }).catch(function (err) {
+      setStatus("dy-join-status", err && err.message === "slots" ? "You're already in " + MAX_SLOTS + " dynasty leagues (the max)." : "Couldn't claim that Gym. Someone else may have claimed it.", "err");
+    });
+  }
+
   // ---------- events
   function setTab(tab) { var fa = document.activeElement; if (fa && fa.id === "dy-ch-input") fa.blur(); ui.tab = tab; ui.confirm = null; ui.swapFor = null; ui.trAcc = null; ui.trVeto = null; try { var u = new URL(location.href); u.searchParams.delete("tab"); history.replaceState(null, "", u.pathname + u.search + "#" + tab); } catch (e) {} CH.open = null; CH.confirm = null; render(); if (tab === "chat") { chatToBottom(); chatMarkRead(); chatBadge(); } else window.scrollTo(0, 0); }
   app.addEventListener("click", function (e) {
@@ -2269,6 +2395,13 @@
     if (act === "join") return joinLeague();
     if (act === "leave") { if (confirm("Leave this league?")) leaveLeague(); return; }
     if (act === "kick") { if (!confirm("Remove this coach?")) return; var p = {}; p["members/" + b.getAttribute("data-uid")] = null; p["seats/" + b.getAttribute("data-tid")] = null; p["kicked/" + b.getAttribute("data-uid")] = true; p["looks/" + b.getAttribute("data-tid")] = null; LREF().update(p).catch(function () { flash("Couldn't remove that coach.", "err"); }); return; }
+    if (act === "pass-commish") { ui.confirm = "commish:" + b.getAttribute("data-uid"); ui.handoff = null; render(); return; }
+    if (act === "pass-commish-yes") { passCommish(b.getAttribute("data-uid"), b.getAttribute("data-name")); return; }
+    if (act === "handoff-open") { var ht = b.getAttribute("data-tid"); ui.handoff = ui.handoff === ht ? null : ht; ui.confirm = null; render(); return; }
+    if (act === "handoff-close") { ui.handoff = null; render(); return; }
+    if (act === "handoff-ai") { handoffToAi(b.getAttribute("data-tid")); return; }
+    if (act === "handoff-new") { handoffToNewCoach(b.getAttribute("data-tid")); return; }
+    if (act === "claim-seat") { claimOpenSeat(b.getAttribute("data-tid")); return; }
     if (act === "start") return startDraft(false);
     if (act === "al-enable") return enableAlerts();
     if (act === "al-off") { var ao = alertPrefs(); ao.on = false; saveAlertPrefs(ao); syncWake(); render(true); return; }
@@ -2294,7 +2427,7 @@
     if (act === "save-gym") { var nm = ($("dy-gym-name").value || "").trim(), er = gymNameError(nm); if (er) return setStatus("dy-gym-status", er, "err"); LREF().child("members/" + me.uid + "/gym").set(nm).then(function () { ui.editGym = false; if (document.activeElement) document.activeElement.blur(); render(); }).catch(function () { setStatus("dy-gym-status", "Couldn't save that name.", "err"); }); return; }
     if (act === "gym-sport") { ui.gymSport = b.getAttribute("data-v"); render(); return; }
     if (act === "fa-sport") { ui.faSport = b.getAttribute("data-v"); ui.faDiv = ""; ui.faLimit = 40; render(); return; }
-    if (act === "df-sport") { ui.dfSport = b.getAttribute("data-v"); ui.dfLimit = 30; render(); return; }
+    if (act === "df-sport") { ui.dfSport = b.getAttribute("data-v"); ui.dfDiv = ""; ui.dfLimit = 30; render(); return; }
     if (act === "fa-more") { ui.faLimit += 40; refreshLists(); return; }
     if (act === "df-more") { ui.dfLimit += 30; refreshLists(); return; }
     if (act === "cancel") { ui.confirm = null; refreshOrRender(); return; }
@@ -2333,6 +2466,7 @@
     if (id === "dy-lk-pc" || id === "dy-lk-sc") { lookInput(e); refreshLook(true); return; }
     if (id === "dy-pz-on") { pzInput(e); return; }
     if (id === "fa-div") { ui.faDiv = e.target.value; ui.faLimit = 40; e.target.blur(); render(); }
+    if (id === "df-div") { ui.dfDiv = e.target.value; ui.dfLimit = 30; e.target.blur(); render(); }
     if (id === "dq-div") { ui.dqDiv = e.target.value; ui.dqLimit = 20; e.target.blur(); render(true); }
     if (id === "dy-automine") { try { localStorage.setItem("tgrDynAuto:" + L.code, e.target.checked ? "1" : "0"); } catch (x) {} alertCheck(); }
     var alk = e.target.getAttribute && e.target.getAttribute("data-al");

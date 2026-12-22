@@ -9,7 +9,7 @@
   var DRAFT_ROUNDS = 20; // the snake draft is always 20 rounds, so every gym ends the draft with MAX_ROSTER fighters
   var CLOCK_CHOICES = [30, 60, 90, 120];
   var MAX_COACHES = 12;
-  // Per fight, for the gym that rostered the fighter when the fight happened (mirrors the Pick'em tiers).
+  // Per fight, for the Gym that rostered the fighter when the card started (mirrors the Pick'em tiers).
   var POINTS = { KO: 10, SUB: 10, DEC: 5, LDEC: -5, LKO: -10, LSUB: -10, NONE: 0 };
   var RULES = [
     { label: "Win by KO/TKO or submission", pts: 10 },
@@ -136,6 +136,7 @@
    *  -> {order, turns, total, rounds, clock, bots|null, solo}. A.I. gyms take the lowest open seats and drop into random spots. */
   function draftStartPlan(o) {
     var rand = o.rand || Math.random, order = (o.order || []).slice(), taken = o.taken || {}, ai = Math.max(0, Number(o.ai) || 0), botSeats = [];
+    if (o.shuffle && order.length > 1) order = shuffled(order, rand);
     for (var i = 1; i <= (Number(o.maxCoaches) || 2) && botSeats.length < ai; i++) { var sid = seatId(i); if (!taken[sid]) botSeats.push(sid); }
     var bots = botSeats.length ? makeAiGyms(botSeats, rand) : null;
     var humans = order.length;
@@ -296,20 +297,20 @@
   function tradeDropsNeeded(count, give, get) { return Math.max(0, count - give + get - MAX_ROSTER); }
   /** why a trade can't go through right now, or null. inPool(fid) optional. Checked when it's proposed, accepted and processed. */
   function tradeProblem(t, owners, gyms, locks, now, inPool) {
-    var s = tradeSides(t), own = owners || {};
+    var s = tradeSides(t), own = owners || {}, lockedHit = null;
     var checks = [[s.give, t.f, "give"], [s.get, t.t, "get"], [s.fdrop, t.f, "fdrop"], [s.tdrop, t.t, "tdrop"]];
     for (var i = 0; i < checks.length; i++) {
       for (var j = 0; j < checks[i][0].length; j++) {
         var fid = checks[i][0][j], o = own[fid];
         if (!o || o.t !== checks[i][1]) return { code: "gone", fid: fid, tid: checks[i][1], side: checks[i][2] };
-        if (isLocked(locks, fid, now)) return { code: "locked", fid: fid, tid: checks[i][1], side: checks[i][2] };
         if (inPool && (checks[i][2] === "give" || checks[i][2] === "get") && !inPool(fid)) return { code: "pool", fid: fid, tid: checks[i][1], side: checks[i][2] };
+        if (!lockedHit && isLocked(locks, fid, now)) lockedHit = { code: "locked", fid: fid, tid: checks[i][1], side: checks[i][2] };
       }
     }
     var c = tradeCounts(t, gyms);
     if (c.from > MAX_ROSTER) return { code: "full", tid: t.f, over: c.from - MAX_ROSTER };
     if (c.to > MAX_ROSTER) return { code: "full", tid: t.t, over: c.to - MAX_ROSTER };
-    return null;
+    return lockedHit;
   }
   /** the roster writes (relative to dynasty/{CODE}) that carry out a trade: fighters change Gyms (taking the slots the outgoing
    *  fighters and drops leave, then empty ones), drops are released, and emptied slots are cleared. ts = the server timestamp value. */

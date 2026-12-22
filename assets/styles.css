@@ -5737,10 +5737,10 @@ a.dy-mu-lbllink:hover { background: rgba(212, 160, 23, 0.4); }
 
 
 /* ---------- Dynasty trades (Dec 14, 2026) ---------- */
-.dy-tabs.dy-tabs-7 { grid-template-columns: repeat(7, 1fr); }
-.dy-tabs-7 .dy-tab { font-size: 0.56rem; padding-left: 0; padding-right: 0; letter-spacing: -0.01em; }
-.dy-tabs-7 .dy-tab-l { max-width: 100%; text-align: center; line-height: 1.1; word-break: normal; overflow-wrap: normal; hyphens: none; }
-@media (max-width: 359px) { .dy-tabs-7 .dy-tab { font-size: 0.5rem; } .dy-tabs-7 .dy-tab-ic { font-size: 1.1rem; } }
+.dy-tabs.dy-tabs-7 { grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 0; }
+.dy-tabs-7 .dy-tab { min-width: 0; overflow: hidden; font-size: 0.625rem; padding-left: 0; padding-right: 0; letter-spacing: -0.02em; }
+.dy-tabs-7 .dy-tab-l { max-width: 100%; text-align: center; line-height: 1.08; word-break: normal; overflow-wrap: normal; hyphens: none; }
+@media (max-width: 359px) { .dy-tabs-7 .dy-tab { font-size: 0.58rem; } .dy-tabs-7 .dy-tab-ic { font-size: 1.1rem; } }
 .dy-tabs-7 .dy-badge { right: 4%; }
 .dy-badge-n { min-width: 1.1rem; text-align: center; font-weight: 800; box-shadow: 0 0 0 2px rgba(16, 16, 18, 0.98); }
 .dy-tr-hero .dy-h2 { margin-bottom: 0.3rem; }
@@ -5819,11 +5819,11 @@ a.dy-mu-lbllink:hover { background: rgba(212, 160, 23, 0.4); }
 /* ---------- Dynasty league chat (Dec 15, 2026): phone-first, sticky composer above the tab bar / the iPhone keyboard */
 .dy-tabs.dy-tabs-8 { grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 0; column-gap: 0; }
 .dy-tabs-8 .dy-tab { min-width: 0; overflow: hidden; }
-.dy-tabs-8 .dy-tab-l { display: block; max-width: 100%; overflow: hidden; text-overflow: clip; white-space: normal; text-align: center; line-height: 1.1; }
-.dy-tabs-8 .dy-tab { font-size: 0.52rem; padding-left: 0; padding-right: 0; letter-spacing: -0.02em; min-height: 60px; }
+.dy-tabs-8 .dy-tab-l { display: block; max-width: 100%; overflow: hidden; text-overflow: clip; white-space: normal; text-align: center; line-height: 1.06; }
+.dy-tabs-8 .dy-tab { font-size: 0.6rem; padding-left: 0; padding-right: 0; letter-spacing: -0.03em; min-height: 62px; }
 .dy-tabs-8 .dy-tab-ic { font-size: 1.12rem; }
-@media (max-width: 359px) { .dy-tabs-8 .dy-tab { font-size: 0.46rem; } .dy-tabs-8 .dy-tab-ic { font-size: 1rem; } }
-@media (min-width: 900px) { .dy-tabs-8 .dy-tab { font-size: 0.66rem; letter-spacing: 0; } }
+@media (max-width: 359px) { .dy-tabs-8 .dy-tab { font-size: 0.56rem; } .dy-tabs-8 .dy-tab-ic { font-size: 1rem; } }
+@media (min-width: 900px) { .dy-tabs-8 .dy-tab { font-size: 0.72rem; letter-spacing: 0; } }
 .dy-tabs-8 .dy-badge { right: 2%; }
 body.dy-ch-typing .dy-tabs { display: none; }
 body.dy-has-tabs.dy-ch-typing { padding-bottom: 0; }
@@ -6536,3 +6536,24 @@ a.dy-mu-gymlink .dy-mu-gymname::after { content: "\203A"; display: inline-block;
   .fantasy-hub-v2 .fh-tiles .fx-hub-card p { display: block; font-size: 0.8rem; line-height: 1.3; margin-bottom: 0.5rem; }
   .fantasy-hub-v2 .fh-tiles .fx-hub-go { min-height: 44px; }
 }
+
+
+/* ---------- Dynasty follow-up improvements (Dec 21, 2026) ---------- */
+.dy-sched-mini { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.35rem 0.55rem; padding: 0.5rem 0.85rem; margin: 0 0 0.75rem; background: linear-gradient(135deg, #2a0705, #141416 75%); border: 1px solid rgba(225, 6, 0, 0.45); border-radius: 10px; font-size: 0.82rem; }
+.dy-sched-mini-k { text-transform: uppercase; letter-spacing: 0.06em; font-size: 0.7rem; font-weight: 700; color: #fca5a5; }
+.dy-sched-mini-cd { font-family: "Bebas Neue", Impact, sans-serif; font-size: 1.15rem; letter-spacing: 0.03em; font-variant-numeric: tabular-nums; color: #fff; line-height: 1; }
+.dy-sched-mini-when { color: var(--muted); font-size: 0.78rem; margin-left: auto; }
+.dy-sched-mini.dy-sched-due .dy-sched-mini-cd { color: #fde047; }
+.dy-flink { color: inherit; text-decoration: none; border-bottom: 1px dotted rgba(255, 255, 255, 0.3); }
+.dy-flink:hover, .dy-flink:focus-visible { color: #fff; border-bottom-color: var(--red); }
+.dy-next-fight { display: block; color: #e4e4e7; font-weight: 600; margin-bottom: 0.1rem; }
+.dy-tr-held { color: #fde047; font-weight: 600; }
+.dy-seats-rem { border-color: rgba(250, 204, 21, 0.4); background: rgba(250, 204, 21, 0.06); }
+.dy-seats-rem h3 { color: #fde047; }
+.dy-coaches li.dy-c-open { flex-direction: column; align-items: stretch; }
+.dy-c-row { display: flex; align-items: center; gap: 0.6rem; width: 100%; flex-wrap: wrap; }
+.dy-c-row > span:first-of-type { flex: 1 1 140px; min-width: 0; }
+.dy-cbtns { display: flex; flex-wrap: wrap; gap: 0.35rem; margin-left: auto; }
+.dy-cpanel { width: 100%; margin-top: 0.6rem; padding-top: 0.6rem; border-top: 1px solid var(--border); display: grid; gap: 0.5rem; }
+.dy-cpanel .dy-row2 { display: flex; flex-wrap: wrap; gap: 0.45rem; }
+.dy-chip-open { background: rgba(250, 204, 21, 0.18); color: #fde047; border: 1px solid rgba(250, 204, 21, 0.4); }
