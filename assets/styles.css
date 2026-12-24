@@ -6593,3 +6593,32 @@ a.dy-mu-gymlink .dy-mu-gymname::after { content: "\203A"; display: inline-block;
   .dy-prize.dy-prize-live .dy-prize-gym { font-size: 1.35rem; }
   .dy-prize.dy-prize-live .dy-prize-desc { margin-top: 0.4rem; font-size: 0.78rem; }
 }
+
+/* ---------- Dynasty UX (Dec 23, 2026): slimmer bottom bar, League hub, My Gym profile links ---------- */
+.dy-tabs.dy-tabs-slim { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.dy-tabs.dy-tabs-slim:has(> .dy-tab:nth-child(4):last-child) { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.dy-tabs.dy-tabs-slim:has(> .dy-tab:nth-child(3):last-child) { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.dy-tabs-slim .dy-tab { min-width: 0; min-height: 64px; font-size: 0.74rem; padding: 0.4rem 0.2rem; letter-spacing: 0; }
+.dy-tabs-slim .dy-tab-ic { font-size: 1.4rem; }
+.dy-tabs-slim .dy-tab-l { max-width: 100%; white-space: nowrap; }
+.dy-lhub { margin: 0 0 0.8rem; }
+.dy-lhub-h { font-size: 0.74rem; text-transform: uppercase; letter-spacing: 0.1em; color: var(--muted); margin: 0 0 0.45rem 0.15rem; }
+.dy-lhub-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.5rem; }
+.dy-lhub-card { position: relative; display: flex; align-items: center; gap: 0.55rem; min-height: 62px; padding: 0.55rem 0.6rem; text-align: left; background: var(--card); border: 1px solid var(--border); border-radius: 14px; color: #fff; font: inherit; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.dy-lhub-card:active { border-color: var(--red); }
+.dy-lhub-card:focus-visible { outline: 2px solid var(--red); outline-offset: 2px; }
+.dy-lhub-ic { font-size: 1.45rem; line-height: 1; flex: 0 0 auto; }
+.dy-lhub-t { display: grid; gap: 0.1rem; min-width: 0; flex: 1 1 auto; }
+.dy-lhub-t strong { font-size: 0.95rem; line-height: 1.15; }
+.dy-lhub-t small { font-size: 0.7rem; color: var(--muted); line-height: 1.2; }
+.dy-lhub-go { color: var(--muted); font-size: 1.3rem; line-height: 1; flex: 0 0 auto; }
+.dy-lhub-badge { position: absolute; top: -6px; right: -4px; min-width: 20px; height: 20px; padding: 0 5px; border-radius: 999px; background: var(--red); color: #fff; font-size: 0.7rem; font-weight: 700; display: flex; align-items: center; justify-content: center; }
+.dy-lhub-card .dy-badge { top: -6px; right: -4px; }
+@media (max-width: 359px) { .dy-lhub-grid { grid-template-columns: 1fr; } }
+.dy-lback { display: flex; align-items: center; gap: 0.6rem; margin: 0 0 0.6rem; }
+.dy-lback-btn { min-height: 40px; padding: 0.3rem 0.85rem; border-radius: 999px; border: 1px solid var(--border); background: var(--card); color: #fff; font: inherit; font-size: 0.86rem; font-weight: 700; cursor: pointer; }
+.dy-lback-t { color: var(--muted); font-size: 0.86rem; font-weight: 600; }
+.dy-gymlist .dy-fname { overflow: visible; white-space: normal; }
+.dy-gymlist .dy-gymflink { display: inline-flex; align-items: center; gap: 0.3rem; min-height: 32px; padding: 0.1rem 0; border-bottom: 0; color: #fff; text-decoration: underline; text-decoration-color: rgba(255, 255, 255, 0.45); text-decoration-thickness: 1px; text-underline-offset: 3px; overflow-wrap: anywhere; }
+.dy-gymlist .dy-gymflink-go { color: var(--red); font-weight: 700; text-decoration: none; font-size: 1.05rem; line-height: 1; }
+.dy-gymlist .dy-gymflink:hover, .dy-gymlist .dy-gymflink:focus-visible { text-decoration-color: var(--red); }

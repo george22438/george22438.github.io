@@ -861,6 +861,13 @@
     if (!f) return "";
     return f.p ? '<a class="dy-flink" href="/fighters/' + esc(f.p) + '/">' + esc(f.n) + "</a>" : esc(f.n);
   }
+  // My Gym (Dec 23, 2026): fighter names open the fighter's profile. f.p is the verified /fighters/<slug>/ page added at build
+  // time; fighters without a profile page stay plain text, exactly like the Draft and Free Agents lists, so no link can 404.
+  function gymFighterNameHtml(f) {
+    if (!f) return "";
+    if (!f.p || !/^[a-z0-9-]+$/.test(f.p)) return '<span class="dy-gymname">' + esc(f.n) + "</span>";
+    return '<a class="dy-flink dy-gymflink" href="/fighters/' + esc(f.p) + '/" aria-label="' + esc(f.n) + ' profile">' + esc(f.n) + '<span class="dy-gymflink-go" aria-hidden="true">›</span></a>';
+  }
   function gymLinkHtml(tid, label, cls) {
     var g = gymByTid(tid);
     return '<button type="button" class="dy-gymlink' + (cls ? " " + cls : "") + '" data-act="view-gym" data-tid="' + esc(tid) + '">' + esc(label || g.gym) + "</button>";
@@ -882,7 +889,7 @@
     var li = lockInfo(f.id);
     var chips = (opts.plain ? '<span class="dy-chip ' + (f.s === "boxing" ? "dy-chip-box" : "dy-chip-ufc") + '">' + (f.s === "boxing" ? "Boxing" : "UFC") + "</span>" : sportChip(f.s)) + (f.d ? '<span class="dy-chip">' + esc(f.d) + "</span>" : "") + (f.rk ? '<span class="dy-chip dy-chip-rk">' + esc(f.rk) + "</span>" : "") +
       (li && li.locked ? '<span class="dy-chip dy-chip-lock">' + (opts.plain ? "" : "\uD83D\uDD12 ") + "Locked</span>" : li ? '<span class="dy-chip dy-chip-soon">Fights ' + esc(fmtDate(li.at)) + "</span>" : "");
-    return '<li class="dy-frow' + (opts.cls ? " " + opts.cls : "") + '" data-fid="' + esc(f.id) + '"><div class="dy-fmain"><span class="dy-fname">' + fighterNameHtml(f) + "</span>" +
+    return '<li class="dy-frow' + (opts.cls ? " " + opts.cls : "") + '" data-fid="' + esc(f.id) + '"><div class="dy-fmain"><span class="dy-fname">' + (opts.gymLink ? gymFighterNameHtml(f) : fighterNameHtml(f)) + "</span>" +
       '<span class="dy-fmeta">' + (f.r ? '<span class="dy-rec">' + esc(f.r) + "</span>" : "") + chips + "</span>" + (opts.sub ? '<span class="dy-fsub">' + opts.sub + "</span>" : "") + "</div>" +
       (opts.right ? '<div class="dy-fright">' + opts.right + "</div>" : "") + "</li>";
   }
@@ -923,15 +930,46 @@
     if (st === "drafting") return "draft";
     return myMember() ? "gym" : "standings";
   }
+  // ---------- bottom bar (Dec 23, 2026): only the most important tabs stay on the bottom bar; everything else lives in the League tab
+  function bottomIds() {
+    var st = meta().status, ids = ["gym"];
+    if (st === "season" || st === "complete" || st === "ended") { if (SEED.matchups === true) ids.push("matchups"); ids.push("fa"); }
+    else { ids.push("draft"); ids.push("fa"); }
+    if (myMember()) ids.push("chat");
+    ids.push("league");
+    return ids;
+  }
+  function bottomTabs() { var ids = bottomIds(); return ids.map(function (id) { return TABS.filter(function (t) { return t[0] === id; })[0]; }).filter(Boolean); }
+  /** tabs that moved off the bottom bar, shown as hub cards at the top of the League tab */
+  function leagueHubTabs() { var ids = bottomIds(); return tabs().filter(function (t) { return ids.indexOf(t[0]) === -1; }); }
+  function inLeagueHub(tab) { return leagueHubTabs().some(function (t) { return t[0] === tab; }); }
+  var HUB_DESC = { standings: "Rankings, points, recaps", matchups: "Gym vs. Gym bouts", trades: "Propose and review trades", draft: "Draft board and results", gym: "Your roster", fa: "Sign and drop fighters", chat: "League chat" };
+  function leagueHubHtml() {
+    var hub = leagueHubTabs(); if (!hub.length) return "";
+    var trN = tradeBadge();
+    return '<div class="dy-lhub" role="navigation" aria-label="League pages"><h2 class="dy-lhub-h">League pages</h2><div class="dy-lhub-grid">' + hub.map(function (t) {
+      var badge = t[0] === "trades" && trN ? '<span class="dy-lhub-badge" aria-label="' + trN + ' waiting">' + trN + "</span>" : t[0] === "chat" ? chatBadgeHtml() : "";
+      return '<button type="button" class="dy-lhub-card" data-tab="' + t[0] + '"><span class="dy-lhub-ic" aria-hidden="true">' + t[2] + '</span><span class="dy-lhub-t"><strong>' + t[1] + "</strong><small>" + esc(HUB_DESC[t[0]] || "") + '</small></span><span class="dy-lhub-go" aria-hidden="true">\u203A</span>' + badge + "</button>";
+    }).join("") + "</div></div>";
+  }
+  /** small back link shown on pages that moved into the League tab */
+  function leagueBackHtml() {
+    if (!inLeagueHub(ui.tab)) return "";
+    var t = TABS.filter(function (x) { return x[0] === ui.tab; })[0];
+    return '<div class="dy-lback"><button type="button" class="dy-lback-btn" data-tab="league">\u2039 League</button>' + (t ? '<span class="dy-lback-t">' + t[2] + " " + t[1] + "</span>" : "") + "</div>";
+  }
   function tabBarHtml() {
     var dr = draft(), live = meta().status === "drafting";
     var myTurn = live && dr && dr.meta && list(dr.meta.turns)[dr.meta.pickIndex] === myTid();
     var trN = tradeBadge();
-    var TB = tabs();
-    return '<nav class="dy-tabs' + (TB.length > 5 ? " dy-tabs-6" : "") + (TB.length > 6 ? " dy-tabs-7" : "") + (TB.length > 7 ? " dy-tabs-8" : "") + '" aria-label="Dynasty league">' + TB.map(function (t) {
+    var TB = bottomTabs(), hub = inLeagueHub(ui.tab);
+    return '<nav class="dy-tabs dy-tabs-slim' + (TB.length > 5 ? " dy-tabs-6" : "") + '" aria-label="Dynasty league">' + TB.map(function (t) {
+      var on = ui.tab === t[0] || (t[0] === "league" && hub);
       var badge = t[0] === "draft" ? (myTurn ? '<span class="dy-badge">Pick</span>' : live ? '<span class="dy-dot" aria-hidden="true"></span>' : "") :
-        t[0] === "trades" && trN ? '<span class="dy-badge dy-badge-n" aria-label="' + trN + ' waiting">' + trN + "</span>" : t[0] === "chat" ? chatBadgeHtml() : "";
-      return '<button type="button" class="dy-tab' + (ui.tab === t[0] ? " on" : "") + '" data-tab="' + t[0] + '"' + (ui.tab === t[0] ? ' aria-current="page"' : "") + '><span class="dy-tab-ic" aria-hidden="true">' + t[2] + '</span><span class="dy-tab-l">' + t[1] + "</span>" + (badge || "") + "</button>";
+        t[0] === "trades" && trN ? '<span class="dy-badge dy-badge-n" aria-label="' + trN + ' waiting">' + trN + "</span>" : t[0] === "chat" ? chatBadgeHtml() :
+        t[0] === "league" && trN && inLeagueHub("trades") ? '<span class="dy-badge dy-badge-n" aria-label="' + trN + ' trade' + (trN === 1 ? "" : "s") + ' waiting">' + trN + "</span>" : "";
+      if (t[0] === "league" && live && myTurn && inLeagueHub("draft")) badge = '<span class="dy-badge">Pick</span>';
+      return '<button type="button" class="dy-tab' + (on ? " on" : "") + '" data-tab="' + t[0] + '"' + (on ? ' aria-current="page"' : "") + '><span class="dy-tab-ic" aria-hidden="true">' + t[2] + '</span><span class="dy-tab-l">' + t[1] + "</span>" + (badge || "") + "</button>";
     }).join("") + "</nav>";
   }
   function headerHtml() {
@@ -1076,9 +1114,9 @@
       var p = it.pts, ub = it.ub;
       var subHtml = (ub ? '<span class="dy-next-fight">vs ' + esc(ub.opp) + (ub.card ? " \u00b7 " + esc(ub.card) : "") + "</span>" : "") +
         '<span class="dy-pts-line ' + (p > 0 ? "dy-pos" : p < 0 ? "dy-neg" : "") + '">' + signed(p) + " pts this season</span>";
-      return fighterRowHtml(f, { right: right, sub: subHtml });
+      return fighterRowHtml(f, { right: right, sub: subHtml, gymLink: true });
     }).join("");
-    h += '<ul class="dy-flist">' + (rows || '<li class="dy-empty dy-empty-art">' + emptyArt("\uD83E\uDD4A", "No fighters here yet.", canMove() ? "Sign fighters from the free-agent pool to build out your Gym." : meta().status === "lobby" ? "Your Gym fills up in the snake draft." : "Your Gym fills up as the draft goes.", canMove() ? '<button type="button" class="dy-btn dy-btn-red dy-es-cta" data-tab="fa">Browse free agents</button>' : '<button type="button" class="dy-btn dy-btn-red dy-es-cta" data-tab="draft">Go to the Draft</button>') + "</li>") + "</ul>";
+    h += '<ul class="dy-flist dy-gymlist">' + (rows || '<li class="dy-empty dy-empty-art">' + emptyArt("\uD83E\uDD4A", "No fighters here yet.", canMove() ? "Sign fighters from the free-agent pool to build out your Gym." : meta().status === "lobby" ? "Your Gym fills up in the snake draft." : "Your Gym fills up as the draft goes.", canMove() ? '<button type="button" class="dy-btn dy-btn-red dy-es-cta" data-tab="fa">Browse free agents</button>' : '<button type="button" class="dy-btn dy-btn-red dy-es-cta" data-tab="draft">Go to the Draft</button>') + "</li>") + "</ul>";
     return h;
   }
 
@@ -1669,7 +1707,7 @@
   // League tab
   function leagueTabHtml() {
     var m = meta(), gl = gymList(), lobby = m.status === "lobby";
-    var h = "";
+    var h = leagueHubHtml();
     if (!myMember()) h += joinHtml();
     else h += lookCardHtml();
     h += emptySeatsReminderHtml();
@@ -1925,7 +1963,7 @@
     var fullLobby = ui.tab === "league" || ui.tab === "draft";
     var sched = fullLobby ? schedBannerHtml() : schedBannerCompactHtml();
     var strip = meta().status !== "season" && fullLobby ? prizeStripHtml() : "";
-    return headerHtml() + msgHtml() + sched + strip + pre + '<div class="dy-panel" id="dy-panel">' + body + "</div>" + tabBarHtml() + swapSheetHtml() + accSheetHtml();
+    return headerHtml() + msgHtml() + sched + strip + pre + leagueBackHtml() + '<div class="dy-panel" id="dy-panel">' + body + "</div>" + tabBarHtml() + swapSheetHtml() + accSheetHtml();
   }
   function focusedInput() { var a = document.activeElement; return a && app.contains(a) && (a.tagName === "INPUT" || a.tagName === "SELECT" || a.id === "dy-ch-input") && a.type !== "checkbox" ? a : null; }
   // Re-renders replace innerHTML; keep anything a coach has typed (or picked) and the caret.
@@ -1941,15 +1979,23 @@
     if (MODE === "hub") { Object.keys(vals).forEach(function (k) { if (!/^dy-pin/.test(k)) FORM_KEEP[k] = vals[k]; }); vals = Object.assign({}, FORM_KEEP, vals); }
     fn();
     Object.keys(vals).forEach(function (id) { var el = $(id); if (el && el.tagName !== "SELECT" ? el.value === el.defaultValue : el && el.querySelector('option[value="' + String(vals[id]).replace(/"/g, "") + '"]')) el.value = vals[id]; });
-    if (fid) { var f = $(fid); if (f) { try { f.focus(); if (sel && f.setSelectionRange) f.setSelectionRange(sel[0], sel[1]); } catch (e) {} } }
+    if (fid) { var f = $(fid); if (f) { try { f.focus({ preventScroll: true }); if (sel && f.setSelectionRange) f.setSelectionRange(sel[0], sel[1]); } catch (e) { try { f.focus(); } catch (e2) {} } } }
     restoreStatus();
+  }
+  // Dec 23, 2026: instant (not smooth) scroll that also survives the page's smooth scroll-behavior
+  function jumpTo(y) { try { window.scrollTo({ top: y, left: 0, behavior: "instant" }); } catch (e) { window.scrollTo(0, y); } }
+  function keepScrollSoon(y) {
+    if (y == null) return;
+    var fix = function () { if (Math.abs(window.scrollY - y) > 1) jumpTo(y); };
+    fix(); requestAnimationFrame(fix); setTimeout(fix, 60); setTimeout(fix, 250);
   }
   function render(force) {
     if (MODE === "hub") { keepInputs(function () { app.innerHTML = hubHtml(); }); return; }
     var f = focusedInput();
     if (f && (f.id === "fa-q" || f.id === "df-q" || f.id === "dq-q")) { refreshLists(); return; }
     if (f && L.loaded && !force) { render._dirty = true; return; }
-    var keepY = ui.tab === "chat" ? window.scrollY : null;
+    // chat keeps its place; so does the Draft tab, where picks by other Gyms re-render the page (Dec 23, 2026)
+    var keepY = ui.tab === "chat" || ui.tab === "draft" ? window.scrollY : null;
     keepInputs(function () { app.innerHTML = leagueHtml(); var cs = $("dy-chat-slot"); if (cs) chatMount(cs); });
     if (keepY != null && Math.abs(window.scrollY - keepY) > 1) chScrollTo(keepY);
     document.body.classList.toggle("dy-has-tabs", !!(L.data && L.data.meta));
@@ -2205,13 +2251,14 @@
       el.addEventListener("click", function (e) {
         var b = e.target.closest("[data-alert]"); if (!b) return;
         var a = b.getAttribute("data-alert");
-        if (a === "go") { hideAlert(); dismissedIdx = shownIdx; if (ui.tab !== "draft") setTab("draft"); setTimeout(function () { var l = $("dy-draft-list"); if (l) l.scrollIntoView({ behavior: "smooth", block: "start" }); }, 40); }
-        if (a === "close") { hideAlert(); dismissedIdx = shownIdx; }
+        // Dec 23, 2026: accepting "Your pick!" keeps the coach exactly where they were scrolled (no jump to the top of the roster).
+        if (a === "go") { var gy = window.scrollY; hideAlert(); dismissedIdx = shownIdx; if (ui.tab !== "draft") { setTab("draft", true); jumpTo(gy); } else keepScrollSoon(gy); }
+        if (a === "close") { var cy = window.scrollY; hideAlert(); dismissedIdx = shownIdx; keepScrollSoon(cy); }
         if (a === "qpick") {
           var qf = b.getAttribute("data-fid"), d3 = draftState();
           if (!qf || !d3 || d3.onClock !== myTid() || pending) return;
           b.disabled = true; pending = true;
-          pickFighter(qf, false).then(function () { pending = false; hideAlert(); dismissedIdx = shownIdx; flash(fighter(qf).n + " is in your Gym.", "ok"); })
+          pickFighter(qf, false).then(function () { pending = false; var qy = window.scrollY; hideAlert(); dismissedIdx = shownIdx; flash(fighter(qf).n + " is in your Gym.", "ok"); keepScrollSoon(qy); })
             .catch(function () { pending = false; b.disabled = false; flash("That pick didn't go through. Try again.", "err"); });
         }
       });
@@ -2425,7 +2472,7 @@
   }
 
   // ---------- events
-  function setTab(tab) { var fa = document.activeElement; if (fa && fa.id === "dy-ch-input") fa.blur(); ui.tab = tab; ui.confirm = null; ui.swapFor = null; ui.trAcc = null; ui.trVeto = null; try { var u = new URL(location.href); u.searchParams.delete("tab"); history.replaceState(null, "", u.pathname + u.search + "#" + tab); } catch (e) {} CH.open = null; CH.confirm = null; render(); if (tab === "chat") { chatToBottom(); chatMarkRead(); chatBadge(); } else window.scrollTo(0, 0); }
+  function setTab(tab, keepScroll) { var fa = document.activeElement; if (fa && fa.id === "dy-ch-input") fa.blur(); ui.tab = tab; ui.confirm = null; ui.swapFor = null; ui.trAcc = null; ui.trVeto = null; try { var u = new URL(location.href); u.searchParams.delete("tab"); history.replaceState(null, "", u.pathname + u.search + "#" + tab); } catch (e) {} CH.open = null; CH.confirm = null; render(); if (tab === "chat") { chatToBottom(); chatMarkRead(); chatBadge(); } else if (!keepScroll) window.scrollTo(0, 0); }
   app.addEventListener("click", function (e) {
     var tb = e.target.closest("[data-tab]");
     if (tb) { setTab(tb.getAttribute("data-tab")); return; }
