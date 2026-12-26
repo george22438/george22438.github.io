@@ -9,7 +9,7 @@
  *    and same-origin JSON fetches (card JSON, pool.json) are not navigations/assets, so they hit the network.
  *    Data pages fetch their live data in the page itself on every load.
  */
-var VERSION = "20261225155332";
+var VERSION = "20261226155945";
 var PREFIX = "tgr-";
 var PAGES = PREFIX + "pages-" + VERSION;
 var STATIC = PREFIX + "static-" + VERSION;
